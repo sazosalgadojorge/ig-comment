@@ -19,22 +19,32 @@ const sameText = (a, b) => {
   return timingSafeEqual(ha, hb);
 };
 
-export function createSessionCookie(req) {
+// La sesión es "vencimiento.firma". Va en una cookie (frontend servido por este mismo servidor)
+// o como `Authorization: Bearer` (frontend en otro dominio, donde el navegador bloquea las cookies).
+export function createSessionToken() {
   const expires = Date.now() + SESSION_DAYS * 24 * 3600 * 1000;
-  const value = `${expires}.${sign(String(expires))}`;
+  return `${expires}.${sign(String(expires))}`;
+}
+
+export function createSessionCookie(req, token = createSessionToken()) {
   const secure = req.secure ? '; Secure' : '';
-  return `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_DAYS * 24 * 3600}${secure}`;
+  return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_DAYS * 24 * 3600}${secure}`;
+}
+
+function validToken(token) {
+  const [expires, mac] = String(token || '').split('.');
+  if (!expires || !mac || !(Number(expires) > Date.now())) return false;
+  return sameText(mac, sign(expires));
 }
 
 export const clearSessionCookie = () => `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`;
 
 export function isAuthenticated(req) {
   if (!authRequired()) return true;
+  const bearer = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1];
+  if (bearer) return validToken(bearer);
   const raw = (req.headers.cookie || '').split(';').map((c) => c.trim()).find((c) => c.startsWith(`${COOKIE}=`));
-  if (!raw) return false;
-  const [expires, mac] = raw.slice(COOKIE.length + 1).split('.');
-  if (!expires || !mac || Number(expires) < Date.now()) return false;
-  return sameText(mac, sign(expires));
+  return Boolean(raw) && validToken(raw.slice(COOKIE.length + 1));
 }
 
 // Intentos fallidos por IP, para frenar a quien intente adivinar la contraseña.

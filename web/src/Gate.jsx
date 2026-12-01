@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from './api.js';
+import { api, apiServer } from './api.js';
 import App from './App.jsx';
 
 // Pide la contraseña cuando la app está publicada (APP_PASSWORD en el servidor).
@@ -36,12 +36,19 @@ export default function Gate() {
     setSession({ authRequired: true, authenticated: false });
   }
 
-  if (!session) return <main>{error ? <p className="error">{error}</p> : <p className="muted">Cargando…</p>}</main>;
+  if (!session) {
+    return (
+      <main>
+        {error ? <p className="error">No pude conectar con el servidor{apiServer ? ` (${apiServer})` : ''}: {error}</p> : <p className="muted">Cargando…</p>}
+      </main>
+    );
+  }
   if (session.authenticated) return <App onLogout={session.authRequired ? logout : null} />;
 
   return (
     <main className="login">
       <h1>Respuestas privadas a comentarios</h1>
+      {apiServer && <p className="muted">Servidor: {apiServer}</p>}
       <form onSubmit={login}>
         <label>
           Contraseña

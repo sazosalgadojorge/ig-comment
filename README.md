@@ -32,7 +32,7 @@ npm install
 npm run dev:mock
 ```
 
-Abre http://localhost:5173. Nada se envía ni se llama a Meta.
+Abre http://localhost:5180. Nada se envía ni se llama a Meta.
 
 ## Uso real
 
@@ -41,7 +41,7 @@ Abre http://localhost:5173. Nada se envía ni se llama a Meta.
 3. Copia `.env.example` a `.env` y pon el token en `IG_ACCESS_TOKEN`.
    - Si el token empieza con `EAA` (Facebook / usuario del sistema, caso de apps con login unificado), pon también `IG_USER_ID` con el ID de la cuenta de Instagram. Se obtiene con `GET https://graph.facebook.com/v23.0/me/assigned_instagram_accounts`. Permisos: `instagram_basic`, `instagram_manage_comments`, `instagram_manage_messages`.
    - Si empieza con `IGAA`, deja `IG_USER_ID` vacío.
-4. `npm install && npm run dev` y abre http://localhost:5173.
+4. `npm install && npm run dev` y abre http://localhost:5180.
 
 El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gitignore`).
 
@@ -98,6 +98,15 @@ Así el envío automático sigue aunque apagues la Mac.
 
 4. **Settings → Networking → Generate Domain** para obtener la URL. Entra con `APP_PASSWORD`.
 5. **Pasa el registro de la Mac**: en la app local, «Descargar respaldo»; en la de Railway, «Importar respaldo». Solo agrega lo que falta, nunca pisa ni borra. Sin esto, quienes ya recibieron mensaje volverían a aparecer como enviables.
+
+### Usar el frontend local (u otro desplegado aparte) contra el servidor de Railway
+
+El servidor de Railway ya sirve el frontend en su URL. Si además quieres usar el de tu Mac (o desplegarlo en otro dominio):
+
+1. En Railway agrega `ALLOWED_ORIGINS` con el origen exacto del frontend, separados por coma. Para el local: `http://localhost:5180` (Vite usa siempre ese puerto).
+2. En la Mac crea `web/.env.local` (fuera de git) con `VITE_API_URL=https://<tu-servicio>.up.railway.app` y reinicia `npm run dev`.
+
+En ese modo la sesión viaja como token (`Authorization: Bearer`), porque los navegadores bloquean las cookies entre dominios. Sin `VITE_API_URL`, el frontend local sigue usando el servidor de la Mac.
 
 Cada `git push` a `main` vuelve a desplegar. Con `RESUME_AUTOMATION=1` el automático vuelve solo, conservando desde cuándo estaba activo (así responde también a lo que llegó mientras se reiniciaba; el registro evita duplicados). Si se detuvo por un error de Meta, no se reactiva.
 

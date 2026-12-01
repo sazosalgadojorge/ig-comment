@@ -4,7 +4,9 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
   server: {
-    port: 5173,
+    // Puerto fijo: el servidor de Railway autoriza este origen exacto (ALLOWED_ORIGINS).
+    port: 5180,
+    strictPort: true,
     proxy: { '/api': 'http://127.0.0.1:3001' },
   },
 });

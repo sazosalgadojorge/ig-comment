@@ -29,3 +29,14 @@ test('contraseña: correcta entra; tras 5 fallos la IP queda bloqueada', () => {
   assert.equal(checkPassword({ ip: '198.51.100.1' }, 'clave-de-prueba').ok, true); // otra IP no se ve afectada
   assert.equal(checkPassword({ ip: '198.51.100.2' }, undefined).ok, false);
 });
+
+test('sesión: el token también sirve como Authorization: Bearer (frontend en otro dominio)', async () => {
+  const { createSessionToken } = await import('../src/auth.js');
+  const token = createSessionToken();
+  assert.equal(isAuthenticated({ headers: { authorization: `Bearer ${token}` } }), true);
+  assert.equal(isAuthenticated({ headers: { authorization: `Bearer ${token}x` } }), false);
+  assert.equal(isAuthenticated({ headers: { authorization: 'Bearer basura' } }), false);
+  assert.equal(isAuthenticated({ headers: { authorization: `Basic ${token}` } }), false);
+  // Un Bearer inválido no se salva con una cookie válida: se rechaza.
+  assert.equal(isAuthenticated({ headers: { authorization: 'Bearer basura', cookie: `igc_session=${token}` } }), false);
+});

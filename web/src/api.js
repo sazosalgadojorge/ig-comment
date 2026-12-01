@@ -1,19 +1,51 @@
+// Servidor al que habla el frontend. Vacío = el mismo que lo sirve (o el proxy de Vite al servidor local).
+// Para usar el de Railway desde el frontend local: VITE_API_URL=https://… en web/.env.local
+const BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+
+// Token de sesión: necesario cuando el servidor está en otro dominio (ahí el navegador no manda cookies).
+const TOKEN_KEY = 'igc_token';
+const getToken = () => {
+  try {
+    return localStorage.getItem(TOKEN_KEY) || '';
+  } catch {
+    return '';
+  }
+};
+const setToken = (t) => {
+  try {
+    t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY);
+  } catch {}
+};
+
+export const apiServer = BASE || null;
+
 async function call(path, options) {
-  const res = await fetch(`/api${path}`, {
-    headers: { 'Content-Type': 'application/json' },
+  const token = getToken();
+  const res = await fetch(`${BASE}/api${path}`, {
     ...options,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: options?.body ? JSON.stringify(options.body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && data.auth) window.dispatchEvent(new Event('auth-required')); // la sesión venció
+  if (res.status === 401 && data.auth) {
+    setToken('');
+    window.dispatchEvent(new Event('auth-required')); // la sesión venció
+  }
   if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
   return data;
 }
 
 export const api = {
   session: () => call('/session'),
-  login: (password) => call('/login', { method: 'POST', body: { password } }),
-  logout: () => call('/logout', { method: 'POST' }),
+  login: async (password) => {
+    const r = await call('/login', { method: 'POST', body: { password } });
+    setToken(r.token);
+    return r;
+  },
+  logout: async () => {
+    setToken('');
+    return call('/logout', { method: 'POST' });
+  },
   status: () => call('/status'),
   me: () => call('/me'),
   media: () => call('/media'),

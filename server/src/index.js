@@ -9,13 +9,31 @@ import { annotateComments, parseKeywords } from './comments.js';
 import { parseMessages } from './messages.js';
 import { getAutomation, startAutomation, stopAutomation, resumeAutomation } from './automation.js';
 import { getSettings, saveSettings } from './settings.js';
-import { authRequired, isAuthenticated, checkPassword, createSessionCookie, clearSessionCookie } from './auth.js';
+import { authRequired, isAuthenticated, checkPassword, createSessionToken, createSessionCookie, clearSessionCookie } from './auth.js';
 
 const app = express();
 app.set('trust proxy', 1); // detrás del proxy de Railway: req.secure y req.ip correctos
 app.use(express.json({ limit: '1mb' }));
 app.use((req, res, next) => {
   res.set({ 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' });
+  next();
+});
+
+// Frontends en otro dominio (p. ej. el local en http://localhost:5180) que pueden usar esta API.
+// Sin ALLOWED_ORIGINS solo funciona el frontend que sirve este mismo servidor.
+const allowedOrigins = new Set((process.env.ALLOWED_ORIGINS || '').split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean));
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && allowedOrigins.has(origin)) {
+    res.set({
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE',
+      'Access-Control-Max-Age': '600',
+      Vary: 'Origin',
+    });
+    if (req.method === 'OPTIONS') return res.sendStatus(204);
+  }
   next();
 });
 
@@ -32,7 +50,8 @@ app.post('/api/login', (req, res) => {
       error: result.blocked ? 'Demasiados intentos. Espera 15 minutos.' : 'Contraseña incorrecta',
     });
   }
-  res.set('Set-Cookie', createSessionCookie(req)).json({ ok: true });
+  const token = createSessionToken();
+  res.set('Set-Cookie', createSessionCookie(req, token)).json({ ok: true, token });
 });
 
 app.post('/api/logout', (req, res) => res.set('Set-Cookie', clearSessionCookie()).json({ ok: true }));
