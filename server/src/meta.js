@@ -1,0 +1,95 @@
+// Cliente mínimo de la API de Instagram (Instagram API con Instagram Login).
+// En modo MOCK_META=1 devuelve datos simulados y no llama a Meta.
+
+const BASE = process.env.META_BASE_URL || 'https://graph.instagram.com';
+const VER = process.env.IG_API_VERSION || 'v23.0';
+
+export const isMock = () => process.env.MOCK_META === '1';
+
+async function request(url, { method = 'GET', body } = {}) {
+  const res = await fetch(url, {
+    method,
+    headers: {
+      Authorization: `Bearer ${process.env.IG_ACCESS_TOKEN}`,
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data?.error?.message || `HTTP ${res.status}`);
+    err.status = res.status;
+    err.code = data?.error?.code;
+    throw err;
+  }
+  return data;
+}
+
+function apiUrl(path, query = {}) {
+  const url = new URL(`${BASE}/${VER}/${path}`);
+  for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
+  return url;
+}
+
+async function getAll(path, query, maxPages = 50) {
+  const items = [];
+  let next = apiUrl(path, query);
+  for (let i = 0; next && i < maxPages; i++) {
+    const page = await request(next);
+    items.push(...(page.data || []));
+    next = page.paging?.next ? new URL(page.paging.next) : null;
+  }
+  return items;
+}
+
+// ---------- Simulación ----------
+const DAY = 24 * 3600 * 1000;
+function mockComments() {
+  const names = ['ana', 'luis', 'sofia', 'diego', 'camila', 'pedro', 'valen', 'nico', 'fran', 'javi'];
+  const out = [];
+  for (let i = 0; i < 40; i++) {
+    const age = (i % 10 === 9 ? 9 : (i * 0.17) % 6.5) * DAY; // algunos con más de 7 días
+    out.push({
+      id: `mock_c_${i}`,
+      username: i === 25 ? `${names[0]}_0` : `${names[i % 10]}_${Math.floor(i / 10)}`, // i=25: usuario repetido
+      text: i % 8 === 7 ? '' : ['quiero el link', 'info!', 'yo yo', 'link porfa 🙏'][i % 4],
+      timestamp: new Date(Date.now() - age).toISOString(),
+    });
+  }
+  return out;
+}
+
+// ---------- API pública ----------
+export async function getMe() {
+  if (isMock()) return { user_id: '1784000000000000', username: 'cuenta_demo' };
+  return request(apiUrl('me', { fields: 'user_id,username' }));
+}
+
+export async function listMedia() {
+  if (isMock()) {
+    return [
+      { id: 'mock_m1', caption: 'Reel de prueba', media_type: 'VIDEO', permalink: 'https://instagram.com/reel/demo', timestamp: new Date().toISOString(), comments_count: 40 },
+    ];
+  }
+  const res = await request(
+    apiUrl('me/media', { fields: 'id,caption,media_type,permalink,timestamp,comments_count', limit: '25' }),
+  );
+  return res.data || [];
+}
+
+export async function listComments(mediaId) {
+  if (isMock()) return mockComments();
+  return getAll(`${mediaId}/comments`, { fields: 'id,text,timestamp,username', limit: '50' });
+}
+
+// Respuesta privada: un único mensaje por comentario, dentro de 7 días.
+export async function sendPrivateReply(igUserId, commentId, text) {
+  if (isMock()) {
+    if (commentId.endsWith('_13')) throw Object.assign(new Error('Error simulado de Meta'), { status: 400 });
+    return { recipient_id: 'mock', message_id: `mock_${commentId}` };
+  }
+  return request(apiUrl(`${igUserId}/messages`), {
+    method: 'POST',
+    body: { recipient: { comment_id: commentId }, message: { text } },
+  });
+}
