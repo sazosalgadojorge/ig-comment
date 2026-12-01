@@ -52,12 +52,20 @@ function mockComments() {
   const out = [];
   for (let i = 0; i < 40; i++) {
     const age = (i % 10 === 9 ? 9 : (i * 0.17) % 6.5) * DAY; // algunos con más de 7 días
-    out.push({
+    const c = {
       id: `mock_c_${i}`,
       username: i === 25 ? `${names[0]}_0` : `${names[i % 10]}_${Math.floor(i / 10)}`, // i=25: usuario repetido
-      text: i % 8 === 7 ? '' : ['quiero el link', 'info!', 'yo yo', 'link porfa 🙏'][i % 4],
       timestamp: new Date(Date.now() - age).toISOString(),
-    });
+    };
+    if (i % 8 !== 7) c.text = ['quiero el link', 'info!', 'yo yo', 'link porfa 🙏'][i % 4]; // como Meta: GIF/sticker sin `text`
+    out.push(c);
+  }
+  // Un comentario nuevo cada 20 s, para probar el envío automático.
+  const slot = Math.floor(Date.now() / 20000);
+  for (let s = slot - 2; s <= slot; s++) {
+    const c = { id: `mock_new_${s}`, username: `fan_${s % 1000}`, timestamp: new Date(s * 20000).toISOString() };
+    if (s % 2) c.text = 'Link porfa';
+    out.push(c);
   }
   return out;
 }
@@ -75,7 +83,7 @@ export async function getMe() {
 export async function listMedia() {
   if (isMock()) {
     return [
-      { id: 'mock_m1', caption: 'Reel de prueba', media_type: 'VIDEO', permalink: 'https://instagram.com/reel/demo', timestamp: new Date().toISOString(), comments_count: 40 },
+      { id: 'mock_m1', caption: 'Reel de prueba', media_type: 'VIDEO', permalink: 'https://www.instagram.com/reel/demo/', timestamp: new Date().toISOString(), comments_count: 40 },
     ];
   }
   const res = await request(
@@ -89,14 +97,35 @@ export async function listComments(mediaId) {
   return getAll(`${mediaId}/comments`, { fields: 'id,text,timestamp,username', limit: '50' });
 }
 
+// Texto simple, o plantilla con un botón que abre `button.url`.
+export function buildMessage(text, button) {
+  if (!button) return { text };
+  return {
+    attachment: {
+      type: 'template',
+      payload: { template_type: 'button', text, buttons: [{ type: 'web_url', url: button.url, title: button.title }] },
+    },
+  };
+}
+
 // Respuesta privada: un único mensaje por comentario, dentro de 7 días.
-export async function sendPrivateReply(igUserId, commentId, text) {
+export async function sendPrivateReply(igUserId, commentId, text, button = null) {
   if (isMock()) {
     if (commentId.endsWith('_13')) throw Object.assign(new Error('Error simulado de Meta'), { status: 400 });
+    if (button && commentId.endsWith('_5')) throw Object.assign(new Error('Plantilla no admitida (simulado)'), { status: 400, code: 100 });
     return { recipient_id: 'mock', message_id: `mock_${commentId}` };
   }
   return request(apiUrl(`${igUserId}/messages`), {
     method: 'POST',
-    body: { recipient: { comment_id: commentId }, message: { text } },
+    body: { recipient: { comment_id: commentId }, message: buildMessage(text, button) },
   });
+}
+
+// Respuesta pública debajo del comentario (queda visible para todos).
+export async function replyToComment(commentId, message) {
+  if (isMock()) {
+    if (commentId.endsWith('_21')) throw Object.assign(new Error('Error simulado de Meta (respuesta pública)'), { status: 400 });
+    return { id: `mock_r_${commentId}` };
+  }
+  return request(apiUrl(`${commentId}/replies`), { method: 'POST', body: { message } });
 }

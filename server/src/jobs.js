@@ -1,33 +1,44 @@
 // Envío en segundo plano, de a un mensaje, con pausa entre cada uno.
 import { randomUUID } from 'node:crypto';
-import { sendPrivateReply, isMock } from './meta.js';
-import { record } from './store.js';
-
-const WINDOW_MS = 7 * 24 * 3600 * 1000 - 30 * 60 * 1000; // 7 días menos 30 min de margen
-export const isExpired = (timestamp) => Date.now() - new Date(timestamp).getTime() > WINDOW_MS;
+import { sendPrivateReply, replyToComment, isMock } from './meta.js';
+import { getLog, record, sentUsernames } from './store.js';
+import { isExpired } from './comments.js';
+import { fillTemplate, pickVariant } from './messages.js';
 
 const jobs = new Map();
+// Comentarios y usuarios que algún envío está procesando ahora (manual o automático), para no duplicar.
+const inFlight = new Set();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Si Meta nos limita o rechaza el token, no seguimos insistiendo.
+const keys = (item) => [item.id, ...(item.username ? [`@${item.username.toLowerCase()}`] : [])];
+
+export const isFatal = (e) => e.status === 401 || e.status === 429 || e.code === 4 || e.code === 190;
 
 export function getJob(id) {
   return jobs.get(id);
 }
 
-export function createJob({ igUserId, items, template, dryRun }) {
+export function createJob({ igUserId, mediaId, items, templates, publicReplies = [], button = null, dryRun, source = 'manual' }) {
   const job = {
     id: randomUUID(),
     status: 'running',
+    source,
     dryRun,
+    publicReplies: publicReplies.length > 0,
+    button,
     total: items.length,
     done: 0,
     sent: 0,
     failed: 0,
     skipped: 0,
+    publicSent: 0,
+    publicFailed: 0,
     results: [],
     cancel: false,
   };
   jobs.set(job.id, job);
-  run(job, { igUserId, items, template }).catch((e) => {
+  job.promise = run(job, { igUserId, mediaId, items, templates, publicReplies, button }).catch((e) => {
     job.status = 'error';
     job.error = e.message;
   });
@@ -40,7 +51,16 @@ export function cancelJob(id) {
   return job;
 }
 
-async function run(job, { igUserId, items, template }) {
+// Motivo para no enviar justo antes de hacerlo; el registro puede haber cambiado desde que se armó el lote.
+async function skipReason(item) {
+  if (isExpired(item.timestamp)) return 'Pasaron más de 7 días';
+  const log = await getLog();
+  if (log[item.id]?.status === 'sent') return 'Ya enviado';
+  if (item.username && sentUsernames(log).has(item.username.toLowerCase())) return 'Usuario ya recibió';
+  return '';
+}
+
+async function run(job, { igUserId, mediaId, items, templates, publicReplies, button }) {
   const delay = Math.max(Number(process.env.SEND_DELAY_MS) || 3000, isMock() ? 0 : 2000);
   for (const item of items) {
     if (job.cancel) {
@@ -48,34 +68,96 @@ async function run(job, { igUserId, items, template }) {
       return;
     }
     const base = { commentId: item.id, username: item.username };
-    if (isExpired(item.timestamp)) {
-      job.skipped++;
-      job.results.push({ ...base, status: 'skipped', error: 'Pasaron más de 7 días' });
-    } else if (job.dryRun) {
-      job.sent++;
-      job.results.push({ ...base, status: 'dry-run' });
-    } else {
-      const text = template.replaceAll('{username}', item.username || '');
-      try {
-        await sendPrivateReply(igUserId, item.id, text);
+    const message = fillTemplate(pickVariant(templates), item.username);
+    const reply = publicReplies.length ? fillTemplate(pickVariant(publicReplies), item.username) : '';
+    if (job.dryRun) {
+      const reason = isExpired(item.timestamp) ? 'Pasaron más de 7 días' : '';
+      if (reason) skip(job, base, reason);
+      else {
         job.sent++;
-        job.results.push({ ...base, status: 'sent' });
-        if (!isMock()) await record(item.id, { username: item.username, status: 'sent', at: new Date().toISOString() });
-      } catch (e) {
-        job.failed++;
-        job.results.push({ ...base, status: 'failed', error: e.message });
-        if (!isMock()) await record(item.id, { username: item.username, status: 'failed', error: e.message, at: new Date().toISOString() });
-        // Si Meta nos limita o rechaza el token, no seguimos insistiendo.
-        if (e.status === 401 || e.status === 429 || e.code === 4 || e.code === 190) {
-          job.status = 'error';
-          job.error = `Se detuvo el envío: ${e.message}`;
-          job.done++;
-          return;
-        }
+        job.results.push({ ...base, status: 'dry-run', message, reply, format: button ? 'button' : 'text' });
       }
-      if (!isMock()) await sleep(delay + Math.random() * 1000);
+    } else if (keys(item).some((k) => inFlight.has(k))) {
+      skip(job, base, 'Ya se está enviando en otro proceso');
+    } else {
+      keys(item).forEach((k) => inFlight.add(k)); // se reserva antes de cualquier await
+      let fatal;
+      try {
+        const reason = await skipReason(item);
+        if (reason) skip(job, base, reason);
+        else fatal = await deliver(job, { igUserId, mediaId, item, message, reply, button });
+      } finally {
+        keys(item).forEach((k) => inFlight.delete(k));
+      }
+      if (fatal) {
+        job.done++;
+        return stop(job, fatal);
+      }
+      if (job.results.at(-1)?.status !== 'skipped' && !isMock()) await sleep(delay + Math.random() * 1000);
     }
     job.done++;
   }
   job.status = 'finished';
+}
+
+// Con botón: si Meta rechaza la plantilla (400), se manda como texto con el enlace al final.
+// Un intento rechazado no cuenta como el único mensaje permitido, porque no llegó.
+async function sendDm(igUserId, commentId, text, button) {
+  if (!button) {
+    await sendPrivateReply(igUserId, commentId, text);
+    return 'text';
+  }
+  try {
+    await sendPrivateReply(igUserId, commentId, text, button);
+    return 'button';
+  } catch (e) {
+    if (e.status !== 400 || isFatal(e)) throw e;
+    await sendPrivateReply(igUserId, commentId, `${text}\n\n${button.url}`);
+    return 'text-fallback';
+  }
+}
+
+const save = (id, entry) => (isMock() ? null : record(id, entry));
+
+// Envía el DM y, si salió, la respuesta pública. Devuelve el error si hay que detener todo.
+async function deliver(job, { igUserId, mediaId, item, message, reply, button }) {
+  const base = { commentId: item.id, username: item.username };
+  const entry = { username: item.username, mediaId, source: job.source, status: 'sent', at: new Date().toISOString() };
+  try {
+    entry.format = await sendDm(igUserId, item.id, message, button);
+  } catch (e) {
+    job.failed++;
+    job.results.push({ ...base, status: 'failed', error: e.message });
+    await save(item.id, { ...entry, status: 'failed', error: e.message });
+    return isFatal(e) ? e : null;
+  }
+  job.sent++;
+  const result = { ...base, status: 'sent', message, reply, format: entry.format };
+  job.results.push(result);
+  await save(item.id, entry);
+  // La respuesta pública va solo si el DM salió, para no decir "te lo mandé" en falso.
+  if (!reply) return null;
+  try {
+    await replyToComment(item.id, reply);
+    job.publicSent++;
+    result.publicReply = 'sent';
+    await save(item.id, { ...entry, publicReply: 'sent' });
+  } catch (e) {
+    job.publicFailed++;
+    result.publicReply = 'failed';
+    result.error = `Respuesta pública: ${e.message}`;
+    await save(item.id, { ...entry, publicReply: 'failed', publicError: e.message });
+    return isFatal(e) ? e : null;
+  }
+  return null;
+}
+
+function skip(job, base, error) {
+  job.skipped++;
+  job.results.push({ ...base, status: 'skipped', error });
+}
+
+function stop(job, e) {
+  job.status = 'error';
+  job.error = `Se detuvo el envío: ${e.message}`;
 }

@@ -1,0 +1,145 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { matchesKeywords, parseKeywords } from '../src/comments.js';
+import { fillTemplate, parseMessages, pickVariant } from '../src/messages.js';
+import { pickNew } from '../src/automation.js';
+
+process.env.MOCK_META = '1'; // los envíos de abajo usan la simulación; nada llega a Meta
+const { createJob } = await import('../src/jobs.js');
+
+const NOW = Date.parse('2026-12-01T12:00:00Z');
+const at = (ms) => new Date(NOW + ms).toISOString();
+
+test('palabra clave: contiene alguna, sin mayúsculas ni tildes', () => {
+  assert.deepEqual(parseKeywords(' Link, INFORMACIÓN ,, '), ['link', 'informacion']);
+  assert.equal(matchesKeywords({ text: 'Pásame el LINK porfa' }, 'link'), true);
+  assert.equal(matchesKeywords({ text: 'quiero informacion' }, ['Información']), true);
+  assert.equal(matchesKeywords({ text: 'qué temazo' }, 'link, info'), false);
+  assert.equal(matchesKeywords({ text: 'lo que sea' }, ''), true);
+});
+
+test('palabra clave: GIF/sticker dependen solo de includeMedia', () => {
+  assert.equal(matchesKeywords({}, 'link', true), true);
+  assert.equal(matchesKeywords({}, 'link', false), false);
+  assert.equal(matchesKeywords({ text: ' ' }, '', false), false);
+});
+
+test('variantes: se reemplaza {username} y se elige una de la lista', () => {
+  assert.equal(fillTemplate('Hola {username}! {username}', 'ana'), 'Hola ana! ana');
+  assert.equal(fillTemplate('Hola {username}', undefined), 'Hola ');
+  assert.equal(pickVariant(['a', 'b', 'c'], () => 0), 'a');
+  assert.equal(pickVariant(['a', 'b', 'c'], () => 0.99), 'c');
+});
+
+test('validación de mensajes', () => {
+  assert.deepEqual(parseMessages({ template: ' hola ' }), { templates: ['hola'], publicReplies: [], button: null });
+  assert.deepEqual(parseMessages({ templates: ['a', '', '  ', 'b'], publicReplies: ['¡Te escribí! 📩', ''] }), {
+    templates: ['a', 'b'],
+    publicReplies: ['¡Te escribí! 📩'],
+    button: null,
+  });
+  assert.ok(parseMessages({ templates: ['', ' '] }).error);
+  assert.ok(parseMessages({ templates: ['x'.repeat(1001)] }).error);
+  assert.ok(parseMessages({ templates: ['ok'], publicReplies: ['x'.repeat(301)] }).error);
+  assert.ok(parseMessages({ templates: Array(11).fill('x') }).error);
+});
+
+test('automático: solo nuevos, no vistos, elegibles y que pasen el filtro', () => {
+  const comments = [
+    { id: 'viejo', username: 'ana', text: 'link', timestamp: at(-60000) },
+    { id: 'visto', username: 'luis', text: 'link', timestamp: at(1000) },
+    { id: 'nuevo', username: 'sofia', text: 'el link!', timestamp: at(2000) },
+    { id: 'otra-palabra', username: 'pedro', text: 'temazo', timestamp: at(3000) },
+    { id: 'gif', username: 'nico', timestamp: at(4000) },
+    { id: 'ya-recibio', username: 'Fran', text: 'link', timestamp: at(5000) },
+    { id: 'repetido', username: 'sofia', text: 'link otra vez', timestamp: at(6000) },
+  ];
+  const log = { antes: { username: 'fran', status: 'sent' } };
+  const cfg = { since: NOW, seen: new Set(['visto']), keywords: ['link'], includeMedia: true };
+  assert.deepEqual(pickNew(comments, log, cfg, NOW + 10000).map((c) => c.id), ['nuevo', 'gif']);
+  assert.deepEqual(pickNew(comments, log, { ...cfg, includeMedia: false }, NOW + 10000).map((c) => c.id), ['nuevo']);
+});
+
+test('automático: un usuario cuyo comentario viejo nunca recibió mensaje sí recibe por el nuevo', () => {
+  const comments = [
+    { id: 'antes', username: 'ana', text: 'link', timestamp: at(-60000) },
+    { id: 'despues', username: 'ana', text: 'link', timestamp: at(1000) },
+  ];
+  const cfg = { since: NOW, seen: new Set(), keywords: [], includeMedia: true };
+  assert.deepEqual(pickNew(comments, {}, cfg, NOW + 2000).map((c) => c.id), ['despues']);
+});
+
+const item = (id, username) => ({ id, username, timestamp: new Date().toISOString() });
+
+test('envío (simulado): DM con variante y luego respuesta pública', async () => {
+  const job = createJob({
+    igUserId: '1', items: [item('a1', 'ana')], templates: ['Hola {username}'], publicReplies: ['¡Listo {username}!'], dryRun: false,
+  });
+  await job.promise;
+  assert.equal(job.status, 'finished');
+  assert.deepEqual([job.sent, job.publicSent, job.failed], [1, 1, 0]);
+  assert.equal(job.results[0].message, 'Hola ana');
+  assert.equal(job.results[0].reply, '¡Listo ana!');
+  assert.equal(job.results[0].publicReply, 'sent');
+});
+
+test('envío (simulado): si el DM falla no se publica la respuesta pública', async () => {
+  const job = createJob({ igUserId: '1', items: [item('mock_c_13', 'x')], templates: ['hola'], publicReplies: ['listo'], dryRun: false });
+  await job.promise;
+  assert.deepEqual([job.sent, job.failed, job.publicSent], [0, 1, 0]);
+  assert.equal(job.results[0].publicReply, undefined);
+});
+
+test('envío (simulado): si falla la respuesta pública, el DM cuenta como enviado', async () => {
+  const job = createJob({ igUserId: '1', items: [item('mock_c_21', 'x')], templates: ['hola'], publicReplies: ['listo'], dryRun: false });
+  await job.promise;
+  assert.deepEqual([job.sent, job.publicFailed], [1, 1]);
+  assert.equal(job.results[0].status, 'sent');
+  assert.match(job.results[0].error, /Respuesta pública/);
+});
+
+test('envío (simulado): dos lotes a la vez no le escriben dos veces al mismo comentario ni usuario', async () => {
+  const a = createJob({ igUserId: '1', items: [item('c1', 'ana')], templates: ['hola'], dryRun: false });
+  const b = createJob({ igUserId: '1', items: [item('c1', 'ana'), item('c2', 'ANA')], templates: ['hola'], dryRun: false });
+  await Promise.all([a.promise, b.promise]);
+  assert.equal(a.sent + b.sent, 1);
+  assert.equal(b.skipped, 2);
+});
+
+test('modo prueba: no envía y muestra el mensaje que saldría', async () => {
+  const job = createJob({ igUserId: '1', items: [item('d1', 'luis')], templates: ['Hola {username}'], publicReplies: ['📩'], dryRun: true });
+  await job.promise;
+  assert.equal(job.results[0].status, 'dry-run');
+  assert.equal(job.results[0].message, 'Hola luis');
+  assert.equal(job.results[0].reply, '📩');
+  assert.equal(job.publicSent, 0);
+});
+
+test('botón: validación de título y URL', () => {
+  const ok = parseMessages({ templates: ['hola'], button: { title: ' Ver link ', url: 'https://doblesmusic.com/x' } });
+  assert.deepEqual(ok.button, { title: 'Ver link', url: 'https://doblesmusic.com/x' });
+  assert.ok(parseMessages({ templates: ['hola'], button: { title: '', url: 'https://a.com' } }).error);
+  assert.ok(parseMessages({ templates: ['hola'], button: { title: 'x'.repeat(21), url: 'https://a.com' } }).error);
+  assert.ok(parseMessages({ templates: ['hola'], button: { title: 'Ver', url: 'http://a.com' } }).error);
+  assert.ok(parseMessages({ templates: ['hola'], button: { title: 'Ver', url: 'no es url' } }).error);
+  assert.ok(parseMessages({ templates: ['x'.repeat(641)], button: { title: 'Ver', url: 'https://a.com' } }).error);
+});
+
+test('botón: forma de la plantilla que se manda a Meta', async () => {
+  const { buildMessage } = await import('../src/meta.js');
+  assert.deepEqual(buildMessage('hola'), { text: 'hola' });
+  assert.deepEqual(buildMessage('hola', { title: 'Ver link', url: 'https://a.com/' }), {
+    attachment: {
+      type: 'template',
+      payload: { template_type: 'button', text: 'hola', buttons: [{ type: 'web_url', url: 'https://a.com/', title: 'Ver link' }] },
+    },
+  });
+});
+
+test('envío (simulado): con botón sale como botón; si Meta lo rechaza, como texto', async () => {
+  const button = { title: 'Ver link', url: 'https://a.com/' };
+  const job = createJob({ igUserId: '1', items: [item('b1', 'ana'), item('mock_c_5', 'luis')], templates: ['hola'], button, dryRun: false });
+  await job.promise;
+  assert.equal(job.sent, 2);
+  assert.deepEqual(job.results.map((r) => r.format), ['button', 'text-fallback']);
+});

@@ -1,0 +1,34 @@
+// Reglas para decidir a qué comentarios se puede responder en privado.
+import { sentUsernames } from './store.js';
+
+export { parseKeywords, matchesKeywords } from './keywords.js';
+
+const WINDOW_MS = 7 * 24 * 3600 * 1000 - 30 * 60 * 1000; // 7 días menos 30 min de margen
+export const isExpired = (timestamp, now = Date.now()) => now - new Date(timestamp).getTime() > WINDOW_MS;
+
+export const isEligible = (c) => !c.expired && !c.alreadySent && !c.userAlreadySent && !c.duplicateUser;
+
+// Ordena por fecha y marca cada comentario. Del mismo usuario solo se toma el primero.
+// La API omite el campo `text` cuando el comentario es solo un GIF o sticker; no hay campo que lo indique.
+export function annotateComments(comments, log, now = Date.now()) {
+  const sentUsers = sentUsernames(log);
+  const seen = new Set();
+  return [...comments]
+    .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp))
+    .map((c) => {
+      const user = (c.username || '').toLowerCase();
+      const duplicateUser = Boolean(user) && seen.has(user);
+      if (user) seen.add(user);
+      const out = {
+        ...c,
+        expired: isExpired(c.timestamp, now),
+        noText: !c.text || !c.text.trim(),
+        mediaOnly: !('text' in c),
+        alreadySent: log[c.id]?.status === 'sent',
+        userAlreadySent: sentUsers.has(user),
+        duplicateUser,
+      };
+      out.eligible = isEligible(out);
+      return out;
+    });
+}

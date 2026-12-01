@@ -14,7 +14,11 @@ export const api = {
   me: () => call('/me'),
   media: () => call('/media'),
   comments: (id) => call(`/media/${id}/comments`),
+  log: () => call('/log'),
   startJob: (body) => call('/jobs', { method: 'POST', body }),
   job: (id) => call(`/jobs/${id}`),
   cancelJob: (id) => call(`/jobs/${id}/cancel`, { method: 'POST' }),
+  automation: () => call('/automation'),
+  startAutomation: (body) => call('/automation', { method: 'POST', body }),
+  stopAutomation: () => call('/automation/stop', { method: 'POST' }),
 };

@@ -3,8 +3,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { getMe, listMedia, listComments, isMock } from './meta.js';
-import { getLog, sentUsernames } from './store.js';
-import { createJob, getJob, cancelJob, isExpired } from './jobs.js';
+import { getLog } from './store.js';
+import { createJob, getJob, cancelJob } from './jobs.js';
+import { annotateComments, parseKeywords } from './comments.js';
+import { parseMessages } from './messages.js';
+import { getAutomation, startAutomation, stopAutomation } from './automation.js';
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
@@ -26,48 +29,31 @@ app.get('/api/media', wrap(async (req, res) => res.json(await listMedia())));
 
 app.get('/api/media/:id/comments', wrap(async (req, res) => {
   const [comments, log] = await Promise.all([listComments(req.params.id), getLog()]);
-  const sentUsers = sentUsernames(log);
-  const seen = new Set();
-  const out = comments
-    .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp))
-    .map((c) => {
-      const user = (c.username || '').toLowerCase();
-      const duplicateUser = user && seen.has(user);
-      if (user) seen.add(user);
-      return {
-        ...c,
-        expired: isExpired(c.timestamp),
-        noText: !c.text || !c.text.trim(),
-        alreadySent: log[c.id]?.status === 'sent',
-        userAlreadySent: sentUsers.has(user),
-        duplicateUser,
-      };
-    });
-  res.json(out);
+  res.json(annotateComments(comments, log));
 }));
 
 app.get('/api/log', wrap(async (req, res) => res.json(await getLog())));
 
 app.post('/api/jobs', wrap(async (req, res) => {
-  const { items, template, dryRun = true } = req.body || {};
+  const { items, mediaId, dryRun = true } = req.body || {};
   if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: 'No hay comentarios seleccionados' });
   if (items.length > 500) return res.status(400).json({ error: 'Máximo 500 por lote' });
-  if (typeof template !== 'string' || !template.trim()) return res.status(400).json({ error: 'El mensaje está vacío' });
-  if (template.length > 1000) return res.status(400).json({ error: 'El mensaje supera 1000 caracteres' });
+  const messages = parseMessages(req.body);
+  if (messages.error) return res.status(400).json({ error: messages.error });
   if (!dryRun) {
     const log = await getLog();
     const already = items.filter((i) => log[i.id]?.status === 'sent');
     if (already.length) return res.status(409).json({ error: `${already.length} comentarios ya recibieron mensaje` });
   }
   const me = await getMe();
-  const job = createJob({ igUserId: me.user_id, items, template, dryRun: Boolean(dryRun) });
+  const job = createJob({ igUserId: me.user_id, mediaId, items, ...messages, dryRun: Boolean(dryRun) });
   res.json({ id: job.id });
 }));
 
 app.get('/api/jobs/:id', (req, res) => {
   const job = getJob(req.params.id);
   if (!job) return res.status(404).json({ error: 'No existe' });
-  const { cancel, ...rest } = job;
+  const { cancel, promise, ...rest } = job;
   res.json(rest);
 });
 
@@ -75,6 +61,27 @@ app.post('/api/jobs/:id/cancel', (req, res) => {
   if (!cancelJob(req.params.id)) return res.status(404).json({ error: 'No existe' });
   res.json({ ok: true });
 });
+
+app.get('/api/automation', (req, res) => res.json(getAutomation()));
+
+app.post('/api/automation', wrap(async (req, res) => {
+  const { mediaId, keywords, includeMedia = true, dryRun = true, intervalMin = 2 } = req.body || {};
+  if (!mediaId) return res.status(400).json({ error: 'Elige una publicación' });
+  const messages = parseMessages(req.body);
+  if (messages.error) return res.status(400).json({ error: messages.error });
+  const me = await getMe();
+  res.json(startAutomation({
+    igUserId: me.user_id,
+    mediaId: String(mediaId),
+    keywords: parseKeywords(keywords),
+    includeMedia: Boolean(includeMedia),
+    ...messages,
+    dryRun: Boolean(dryRun),
+    intervalMin,
+  }));
+}));
+
+app.post('/api/automation/stop', (req, res) => res.json({ ok: stopAutomation() }));
 
 // En producción local, sirve el frontend compilado.
 const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');

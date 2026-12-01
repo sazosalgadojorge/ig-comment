@@ -12,7 +12,16 @@ Según la documentación de Meta (Private Replies):
 - Solo se puede enviar **un mensaje por comentario**.
 - El mensaje debe enviarse **dentro de 7 días** desde que se creó el comentario. La app marca los más antiguos y no los envía.
 - Después de ese mensaje solo puedes escribir más si la persona responde (ventana de 24 h). Por eso **el enlace va en el primer mensaje**.
-- Los comentarios con solo GIF pueden no aparecer en la API. La app los marca como "sin texto" cuando llegan sin texto.
+- Los comentarios con solo GIF o sticker llegan **sin el campo `text`**, y la API no tiene ningún campo que diga si es GIF o sticker (`media_type` no existe en comentarios; los campos desconocidos se ignoran sin error). La app los marca como "GIF/sticker" por esa ausencia.
+
+## Estilo ManyChat
+
+- **Variantes**: varias versiones del DM; a cada persona le llega una al azar.
+- **Botón**: el DM puede salir como plantilla con un botón que abre el enlace (título de hasta 20 caracteres, URL `https://`). Meta no documenta botones en respuestas privadas, así que si rechaza la plantilla (HTTP 400) se manda el mismo texto con el enlace al final; el registro guarda `format` (`button`, `text` o `text-fallback`). En Instagram web los botones no se ven, solo en la app.
+- **Respuesta pública**: después del DM, responde debajo del comentario (también con variantes). Solo se publica si el DM salió bien. Requiere el permiso de gestionar comentarios (`instagram_manage_comments` / `instagram_business_manage_comments`).
+- **Palabra clave**: filtra comentarios que contengan alguna palabra (sin importar mayúsculas ni tildes). Los GIF/sticker se incluyen o excluyen con un interruptor.
+- **Envío automático**: revisa la publicación cada 1–10 min y responde solo a comentarios **nuevos** desde que se activó. Vive en memoria: al reiniciar el servidor se detiene. Respeta el Modo prueba.
+- Antes de cada envío real se vuelve a leer el registro y se reserva el comentario y el usuario, para que un envío manual y uno automático simultáneos no le escriban dos veces a la misma persona.
 
 ## Uso rápido (sin token, datos simulados)
 
@@ -48,9 +57,19 @@ El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gi
 | GET | `/api/me` | Cuenta conectada |
 | GET | `/api/media` | Últimas publicaciones |
 | GET | `/api/media/:id/comments` | Comentarios con banderas (vencido, sin texto, ya enviado, repetido) |
-| POST | `/api/jobs` | Inicia un envío `{items, template, dryRun}` |
+| POST | `/api/jobs` | Inicia un envío `{items, mediaId, templates, publicReplies, button, dryRun}` |
 | GET | `/api/jobs/:id` | Progreso |
 | POST | `/api/jobs/:id/cancel` | Cancela |
+| GET | `/api/automation` | Estado del envío automático |
+| POST | `/api/automation` | Activa `{mediaId, keywords, includeMedia, intervalMin, templates, publicReplies, button, dryRun}` |
+| POST | `/api/automation/stop` | Lo detiene |
+| GET | `/api/log` | Registro de envíos reales |
+
+## Pruebas
+
+```bash
+npm test   # node --test en server/, usa la simulación: no llama a Meta
+```
 
 ## Producción local
 
