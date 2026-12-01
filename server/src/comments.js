@@ -1,5 +1,5 @@
 // Reglas para decidir a qué comentarios se puede responder en privado.
-import { sentUsernames } from './store.js';
+import { sentUsernames, isDone } from './store.js';
 
 export { parseKeywords, matchesKeywords } from './keywords.js';
 
@@ -24,7 +24,8 @@ export function annotateComments(comments, log, now = Date.now()) {
         expired: isExpired(c.timestamp, now),
         noText: !c.text || !c.text.trim(),
         mediaOnly: !('text' in c),
-        alreadySent: log[c.id]?.status === 'sent',
+        alreadySent: isDone(log[c.id]),
+        manual: log[c.id]?.status === 'manual' ? log[c.id].source || 'user' : null,
         userAlreadySent: sentUsers.has(user),
         duplicateUser,
       };

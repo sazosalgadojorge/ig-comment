@@ -15,7 +15,8 @@ const DEFAULTS = {
 };
 const MAX_VARIANTS = 10;
 
-// Preferencias del mensaje guardadas en este navegador; si no hay almacenamiento, se usan los valores por defecto.
+// La configuración vive en el servidor (data/settings.json). Lo guardado antes en este navegador
+// solo se usa como punto de partida si el servidor todavía no tiene nada.
 function loadPrefs() {
   try {
     return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('ig-comment-prefs') || '{}') };
@@ -42,14 +43,17 @@ function toCsv(rows) {
   return rows.map((r) => r.map(cell).join(',')).join('\r\n');
 }
 
-function download(name, text) {
-  const url = URL.createObjectURL(new Blob(['﻿', text], { type: 'text/csv;charset=utf-8' }));
+function download(name, text, type = 'text/csv;charset=utf-8') {
+  // BOM al inicio del CSV para que Excel lea bien las tildes.
+  const url = URL.createObjectURL(new Blob(type.startsWith('text/csv') ? ['\ufeff', text] : [text], { type }));
   const a = Object.assign(document.createElement('a'), { href: url, download: name });
   a.click();
   URL.revokeObjectURL(url);
 }
 
 function reason(c, matches) {
+  if (c.manual === 'user') return 'Marcado: se lo mandaste a mano';
+  if (c.manual === 'meta') return 'Ya tenía respuesta privada (desde Instagram)';
   if (c.alreadySent) return 'Ya enviado';
   if (c.userAlreadySent) return 'Usuario ya recibió';
   if (c.expired) return 'Más de 7 días';
@@ -79,6 +83,32 @@ function Results({ results }) {
   );
 }
 
+const TYPES = { VIDEO: 'Reel', IMAGE: 'Foto', CAROUSEL_ALBUM: 'Carrusel' };
+
+// Miniatura de la publicación: en reels es `thumbnail_url`; `media_url` de un video es el mp4, no sirve como imagen.
+const thumbOf = (m) => m.thumbnail_url || (m.media_type !== 'VIDEO' ? m.media_url : null);
+
+function MediaCard({ m }) {
+  const [broken, setBroken] = useState(false);
+  const src = thumbOf(m);
+  return (
+    <div className="media-card">
+      {src && !broken
+        ? <img src={src} alt="" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+        : <div className="media-thumb-empty">{TYPES[m.media_type] || m.media_type}</div>}
+      <div className="media-info">
+        <p className="muted">
+          {TYPES[m.media_type] || m.media_type} · {new Date(m.timestamp).toLocaleString()} · {m.comments_count ?? '?'} comentarios
+        </p>
+        <p className="caption">{m.caption || <em>(sin texto)</em>}</p>
+        {m.permalink && (
+          <a className="button" href={m.permalink} target="_blank" rel="noreferrer">Ver en Instagram ↗</a>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function Variants({ list, onChange, disabled, multiline, maxLength }) {
   const set = (i, v) => onChange(list.map((t, j) => (j === i ? v : t)));
   return (
@@ -100,40 +130,61 @@ function Variants({ list, onChange, disabled, multiline, maxLength }) {
   );
 }
 
-export default function App() {
+export default function App({ onLogout }) {
   const [status, setStatus] = useState(null);
   const [me, setMe] = useState(null);
   const [media, setMedia] = useState([]);
   const [mediaId, setMediaId] = useState('');
   const [comments, setComments] = useState([]);
+  const currentMedia = useRef('');
   const [selected, setSelected] = useState(new Set());
   const [prefs, setPrefs] = useState(loadPrefs);
   const [dryRun, setDryRun] = useState(true);
   const [job, setJob] = useState(null);
   const [auto, setAuto] = useState(null);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
+  const [saveState, setSaveState] = useState('');
   const timer = useRef(null);
+  const settingsReady = useRef(false);
 
   const setPref = (k) => (v) => setPrefs((p) => ({ ...p, [k]: v }));
-  useEffect(() => {
-    try {
-      localStorage.setItem('ig-comment-prefs', JSON.stringify(prefs));
-    } catch {}
-  }, [prefs]);
 
   useEffect(() => {
     (async () => {
+      let savedMedia = '';
+      try {
+        const { mediaId: m, ...saved } = await api.settings();
+        savedMedia = m || '';
+        if (Object.keys(saved).length) setPrefs({ ...DEFAULTS, ...saved });
+      } catch {}
       try {
         setStatus(await api.status());
         setMe(await api.me());
-        setMedia(await api.media());
+        const list = await api.media();
+        setMedia(list);
+        if (savedMedia && list.some((x) => x.id === savedMedia)) loadComments(savedMedia);
       } catch (e) {
         setError(e.message);
+      } finally {
+        settingsReady.current = true; // recién ahora se guarda, para no pisar lo guardado con los valores por defecto
       }
     })();
     return () => clearInterval(timer.current);
   }, []);
+
+  // Guarda la configuración en el servidor poco después de cada cambio.
+  useEffect(() => {
+    if (!settingsReady.current) return;
+    setSaveState('saving');
+    const t = setTimeout(() => {
+      api.saveSettings({ ...prefs, mediaId })
+        .then(() => setSaveState('saved'))
+        .catch(() => setSaveState('error'));
+    }, 600);
+    return () => clearTimeout(t);
+  }, [prefs, mediaId]);
 
   // Estado del envío automático: cada 3 s mientras corre, cada 15 s si no.
   useEffect(() => {
@@ -156,6 +207,7 @@ export default function App() {
   }, []);
 
   async function loadComments(id) {
+    currentMedia.current = id;
     setMediaId(id);
     setComments([]);
     setSelected(new Set());
@@ -164,13 +216,33 @@ export default function App() {
     setLoading(true);
     setError('');
     try {
-      const list = await api.comments(id);
+      const { comments: list } = await api.comments(id);
+      if (currentMedia.current !== id) return; // cambiaste de publicación mientras cargaba
       setComments(list);
       setSelected(new Set(list.filter(isEligible).map((c) => c.id)));
     } catch (e) {
       setError(e.message);
     } finally {
       setLoading(false);
+    }
+  }
+
+  // "Ya se lo mandé" / "Desmarcar": solo cambia el registro local, no llama a Meta.
+  async function markManual(c, done) {
+    setError('');
+    try {
+      if (done) await api.markManual({ commentId: c.id, username: c.username, mediaId });
+      else await api.unmarkManual(c.id);
+      const { comments: list } = await api.comments(mediaId);
+      if (currentMedia.current !== mediaId) return;
+      setComments(list);
+      setSelected((prev) => {
+        const next = new Set(prev);
+        done ? next.delete(c.id) : next.add(c.id);
+        return next;
+      });
+    } catch (e) {
+      setError(e.message);
     }
   }
 
@@ -184,6 +256,7 @@ export default function App() {
     expired: comments.filter((c) => c.expired).length,
     noText: comments.filter((c) => c.noText).length,
     mediaOnly: comments.filter((c) => c.mediaOnly).length,
+    manual: comments.filter((c) => c.manual).length,
   }), [comments, prefs.keywords, prefs.includeMedia]);
 
   const permalink = media.find((m) => m.id === mediaId)?.permalink;
@@ -216,12 +289,33 @@ export default function App() {
     }
   }
 
+  // Respaldo del registro (para pasarlo de la Mac a Railway o guardarlo). Importar solo agrega lo que falta.
+  async function backupLog() {
+    try {
+      download(`respaldo-registro-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(await api.log(), null, 2), 'application/json');
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+
+  async function importLog(file) {
+    if (!file) return;
+    setError('');
+    try {
+      const { added, skipped } = await api.importLog(JSON.parse(await file.text()));
+      setNotice(`Respaldo importado: ${added} agregados, ${skipped} ya estaban o no eran válidos.`);
+      if (mediaId) loadComments(mediaId);
+    } catch (e) {
+      setError(e instanceof SyntaxError ? 'El archivo no es un respaldo válido (JSON)' : e.message);
+    }
+  }
+
   const publicNote = prefs.publicOn ? ' y una respuesta pública debajo de cada comentario' : '';
 
   async function start(limit) {
     const items = (limit ? chosen.slice(0, limit) : chosen).map(({ id, username, timestamp }) => ({ id, username, timestamp }));
     if (!items.length) return;
-    if (!dryRun && !window.confirm(`Se enviará un DM real a ${items.length} persona(s)${publicNote}. Esto no se puede deshacer. ¿Continuar?`)) return;
+    if (!dryRun && !window.confirm(`Se enviará un DM real a ${items.length} persona(s)${publicNote}. Esto no se puede deshacer.\n\nSi a alguien ya le mandaste el enlace a mano, cancela y márcalo con «Ya se lo mandé».\n\n¿Continuar?`)) return;
     setError('');
     try {
       const { id } = await api.startJob({ items, mediaId, ...messages, dryRun });
@@ -276,8 +370,19 @@ export default function App() {
       {status?.mock && <p className="banner">Modo simulación: no se llama a Meta ni se envía nada.</p>}
       {me && (
         <div className="account">
-          <p className="muted">Cuenta: <strong>@{me.username}</strong></p>
-          <button onClick={exportLog}>Exportar registro de envíos (CSV)</button>
+          <p className="muted">
+            Cuenta: <strong>@{me.username}</strong>
+            {saveState && <span className={`save ${saveState}`}> · {{ saving: 'guardando…', saved: 'configuración guardada', error: 'no se pudo guardar la configuración' }[saveState]}</span>}
+          </p>
+          <div className="actions">
+            <button onClick={exportLog}>Exportar registro de envíos (CSV)</button>
+            <button onClick={backupLog}>Descargar respaldo</button>
+            <label className="button file">
+              Importar respaldo
+              <input type="file" accept="application/json,.json" onChange={(e) => { importLog(e.target.files[0]); e.target.value = ''; }} />
+            </label>
+            {onLogout && <button onClick={onLogout}>Salir</button>}
+          </div>
         </div>
       )}
       {autoRunning && (
@@ -287,6 +392,7 @@ export default function App() {
         </p>
       )}
       {error && <p className="error">{error}</p>}
+      {notice && <p className="banner" onClick={() => setNotice('')}>{notice}</p>}
 
       <section>
         <h2>1. Elige la publicación</h2>
@@ -294,10 +400,11 @@ export default function App() {
           <option value="">Selecciona un reel o post…</option>
           {media.map((m) => (
             <option key={m.id} value={m.id}>
-              {new Date(m.timestamp).toLocaleDateString()} · {m.media_type} · {m.comments_count ?? '?'} comentarios · {(m.caption || '').slice(0, 50)}
+              {new Date(m.timestamp).toLocaleDateString()} · {TYPES[m.media_type] || m.media_type} · {m.comments_count ?? '?'} comentarios · {(m.caption || '').slice(0, 50)}
             </option>
           ))}
         </select>
+        {media.find((m) => m.id === mediaId) && <MediaCard key={mediaId} m={media.find((m) => m.id === mediaId)} />}
         {loading && <p className="muted">Cargando comentarios…</p>}
       </section>
 
@@ -317,6 +424,10 @@ export default function App() {
             </div>
             <p className="muted">
               {stats.total} cargados · {stats.eligible} enviables · <strong>{stats.matching} pasan el filtro</strong> · {stats.expired} con más de 7 días · {stats.noText} sin texto ({stats.mediaOnly} GIF/sticker)
+            </p>
+            <p className="muted">
+              ¿Le mandaste el enlace a alguien por fuera de la app? Márcalo con «Ya se lo mandé» para que no le llegue otro.
+              {stats.manual > 0 && <> Marcados a mano: <strong>{stats.manual}</strong>.</>}
             </p>
             <div className="actions">
               <button onClick={() => setSelected(new Set(comments.filter(sendable).map((c) => c.id)))}>Seleccionar enviables</button>
@@ -343,6 +454,13 @@ export default function App() {
                       ) : new Date(c.timestamp).toLocaleString()}
                     </span>
                     <span className="tag">{reason(c, m)}</span>
+                    <span className="row-action">
+                      {c.manual ? (
+                        <button className="link" onClick={(e) => { e.preventDefault(); markManual(c, false); }} disabled={running}>Desmarcar</button>
+                      ) : isEligible(c) ? (
+                        <button className="link" onClick={(e) => { e.preventDefault(); markManual(c, true); }} disabled={running}>Ya se lo mandé</button>
+                      ) : null}
+                    </span>
                   </label>
                 );
               })}

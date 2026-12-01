@@ -1,0 +1,55 @@
+import { useEffect, useState } from 'react';
+import { api } from './api.js';
+import App from './App.jsx';
+
+// Pide la contraseña cuando la app está publicada (APP_PASSWORD en el servidor).
+export default function Gate() {
+  const [session, setSession] = useState(null);
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api.session().then(setSession).catch((e) => setError(e.message));
+    const expired = () => setSession((s) => ({ ...s, authenticated: false }));
+    window.addEventListener('auth-required', expired);
+    return () => window.removeEventListener('auth-required', expired);
+  }, []);
+
+  async function login(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await api.login(password);
+      setPassword('');
+      setSession({ authRequired: true, authenticated: true });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function logout() {
+    await api.logout().catch(() => {});
+    setSession({ authRequired: true, authenticated: false });
+  }
+
+  if (!session) return <main>{error ? <p className="error">{error}</p> : <p className="muted">Cargando…</p>}</main>;
+  if (session.authenticated) return <App onLogout={session.authRequired ? logout : null} />;
+
+  return (
+    <main className="login">
+      <h1>Respuestas privadas a comentarios</h1>
+      <form onSubmit={login}>
+        <label>
+          Contraseña
+          <input type="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
+        </label>
+        {error && <p className="error">{error}</p>}
+        <button className="primary" disabled={busy || !password}>Entrar</button>
+      </form>
+    </main>
+  );
+}

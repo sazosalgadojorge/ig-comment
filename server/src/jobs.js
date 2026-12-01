@@ -1,7 +1,7 @@
 // Envío en segundo plano, de a un mensaje, con pausa entre cada uno.
 import { randomUUID } from 'node:crypto';
 import { sendPrivateReply, replyToComment, isMock } from './meta.js';
-import { getLog, record, sentUsernames } from './store.js';
+import { getLog, record, sentUsernames, isDone } from './store.js';
 import { isExpired } from './comments.js';
 import { fillTemplate, pickVariant } from './messages.js';
 
@@ -12,6 +12,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Si Meta nos limita o rechaza el token, no seguimos insistiendo.
 const keys = (item) => [item.id, ...(item.username ? [`@${item.username.toLowerCase()}`] : [])];
+
+export const alreadyReplied = (e) => /already has a reply/i.test(e.message || '');
 
 export const isFatal = (e) => e.status === 401 || e.status === 429 || e.code === 4 || e.code === 190;
 
@@ -55,7 +57,7 @@ export function cancelJob(id) {
 async function skipReason(item) {
   if (isExpired(item.timestamp)) return 'Pasaron más de 7 días';
   const log = await getLog();
-  if (log[item.id]?.status === 'sent') return 'Ya enviado';
+  if (isDone(log[item.id])) return 'Ya enviado';
   if (item.username && sentUsernames(log).has(item.username.toLowerCase())) return 'Usuario ya recibió';
   return '';
 }
@@ -126,6 +128,13 @@ async function deliver(job, { igUserId, mediaId, item, message, reply, button })
   try {
     entry.format = await sendDm(igUserId, item.id, message, button);
   } catch (e) {
+    // Meta dice que el comentario ya tiene respuesta privada (p. ej. se la diste desde Instagram): cuenta como hecho.
+    if (alreadyReplied(e)) {
+      job.skipped++;
+      job.results.push({ ...base, status: 'skipped', error: 'Ya tenía respuesta privada (desde Instagram)' });
+      await save(item.id, { ...entry, status: 'manual', source: 'meta' });
+      return null;
+    }
     job.failed++;
     job.results.push({ ...base, status: 'failed', error: e.message });
     await save(item.id, { ...entry, status: 'failed', error: e.message });

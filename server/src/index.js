@@ -3,14 +3,45 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { getMe, listMedia, listComments, isMock } from './meta.js';
-import { getLog } from './store.js';
+import { getLog, record, remove, isDone, importEntries } from './store.js';
 import { createJob, getJob, cancelJob } from './jobs.js';
 import { annotateComments, parseKeywords } from './comments.js';
 import { parseMessages } from './messages.js';
-import { getAutomation, startAutomation, stopAutomation } from './automation.js';
+import { getAutomation, startAutomation, stopAutomation, resumeAutomation } from './automation.js';
+import { getSettings, saveSettings } from './settings.js';
+import { authRequired, isAuthenticated, checkPassword, createSessionCookie, clearSessionCookie } from './auth.js';
 
 const app = express();
+app.set('trust proxy', 1); // detrás del proxy de Railway: req.secure y req.ip correctos
 app.use(express.json({ limit: '1mb' }));
+app.use((req, res, next) => {
+  res.set({ 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' });
+  next();
+});
+
+app.get('/healthz', (req, res) => res.json({ ok: true }));
+
+// ---------- Sesión ----------
+app.get('/api/session', (req, res) => res.json({ authRequired: authRequired(), authenticated: isAuthenticated(req) }));
+
+app.post('/api/login', (req, res) => {
+  if (!authRequired()) return res.json({ ok: true });
+  const result = checkPassword(req, req.body?.password);
+  if (!result.ok) {
+    return res.status(result.blocked ? 429 : 401).json({
+      error: result.blocked ? 'Demasiados intentos. Espera 15 minutos.' : 'Contraseña incorrecta',
+    });
+  }
+  res.set('Set-Cookie', createSessionCookie(req)).json({ ok: true });
+});
+
+app.post('/api/logout', (req, res) => res.set('Set-Cookie', clearSessionCookie()).json({ ok: true }));
+
+// Todo lo demás de /api exige sesión cuando hay APP_PASSWORD.
+app.use('/api', (req, res, next) => {
+  if (!isAuthenticated(req)) return res.status(401).json({ error: 'Inicia sesión', auth: true });
+  next();
+});
 
 const hasToken = () => isMock() || Boolean(process.env.IG_ACCESS_TOKEN);
 const wrap = (fn) => (req, res) =>
@@ -29,10 +60,33 @@ app.get('/api/media', wrap(async (req, res) => res.json(await listMedia())));
 
 app.get('/api/media/:id/comments', wrap(async (req, res) => {
   const [comments, log] = await Promise.all([listComments(req.params.id), getLog()]);
-  res.json(annotateComments(comments, log));
+  res.json({ comments: annotateComments(comments, log) });
+}));
+
+// Marcar a mano "ya se lo mandé" (o desmarcarlo). Solo toca entradas `manual`, nunca envíos reales.
+app.post('/api/manual', wrap(async (req, res) => {
+  const { commentId, username, mediaId } = req.body || {};
+  if (!commentId) return res.status(400).json({ error: 'Falta el comentario' });
+  const log = await getLog();
+  if (log[commentId]?.status === 'sent') return res.status(409).json({ error: 'Ese comentario ya recibió el mensaje desde la app' });
+  await record(String(commentId), { username, mediaId, status: 'manual', source: 'user', at: new Date().toISOString() });
+  res.json({ ok: true });
+}));
+
+app.delete('/api/manual/:commentId', wrap(async (req, res) => {
+  const log = await getLog();
+  if (log[req.params.commentId]?.status !== 'manual') return res.status(409).json({ error: 'Ese comentario no está marcado a mano' });
+  await remove(req.params.commentId);
+  res.json({ ok: true });
 }));
 
 app.get('/api/log', wrap(async (req, res) => res.json(await getLog())));
+
+app.post('/api/log/import', wrap(async (req, res) => res.json(await importEntries(req.body))));
+
+app.get('/api/settings', wrap(async (req, res) => res.json(await getSettings())));
+
+app.put('/api/settings', wrap(async (req, res) => res.json(await saveSettings(req.body))));
 
 app.post('/api/jobs', wrap(async (req, res) => {
   const { items, mediaId, dryRun = true } = req.body || {};
@@ -42,7 +96,7 @@ app.post('/api/jobs', wrap(async (req, res) => {
   if (messages.error) return res.status(400).json({ error: messages.error });
   if (!dryRun) {
     const log = await getLog();
-    const already = items.filter((i) => log[i.id]?.status === 'sent');
+    const already = items.filter((i) => isDone(log[i.id]));
     if (already.length) return res.status(409).json({ error: `${already.length} comentarios ya recibieron mensaje` });
   }
   const me = await getMe();
@@ -72,6 +126,7 @@ app.post('/api/automation', wrap(async (req, res) => {
   const me = await getMe();
   res.json(startAutomation({
     igUserId: me.user_id,
+    ownUsername: me.username,
     mediaId: String(mediaId),
     keywords: parseKeywords(keywords),
     includeMedia: Boolean(includeMedia),
@@ -91,7 +146,20 @@ if (existsSync(dist)) {
 }
 
 const port = Number(process.env.PORT) || 3001;
-// Solo escucha en localhost: el token nunca queda expuesto a la red.
-app.listen(port, '127.0.0.1', () => {
-  console.log(`Servidor en http://127.0.0.1:${port}${isMock() ? ' (datos simulados)' : ''}`);
+// Por defecto solo escucha en localhost. Para publicarlo (Railway) se usa HOST=0.0.0.0,
+// y entonces la contraseña es obligatoria: sin ella cualquiera podría enviar DMs desde la cuenta.
+const host = process.env.HOST || '127.0.0.1';
+const local = ['127.0.0.1', 'localhost', '::1'].includes(host);
+if (!local && !authRequired()) {
+  console.error(`HOST=${host} expone el servidor a la red: define APP_PASSWORD antes de arrancar.`);
+  process.exit(1);
+}
+if (!local && !process.env.SESSION_SECRET) {
+  console.warn('Sin SESSION_SECRET las sesiones se pierden en cada reinicio.');
+}
+app.listen(port, host, () => {
+  console.log(`Servidor en http://${host}:${port}${isMock() ? ' (datos simulados)' : ''}${authRequired() ? ' · con contraseña' : ''}`);
+  if (process.env.RESUME_AUTOMATION === '1') {
+    resumeAutomation().catch((e) => console.error(`No se pudo reactivar el envío automático: ${e.message}`));
+  }
 });

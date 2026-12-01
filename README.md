@@ -21,6 +21,8 @@ Según la documentación de Meta (Private Replies):
 - **Respuesta pública**: después del DM, responde debajo del comentario (también con variantes). Solo se publica si el DM salió bien. Requiere el permiso de gestionar comentarios (`instagram_manage_comments` / `instagram_business_manage_comments`).
 - **Palabra clave**: filtra comentarios que contengan alguna palabra (sin importar mayúsculas ni tildes). Los GIF/sticker se incluyen o excluyen con un interruptor.
 - **Envío automático**: revisa la publicación cada 1–10 min y responde solo a comentarios **nuevos** desde que se activó. Vive en memoria: al reiniciar el servidor se detiene. Respeta el Modo prueba.
+- **«Ya se lo mandé»**: si le mandaste el enlace a alguien por fuera de la app, márcalo en su comentario y deja de ser enviable (él y sus otros comentarios); «Desmarcar» lo revierte. Solo afecta entradas `manual`, nunca envíos reales. La app no lee tu bandeja de DMs: Meta limita mucho esas consultas.
+- Si Meta responde que el comentario **ya tiene respuesta privada** (p. ej. se la diste desde Instagram), se registra como hecho en vez de fallo.
 - Antes de cada envío real se vuelve a leer el registro y se reserva el comentario y el usuario, para que un envío manual y uno automático simultáneos no le escriban dos veces a la misma persona.
 
 ## Uso rápido (sin token, datos simulados)
@@ -48,6 +50,7 @@ El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gi
 - Empieza siempre con **Modo prueba** y luego con **Enviar solo 1**.
 - Hay una pausa entre mensajes (`SEND_DELAY_MS`, mínimo 2 s) y el envío se detiene si Meta responde con límite de uso o token inválido.
 - `data/sent.json` registra los envíos reales para no repetir comentario ni usuario. Está fuera de git.
+- `data/settings.json` guarda lo que escribes en la página (mensajes, botón, filtro, intervalo y la última publicación), así no hay que rellenar todo al reiniciar. El Modo prueba siempre empieza activado y el envío automático no se reactiva solo.
 - Envía solo a personas que comentaron pidiendo el enlace. Meta pide opt-in para escribir por mensajes.
 
 ## API del servidor
@@ -57,6 +60,7 @@ El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gi
 | GET | `/api/me` | Cuenta conectada |
 | GET | `/api/media` | Últimas publicaciones |
 | GET | `/api/media/:id/comments` | Comentarios con banderas (vencido, sin texto, ya enviado, repetido) |
+| POST / DELETE | `/api/manual` | Marca o desmarca un comentario como enviado a mano |
 | POST | `/api/jobs` | Inicia un envío `{items, mediaId, templates, publicReplies, button, dryRun}` |
 | GET | `/api/jobs/:id` | Progreso |
 | POST | `/api/jobs/:id/cancel` | Cancela |
@@ -64,12 +68,38 @@ El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gi
 | POST | `/api/automation` | Activa `{mediaId, keywords, includeMedia, intervalMin, templates, publicReplies, button, dryRun}` |
 | POST | `/api/automation/stop` | Lo detiene |
 | GET | `/api/log` | Registro de envíos reales |
+| GET / PUT | `/api/settings` | Configuración guardada del formulario |
 
 ## Pruebas
 
 ```bash
 npm test   # node --test en server/, usa la simulación: no llama a Meta
 ```
+
+## Publicar en Railway (24/7)
+
+Así el envío automático sigue aunque apagues la Mac.
+
+1. En Railway: **New Project → Deploy from GitHub repo** y elige este repositorio. `railway.json` ya define build (`npm run build`), arranque (`npm start`) y el chequeo de salud (`/healthz`).
+2. **Agrega un Volume** al servicio, montado en `/data` (ahí quedan el registro de envíos, la configuración y el estado del automático).
+3. **Variables** (Settings → Variables):
+
+   | Variable | Valor |
+   | --- | --- |
+   | `HOST` | `0.0.0.0` |
+   | `DATA_DIR` | `/data` |
+   | `APP_PASSWORD` | una contraseña larga (obligatoria: sin ella el servidor no arranca con `HOST=0.0.0.0`) |
+   | `SESSION_SECRET` | una cadena aleatoria larga (si falta, las sesiones se pierden en cada reinicio) |
+   | `IG_ACCESS_TOKEN` | el token (mismo que en `.env`) |
+   | `IG_USER_ID` | el ID de la cuenta de Instagram |
+   | `IG_API_VERSION` | `v23.0` |
+   | `SEND_DELAY_MS` | `3000` |
+   | `RESUME_AUTOMATION` | `1` (reactiva el automático tras cada despliegue o reinicio) |
+
+4. **Settings → Networking → Generate Domain** para obtener la URL. Entra con `APP_PASSWORD`.
+5. **Pasa el registro de la Mac**: en la app local, «Descargar respaldo»; en la de Railway, «Importar respaldo». Solo agrega lo que falta, nunca pisa ni borra. Sin esto, quienes ya recibieron mensaje volverían a aparecer como enviables.
+
+Cada `git push` a `main` vuelve a desplegar. Con `RESUME_AUTOMATION=1` el automático vuelve solo, conservando desde cuándo estaba activo (así responde también a lo que llegó mientras se reiniciaba; el registro evita duplicados). Si se detuvo por un error de Meta, no se reactiva.
 
 ## Producción local
 

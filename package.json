@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "description": "Envía una respuesta privada (DM) con un enlace a quienes comentaron un reel de Instagram.",
   "workspaces": ["server", "web"],
+  "engines": { "node": ">=20.19" },
   "scripts": {
     "dev": "concurrently -n server,web -c blue,green \"npm run dev -w server\" \"npm run dev -w web\"",
     "dev:mock": "MOCK_META=1 npm run dev",

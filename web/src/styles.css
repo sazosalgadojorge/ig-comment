@@ -14,7 +14,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .banner { background: #fff4cc; padding: 8px 12px; border-radius: 6px; }
 .banner.live { background: #ffe0e0; color: #8a0015; font-weight: 600; }
 .table { max-height: 360px; overflow: auto; border: 1px solid #eee; border-radius: 6px; }
-.row { display: grid; grid-template-columns: 24px 140px 1fr 150px 170px; gap: 8px; padding: 6px 10px; border-bottom: 1px solid #f0f0f0; align-items: center; font-size: .9rem; }
+.row { display: grid; grid-template-columns: 24px 140px 1fr 150px 170px 110px; gap: 8px; padding: 6px 10px; border-bottom: 1px solid #f0f0f0; align-items: center; font-size: .9rem; }
 .row.disabled { opacity: .55; }
 .user { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .date, .tag { color: #666; font-size: .8rem; }
@@ -35,6 +35,21 @@ progress { width: 100%; height: 14px; }
 .variant button { padding: 6px 10px; }
 .check select { width: auto; }
 .pad { padding: 10px; }
+label.button.file { display: inline-block; padding: 8px 14px; border: 1px solid #bbb; border-radius: 6px; background: #fff; cursor: pointer; font-size: inherit; }
+label.button.file input { display: none; }
+.login form { display: grid; gap: 12px; max-width: 320px; }
+.login label { display: grid; gap: 4px; }
+.login input { width: 100%; padding: 8px; font: inherit; border: 1px solid #ccc; border-radius: 6px; }
+.media-card { display: flex; gap: 14px; margin-top: 12px; align-items: flex-start; }
+.media-card img, .media-thumb-empty { width: 96px; height: 170px; object-fit: cover; border-radius: 8px; background: #eee; flex: none; }
+.media-thumb-empty { display: grid; place-items: center; color: #888; font-size: .8rem; }
+.media-info { min-width: 0; }
+.media-info p { margin: 0 0 8px; }
+.caption { white-space: pre-wrap; font-size: .9rem; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+a.button { display: inline-block; padding: 6px 12px; border: 1px solid #bbb; border-radius: 6px; color: inherit; text-decoration: none; font-size: .9rem; }
+button.link { border: none; background: none; padding: 0; color: #0064e0; font-size: .8rem; text-decoration: underline; }
+.row-action { text-align: right; }
+.save.error { color: #b00020; }
 .button-fields { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; margin: 8px 0; }
 .button-fields label { display: grid; gap: 4px; font-size: .9rem; }
 .bubble { max-width: 320px; margin: 10px 0; border-radius: 18px; background: #efefef; overflow: hidden; font-size: .9rem; }
@@ -42,6 +57,6 @@ progress { width: 100%; height: 14px; }
 .bubble-button { padding: 10px 14px; text-align: center; font-weight: 600; color: #0064e0; border-top: 1px solid #ddd; background: #fff; }
 @media (max-width: 640px) {
   .row { grid-template-columns: 24px 1fr; }
-  .row .text, .row .date, .row .tag { grid-column: 2; }
+  .row .text, .row .date, .row .tag, .row .row-action { grid-column: 2; text-align: left; }
   .button-fields { grid-template-columns: 1fr; }
 }

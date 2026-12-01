@@ -143,3 +143,9 @@ test('envío (simulado): con botón sale como botón; si Meta lo rechaza, como t
   assert.equal(job.sent, 2);
   assert.deepEqual(job.results.map((r) => r.format), ['button', 'text-fallback']);
 });
+
+test('envío: si Meta dice que el comentario ya tiene respuesta, cuenta como hecho y no como fallo', async () => {
+  const { alreadyReplied } = await import('../src/jobs.js');
+  assert.equal(alreadyReplied(new Error('(#-1) The comment you are trying to reply to, already has a reply.')), true);
+  assert.equal(alreadyReplied(new Error('(#4) Application request limit reached')), false);
+});

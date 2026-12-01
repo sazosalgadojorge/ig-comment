@@ -84,3 +84,37 @@ test('no modifica el arreglo original', () => {
   annotateComments(input, {}, NOW);
   assert.deepEqual(input.map((c) => c.id), ['b', 'a']);
 });
+
+test('marcado a mano: el comentario y el usuario dejan de ser enviables', () => {
+  const log = { m1: { username: 'ana', status: 'manual', source: 'user' }, m2: { username: 'luis', status: 'manual', source: 'meta' } };
+  const c = byId(annotateComments([
+    { id: 'm1', username: 'ana', text: 'link', timestamp: ago(H) },
+    { id: 'otro', username: 'Ana', text: 'de nuevo', timestamp: ago(H / 2) },
+    { id: 'm2', username: 'luis', text: 'link', timestamp: ago(H) },
+  ], log, NOW));
+  assert.equal(c.m1.manual, 'user');
+  assert.equal(c.m1.eligible, false);
+  assert.equal(c.otro.userAlreadySent, true);
+  assert.equal(c.m2.manual, 'meta');
+  assert.equal(c.m2.eligible, false);
+});
+
+test('respaldo: la importación solo agrega, valida y no pisa entradas existentes', async () => {
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  process.env.DATA_DIR = await mkdtemp(join(tmpdir(), 'igc-'));
+  const store = await import(`../src/store.js?import-test`);
+  await store.record('ya', { username: 'ana', status: 'sent' });
+  const r = await store.importEntries({
+    ya: { username: 'otra', status: 'manual' },
+    nuevo: { username: 'luis', status: 'sent', at: '2026-12-01', raro: { x: 1 } },
+    malo: { username: 'x', status: 'hackeado' },
+    'id con espacios': { status: 'sent' },
+  });
+  assert.deepEqual(r, { added: 1, skipped: 3 });
+  const log = await store.getLog();
+  assert.equal(log.ya.username, 'ana');
+  assert.deepEqual(log.nuevo, { username: 'luis', status: 'sent', at: '2026-12-01' });
+  await assert.rejects(store.importEntries([1, 2]), /no es válido/);
+});

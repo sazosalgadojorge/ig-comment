@@ -10,6 +10,7 @@ const VER = process.env.IG_API_VERSION || 'v23.0';
 export const isMock = () => process.env.MOCK_META === '1';
 
 async function request(url, { method = 'GET', body } = {}) {
+  const started = Date.now();
   const res = await fetch(url, {
     method,
     headers: {
@@ -19,6 +20,9 @@ async function request(url, { method = 'GET', body } = {}) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
+  // Registro de cada llamada (sin token ni parámetros) para diagnosticar límites de Meta.
+  const ms = Date.now() - started;
+  console.log(`[meta] ${method} ${new URL(url).pathname} ${res.status} ${ms}ms${data?.error ? ` error ${data.error.code}: ${data.error.message}` : ''}`);
   if (!res.ok) {
     const err = new Error(data?.error?.message || `HTTP ${res.status}`);
     err.status = res.status;
@@ -71,14 +75,21 @@ function mockComments() {
 }
 
 // ---------- API pública ----------
-export async function getMe() {
-  if (isMock()) return { user_id: '1784000000000000', username: 'cuenta_demo' };
-  if (IG_ID) {
-    const me = await request(apiUrl(IG_ID, { fields: 'id,username' }));
-    return { user_id: me.id, username: me.username };
-  }
-  return request(apiUrl('me', { fields: 'user_id,username' }));
+// La cuenta no cambia mientras corre el servidor: se pide una sola vez.
+let meOnce = null;
+export function getMe() {
+  if (isMock()) return Promise.resolve({ user_id: '1784000000000000', username: 'cuenta_demo' });
+  meOnce ||= (IG_ID
+    ? request(apiUrl(IG_ID, { fields: 'id,username' })).then((me) => ({ user_id: me.id, username: me.username }))
+    : request(apiUrl('me', { fields: 'user_id,username' }))
+  ).catch((e) => {
+    meOnce = null;
+    throw e;
+  });
+  return meOnce;
 }
+
+let mediaCache = null;
 
 export async function listMedia() {
   if (isMock()) {
@@ -86,10 +97,12 @@ export async function listMedia() {
       { id: 'mock_m1', caption: 'Reel de prueba', media_type: 'VIDEO', permalink: 'https://www.instagram.com/reel/demo/', timestamp: new Date().toISOString(), comments_count: 40 },
     ];
   }
+  if (mediaCache && Date.now() - mediaCache.at < 60 * 1000) return mediaCache.data;
   const res = await request(
-    apiUrl(`${IG_ID || 'me'}/media`, { fields: 'id,caption,media_type,permalink,timestamp,comments_count', limit: '25' }),
+    apiUrl(`${IG_ID || 'me'}/media`, { fields: 'id,caption,media_type,permalink,timestamp,comments_count,thumbnail_url,media_url', limit: '25' }),
   );
-  return res.data || [];
+  mediaCache = { at: Date.now(), data: res.data || [] };
+  return mediaCache.data;
 }
 
 export async function listComments(mediaId) {
