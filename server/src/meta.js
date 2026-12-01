@@ -1,7 +1,10 @@
 // Cliente mínimo de la API de Instagram (Instagram API con Instagram Login).
 // En modo MOCK_META=1 devuelve datos simulados y no llama a Meta.
 
-const BASE = process.env.META_BASE_URL || 'https://graph.instagram.com';
+// Con IG_USER_ID (token de Facebook / usuario del sistema) se usa graph.facebook.com;
+// sin él, el flujo clásico de Instagram Login usa graph.instagram.com y /me.
+const IG_ID = process.env.IG_USER_ID || '';
+const BASE = process.env.META_BASE_URL || (IG_ID ? 'https://graph.facebook.com' : 'https://graph.instagram.com');
 const VER = process.env.IG_API_VERSION || 'v23.0';
 
 export const isMock = () => process.env.MOCK_META === '1';
@@ -62,6 +65,10 @@ function mockComments() {
 // ---------- API pública ----------
 export async function getMe() {
   if (isMock()) return { user_id: '1784000000000000', username: 'cuenta_demo' };
+  if (IG_ID) {
+    const me = await request(apiUrl(IG_ID, { fields: 'id,username' }));
+    return { user_id: me.id, username: me.username };
+  }
   return request(apiUrl('me', { fields: 'user_id,username' }));
 }
 
@@ -72,7 +79,7 @@ export async function listMedia() {
     ];
   }
   const res = await request(
-    apiUrl('me/media', { fields: 'id,caption,media_type,permalink,timestamp,comments_count', limit: '25' }),
+    apiUrl(`${IG_ID || 'me'}/media`, { fields: 'id,caption,media_type,permalink,timestamp,comments_count', limit: '25' }),
   );
   return res.data || [];
 }

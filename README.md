@@ -28,6 +28,8 @@ Abre http://localhost:5173. Nada se envía ni se llama a Meta.
 1. Necesitas una cuenta de Instagram **profesional** y una app en [Meta for Developers](https://developers.facebook.com/) con el producto *Instagram API con Instagram Login*.
 2. Genera un token de acceso con los permisos de comentarios y mensajes (`instagram_business_basic`, `instagram_business_manage_comments`, `instagram_business_manage_messages`). Verifica los nombres exactos en la documentación de Meta, pueden cambiar.
 3. Copia `.env.example` a `.env` y pon el token en `IG_ACCESS_TOKEN`.
+   - Si el token empieza con `EAA` (Facebook / usuario del sistema, caso de apps con login unificado), pon también `IG_USER_ID` con el ID de la cuenta de Instagram. Se obtiene con `GET https://graph.facebook.com/v23.0/me/assigned_instagram_accounts`. Permisos: `instagram_basic`, `instagram_manage_comments`, `instagram_manage_messages`.
+   - Si empieza con `IGAA`, deja `IG_USER_ID` vacío.
 4. `npm install && npm run dev` y abre http://localhost:5173.
 
 El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gitignore`).
