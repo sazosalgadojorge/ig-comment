@@ -148,7 +148,12 @@ if (existsSync(dist)) {
 const port = Number(process.env.PORT) || 3001;
 // Por defecto solo escucha en localhost. Para publicarlo (Railway) se usa HOST=0.0.0.0,
 // y entonces la contraseña es obligatoria: sin ella cualquiera podría enviar DMs desde la cuenta.
-const host = process.env.HOST || '127.0.0.1';
+const host = (process.env.HOST || '127.0.0.1').trim();
+// El valor no se repite en el log: si se pegaron varias variables juntas, podría incluir el token.
+if (!/^[a-zA-Z0-9.:-]{1,255}$/.test(host)) {
+  console.error('HOST no es válido (¿se pegaron varias variables en una sola?). Debe ser solo 0.0.0.0, una variable por línea.');
+  process.exit(1);
+}
 const local = ['127.0.0.1', 'localhost', '::1'].includes(host);
 if (!local && !authRequired()) {
   console.error(`HOST=${host} expone el servidor a la red: define APP_PASSWORD antes de arrancar.`);
