@@ -74,6 +74,17 @@ function mockComments() {
   return out;
 }
 
+// Reels simulados: uno con más de 7 días (se puede resubir) y los que se "publican" en modo simulación.
+const mockMedia = new Map([
+  ['mock_m2', {
+    id: 'mock_m2', caption: 'Reel viejo que funcionó bien', media_type: 'VIDEO', media_product_type: 'REELS',
+    permalink: 'https://www.instagram.com/reel/demo2/', timestamp: new Date(Date.now() - 20 * DAY).toISOString(),
+    comments_count: 12, media_url: 'https://example.com/mock.mp4',
+  }],
+]);
+const mockContainers = new Map();
+const mockHash = (s) => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+
 // ---------- API pública ----------
 // La cuenta no cambia mientras corre el servidor: se pide una sola vez.
 let meOnce = null;
@@ -89,20 +100,26 @@ export function getMe() {
   return meOnce;
 }
 
-let mediaCache = null;
+// Caché corta por cantidad de páginas (1 = últimas 25; para resubir se piden más, hasta 100).
+const mediaCache = new Map();
+export const clearMediaCache = () => mediaCache.clear();
 
-export async function listMedia() {
+export async function listMedia(pages = 1) {
   if (isMock()) {
     return [
       { id: 'mock_m1', caption: 'Reel de prueba', media_type: 'VIDEO', permalink: 'https://www.instagram.com/reel/demo/', timestamp: new Date().toISOString(), comments_count: 40 },
+      ...[...mockMedia.values()].reverse(),
     ];
   }
-  if (mediaCache && Date.now() - mediaCache.at < 60 * 1000) return mediaCache.data;
-  const res = await request(
-    apiUrl(`${IG_ID || 'me'}/media`, { fields: 'id,caption,media_type,permalink,timestamp,comments_count,thumbnail_url,media_url', limit: '25' }),
+  const hit = mediaCache.get(pages);
+  if (hit && Date.now() - hit.at < 60 * 1000) return hit.data;
+  const data = await getAll(
+    `${IG_ID || 'me'}/media`,
+    { fields: 'id,caption,media_type,media_product_type,permalink,timestamp,comments_count,thumbnail_url,media_url', limit: '25' },
+    pages,
   );
-  mediaCache = { at: Date.now(), data: res.data || [] };
-  return mediaCache.data;
+  mediaCache.set(pages, { at: Date.now(), data });
+  return data;
 }
 
 export async function listComments(mediaId) {
@@ -141,4 +158,91 @@ export async function replyToComment(commentId, message) {
     return { id: `mock_r_${commentId}` };
   }
   return request(apiUrl(`${commentId}/replies`), { method: 'POST', body: { message } });
+}
+
+// ---------- Publicación de reels (Content Publishing API) ----------
+// Requiere el permiso de publicar contenido: instagram_business_content_publish
+// (o instagram_content_publish con token de Facebook / usuario del sistema).
+
+const REEL_FIELDS = 'id,caption,media_type,media_product_type,media_url,permalink,timestamp,thumbnail_url';
+
+// Una publicación con su `media_url` recién pedido (el de la lista vence a las pocas horas).
+export async function getMedia(mediaId) {
+  if (isMock()) {
+    const m = mockMedia.get(mediaId) || (mediaId === 'mock_m1' ? (await listMedia())[0] : null);
+    if (!m) throw Object.assign(new Error('Publicación no encontrada (simulado)'), { status: 404 });
+    return m;
+  }
+  return request(apiUrl(mediaId, { fields: REEL_FIELDS }));
+}
+
+// Paso 1: contenedor del reel. Meta descarga el video desde `videoUrl` (tiene que ser público).
+// `trial_params` lo crea como reel de prueba: primero se muestra solo a quienes no te siguen.
+export async function createReelContainer(igUserId, { videoUrl, caption, thumbOffsetMs, graduation }) {
+  if (isMock()) {
+    const id = `mock_container_${Date.now()}`;
+    mockContainers.set(id, { at: Date.now(), caption, graduation });
+    return { id };
+  }
+  const body = { media_type: 'REELS', video_url: videoUrl, caption };
+  if (Number.isFinite(thumbOffsetMs)) body.thumb_offset = thumbOffsetMs;
+  if (graduation) body.trial_params = JSON.stringify({ graduation_strategy: graduation });
+  return request(apiUrl(`${igUserId}/media`), { method: 'POST', body });
+}
+
+// Paso 2: Meta procesa el video. status_code: IN_PROGRESS, FINISHED, ERROR, EXPIRED o PUBLISHED.
+export async function getContainerStatus(containerId) {
+  if (isMock()) {
+    const c = mockContainers.get(containerId);
+    return { status_code: c && Date.now() - c.at > 3000 ? 'FINISHED' : 'IN_PROGRESS' };
+  }
+  return request(apiUrl(containerId, { fields: 'status_code,status' }));
+}
+
+// Paso 3: publicar el contenedor ya procesado.
+export async function publishContainer(igUserId, containerId) {
+  if (isMock()) {
+    const c = mockContainers.get(containerId);
+    const id = `mock_reel_${Date.now()}`;
+    mockMedia.set(id, {
+      id, caption: c?.caption || '', media_type: 'VIDEO', media_product_type: 'REELS', comments_count: 0,
+      permalink: `https://www.instagram.com/reel/${id}/`, timestamp: new Date().toISOString(), media_url: 'https://example.com/mock.mp4',
+    });
+    return { id };
+  }
+  return request(apiUrl(`${igUserId}/media_publish`), { method: 'POST', body: { creation_id: containerId } });
+}
+
+// Cuántas publicaciones hizo la cuenta por API en las últimas 24 h y el máximo que permite Meta.
+export async function getPublishingLimit(igUserId) {
+  if (isMock()) return { used: 0, total: 100 };
+  const res = await request(apiUrl(`${igUserId}/content_publishing_limit`, { fields: 'quota_usage,config' }));
+  const d = res.data?.[0] || {};
+  return { used: d.quota_usage ?? null, total: d.config?.quota_total ?? null };
+}
+
+// Métricas de una publicación. Meta cambia seguido qué métricas existen (p. ej. `plays` se reemplazó por
+// `views`) y una sola inválida hace fallar toda la consulta: si falla, se piden de a una y se guardan las que existan.
+export const METRICS = ['views', 'reach', 'likes', 'comments', 'shares', 'saved'];
+export async function getInsights(mediaId) {
+  if (isMock()) {
+    const h = mockHash(mediaId);
+    return { views: 800 + (h % 5000), reach: 500 + (h % 3000), likes: 40 + (h % 300), comments: h % 40, shares: h % 60, saved: h % 80 };
+  }
+  const parse = (res) => Object.fromEntries((res.data || []).map((m) => [m.name, m.values?.[0]?.value ?? m.total_value?.value ?? null]));
+  try {
+    return parse(await request(apiUrl(`${mediaId}/insights`, { metric: METRICS.join(',') })));
+  } catch (e) {
+    if (e.status !== 400) throw e;
+    const out = {};
+    for (const metric of METRICS) {
+      try {
+        Object.assign(out, parse(await request(apiUrl(`${mediaId}/insights`, { metric }))));
+      } catch (err) {
+        if (err.status !== 400) throw err;
+      }
+    }
+    if (!Object.keys(out).length) throw e;
+    return out;
+  }
 }
