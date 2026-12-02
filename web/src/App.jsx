@@ -119,6 +119,7 @@ function ReelsPanel({ ids, reels, autos, mediaById, current, stopping, disabled,
                   {!reels[id] && ' · sin configuración guardada'}
                 </span>
                 {a?.status === 'error' && a.error && <span className="reel-error">{a.error}</span>}
+                {a?.status === 'running' && a.lastError && <span className="reel-error">{a.lastError}</span>}
               </div>
               <div className="reel-actions">
                 {id !== current && <button onClick={() => onOpen(id)} disabled={disabled || !m}>Abrir</button>}
@@ -833,7 +834,11 @@ export default function App({ onLogout }) {
             {auto.publicReplies?.length > 0 && !auto.dryRun && <> · públicas: {auto.publicSent}</>} · fallidos: {auto.failed + auto.publicFailed} · omitidos: {auto.skipped}
           </p>
           {auto.error && <p className="error">{auto.error}</p>}
-          {auto.lastError && !auto.error && <p className="error">Última revisión falló: {auto.lastError}. Se reintenta en la próxima.</p>}
+          {auto.lastError && !auto.error && (
+            auto.lastError.startsWith('Meta limitó')
+              ? <p className="banner">{auto.lastError}</p>
+              : <p className="error">Última revisión falló: {auto.lastError}. Se reintenta en la próxima.</p>
+          )}
           <Results results={auto.recent} />
         </section>
       )}

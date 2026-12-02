@@ -240,7 +240,7 @@ if (!local && !process.env.SESSION_SECRET) {
 }
 app.listen(port, host, () => {
   console.log(`Servidor en http://${host}:${port}${isMock() ? ' (datos simulados)' : ''}${authRequired() ? ' · con contraseña' : ''}`);
-  if (process.env.RESUME_AUTOMATION === '1') {
+  if (/^(1|true|si|sí|yes)$/i.test((process.env.RESUME_AUTOMATION || '').trim())) {
     resumeAutomation().catch((e) => console.error(`No se pudo reactivar el envío automático: ${e.message}`));
   }
 });

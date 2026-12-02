@@ -8,10 +8,13 @@ import path from 'node:path';
 import { listComments, getMe, isMock } from './meta.js';
 import { getLog, dataDir } from './store.js';
 import { annotateComments, matchesKeywords } from './comments.js';
-import { createJob, cancelJob, isFatal } from './jobs.js';
+import { createJob, cancelJob, isFatal, isRateLimit } from './jobs.js';
 
 const MAX_RECENT = 50;
-export const MAX_AUTOMATIONS = 10; // cada uno consulta a Meta en cada revisión: más sube el riesgo del límite de llamadas
+export const MAX_AUTOMATIONS = 10;
+const RATE_LIMIT_WAIT_MS = 15 * 60 * 1000; // si Meta limita las llamadas, se espera esto antes de volver a revisar
+const RESUME_RETRY_MS = 2 * 60 * 1000;
+const RESUME_ATTEMPTS = 15; // cada uno consulta a Meta en cada revisión: más sube el riesgo del límite de llamadas
 const automations = new Map(); // mediaId → automático
 
 // Solo comentarios creados desde que se activó, que no se hayan visto y que pasen el filtro.
@@ -48,7 +51,7 @@ function persist() {
 
 // Reactiva los automáticos que estaban corriendo antes del reinicio. Conservan `since`, así responden
 // también a los comentarios que llegaron mientras el servidor estuvo caído; el registro evita duplicados.
-export async function resumeAutomation() {
+export async function resumeAutomation(attempt = 1) {
   let state;
   try {
     state = JSON.parse(await fs.readFile(stateFile, 'utf8'));
@@ -56,10 +59,19 @@ export async function resumeAutomation() {
     return [];
   }
   const list = (Array.isArray(state.automations) ? state.automations : [state]) // formato anterior: uno solo
-    .filter((a) => a?.status === 'running' && a.mediaId)
+    .filter((a) => a?.status === 'running' && a.mediaId && !automations.has(a.mediaId)) // los que activaste a mano mientras tanto no se tocan
     .slice(0, MAX_AUTOMATIONS);
   if (!list.length) return [];
-  const me = await getMe();
+  let me;
+  try {
+    me = await getMe();
+  } catch (e) {
+    // Meta caído o limitando justo al arrancar: el archivo queda intacto y se reintenta.
+    if (attempt >= RESUME_ATTEMPTS) throw e;
+    console.error(`No se pudo reactivar el envío automático (intento ${attempt}): ${e.message}. Reintento en 2 min.`);
+    setTimeout(() => resumeAutomation(attempt + 1).catch((err) => console.error(`No se pudo reactivar el envío automático: ${err.message}`)), RESUME_RETRY_MS);
+    return [];
+  }
   for (const a of list) {
     startAutomation({ ...a, intervalMin: a.intervalMs / 60000, igUserId: me.user_id, ownUsername: me.username });
     console.log(`Envío automático reactivado${a.dryRun ? ' (modo prueba)' : ''} para ${a.mediaId}`);
@@ -128,6 +140,11 @@ const isCurrent = (a) => automations.get(a.mediaId) === a;
 
 async function tick(a) {
   if (!isCurrent(a) || a.status !== 'running') return;
+  let wait = a.intervalMs;
+  const pause = (message) => {
+    wait = Math.max(a.intervalMs, RATE_LIMIT_WAIT_MS);
+    a.lastError = `Meta limitó las llamadas (${message}). Sigue activo: vuelve a revisar en ${Math.round(wait / 60000)} min.`;
+  };
   try {
     const [comments, log] = await Promise.all([listComments(a.mediaId), getLog()]);
     a.checks++;
@@ -150,20 +167,28 @@ async function tick(a) {
       await job.promise;
       for (const k of ['sent', 'failed', 'skipped', 'publicSent', 'publicFailed']) a[k] += job[k];
       a.recent = [...job.results.map((r) => ({ ...r, at: a.lastCheck })), ...a.recent].slice(0, MAX_RECENT);
-      if (job.status === 'error') {
+      if (job.status === 'error' && job.rateLimited) {
+        // Los que no alcanzaron a salir (y el que chocó con el límite) se reintentan en la próxima revisión.
+        const reached = new Set(job.results.map((r) => r.commentId));
+        const last = job.results.at(-1);
+        items.forEach((c) => { if (!reached.has(c.id)) a.seen.delete(c.id); });
+        if (last?.status === 'failed') a.seen.delete(last.commentId);
+        pause(job.error);
+      } else if (job.status === 'error') {
         a.status = 'error';
         a.error = job.error;
       }
     }
   } catch (e) {
     a.lastError = e.message;
-    if (isFatal(e)) {
+    if (isRateLimit(e)) pause(e.message);
+    else if (isFatal(e)) {
       a.status = 'error';
       a.error = `Se detuvo: ${e.message}`;
     }
   }
   if (isCurrent(a) && a.status === 'error') persist(); // detenido por error: no se reactiva al reiniciar
   if (!isCurrent(a) || a.status !== 'running') return;
-  a.nextCheck = new Date(Date.now() + a.intervalMs).toISOString();
-  a.timer = setTimeout(() => tick(a), a.intervalMs);
+  a.nextCheck = new Date(Date.now() + wait).toISOString();
+  a.timer = setTimeout(() => tick(a), wait);
 }

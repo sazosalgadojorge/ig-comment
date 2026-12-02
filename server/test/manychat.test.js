@@ -149,3 +149,14 @@ test('envío: si Meta dice que el comentario ya tiene respuesta, cuenta como hec
   assert.equal(alreadyReplied(new Error('(#-1) The comment you are trying to reply to, already has a reply.')), true);
   assert.equal(alreadyReplied(new Error('(#4) Application request limit reached')), false);
 });
+
+test('límite de Meta: se reconoce para pausar el automático en vez de apagarlo', async () => {
+  const { isRateLimit, isFatal } = await import('../src/jobs.js');
+  for (const e of [{ code: 4 }, { code: 17 }, { code: 32 }, { code: 613 }, { code: 80002 }, { status: 429 }]) {
+    assert.equal(isRateLimit(e), true, JSON.stringify(e));
+    assert.equal(isFatal(e), true); // un envío manual igual se corta
+  }
+  assert.equal(isRateLimit({ code: 190 }), false); // token vencido: eso sí detiene el automático
+  assert.equal(isFatal({ code: 190 }), true);
+  assert.equal(isRateLimit({ code: 100, status: 400 }), false);
+});

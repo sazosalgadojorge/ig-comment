@@ -15,7 +15,9 @@ const keys = (item) => [item.id, ...(item.username ? [`@${item.username.toLowerC
 
 export const alreadyReplied = (e) => /already has a reply/i.test(e.message || '');
 
-export const isFatal = (e) => e.status === 401 || e.status === 429 || e.code === 4 || e.code === 190;
+// Límite de llamadas de Meta (de la app, del usuario o de Instagram): pasa solo, hay que esperar y reintentar.
+export const isRateLimit = (e) => e.status === 429 || [4, 17, 32, 613].includes(e.code) || (e.code >= 80001 && e.code <= 80009);
+export const isFatal = (e) => e.status === 401 || e.code === 190 || isRateLimit(e);
 
 export function getJob(id) {
   return jobs.get(id);
@@ -43,6 +45,7 @@ export function createJob({ igUserId, mediaId, items, templates, publicReplies =
   job.promise = run(job, { igUserId, mediaId, items, templates, publicReplies, button }).catch((e) => {
     job.status = 'error';
     job.error = e.message;
+    job.rateLimited = isRateLimit(e);
   });
   return job;
 }
@@ -169,4 +172,5 @@ function skip(job, base, error) {
 function stop(job, e) {
   job.status = 'error';
   job.error = `Se detuvo el envío: ${e.message}`;
+  job.rateLimited = isRateLimit(e);
 }
