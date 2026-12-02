@@ -122,9 +122,35 @@ export async function listMedia(pages = 1) {
   return data;
 }
 
-export async function listComments(mediaId) {
-  if (isMock()) return mockComments();
-  return getAll(`${mediaId}/comments`, { fields: 'id,text,timestamp,username', limit: '50' });
+// Caché corta por clave que además comparte la petición en curso: si la pantalla y un automático
+// piden lo mismo a la vez, se descarga una sola vez. `fresh` la salta (botón «Recargar»).
+export function memo(ttlMs) {
+  const entries = new Map();
+  const get = (key, load, { fresh = false } = {}) => {
+    const hit = entries.get(key);
+    if (hit && (hit.pending || (!fresh && Date.now() - hit.at < ttlMs))) return hit.promise;
+    const entry = { pending: true, promise: null, at: 0 };
+    entry.promise = Promise.resolve()
+      .then(load)
+      .then(
+        (data) => Object.assign(entry, { pending: false, at: Date.now() }) && data,
+        (e) => {
+          if (entries.get(key) === entry) entries.delete(key); // un error no queda guardado
+          throw e;
+        },
+      );
+    entries.set(key, entry);
+    return entry.promise;
+  };
+  get.clear = () => entries.clear();
+  return get;
+}
+
+const commentsCache = memo(20 * 1000);
+
+export function listComments(mediaId, { fresh = false } = {}) {
+  if (isMock()) return Promise.resolve(mockComments());
+  return commentsCache(mediaId, () => getAll(`${mediaId}/comments`, { fields: 'id,text,timestamp,username', limit: '100' }), { fresh });
 }
 
 // Texto simple, o plantilla con un botón que abre `button.url`.

@@ -85,9 +85,29 @@ app.get('/api/me', wrap(async (req, res) => res.json(await getMe())));
 
 app.get('/api/media', wrap(async (req, res) => res.json(await listMedia(req.query.all === '1' ? 4 : 1))));
 
+// Comentarios marcados con el registro. Sale de la caché corta de meta.js salvo con ?fresh=1 («Recargar»).
+async function annotated(mediaId, fresh = false) {
+  const [comments, log] = await Promise.all([listComments(mediaId, { fresh }), getLog()]);
+  return annotateComments(comments, log);
+}
+
 app.get('/api/media/:id/comments', wrap(async (req, res) => {
-  const [comments, log] = await Promise.all([listComments(req.params.id), getLog()]);
-  res.json({ comments: annotateComments(comments, log) });
+  res.json({ comments: await annotated(req.params.id, req.query.fresh === '1') });
+}));
+
+// Todo lo que la app necesita al abrir, en paralelo y en un solo viaje.
+app.get('/api/bootstrap', wrap(async (req, res) => {
+  const [me, media, settings] = await Promise.allSettled([getMe(), listMedia(), getSettings()]);
+  const value = (r, fallback) => (r.status === 'fulfilled' ? r.value : fallback);
+  const failed = [me, media].find((r) => r.status === 'rejected');
+  res.json({
+    status: { mock: isMock(), hasToken: hasToken() },
+    me: value(me, null),
+    media: value(media, []),
+    settings: value(settings, { reels: {} }),
+    automations: getAutomations(),
+    error: failed ? failed.reason.message : null,
+  });
 }));
 
 // Marcar a mano "ya se lo mandé" (o desmarcarlo). Solo toca entradas `manual`, nunca envíos reales.
@@ -97,14 +117,14 @@ app.post('/api/manual', wrap(async (req, res) => {
   const log = await getLog();
   if (log[commentId]?.status === 'sent') return res.status(409).json({ error: 'Ese comentario ya recibió el mensaje desde la app' });
   await record(String(commentId), { username, mediaId, status: 'manual', source: 'user', at: new Date().toISOString() });
-  res.json({ ok: true });
+  res.json({ ok: true, comments: mediaId ? await annotated(String(mediaId)) : undefined });
 }));
 
 app.delete('/api/manual/:commentId', wrap(async (req, res) => {
   const log = await getLog();
   if (log[req.params.commentId]?.status !== 'manual') return res.status(409).json({ error: 'Ese comentario no está marcado a mano' });
   await remove(req.params.commentId);
-  res.json({ ok: true });
+  res.json({ ok: true, comments: req.query.mediaId ? await annotated(String(req.query.mediaId)) : undefined });
 }));
 
 app.get('/api/log', wrap(async (req, res) => res.json(await getLog())));

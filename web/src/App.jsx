@@ -197,6 +197,7 @@ export default function App({ onLogout }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
+  const [reloading, setReloading] = useState(false);
   const [saveState, setSaveState] = useState('');
   const [tab, setTab] = useState('dms');
   const timer = useRef(null);
@@ -226,21 +227,24 @@ export default function App({ onLogout }) {
 
   useEffect(() => {
     (async () => {
-      let savedMedia = '';
-      let saved = { reels: {} };
       try {
-        saved = await api.settings();
-        savedMedia = saved.mediaId || '';
+        // Todo en un solo viaje; si el servidor aún no tiene /bootstrap, se pide por partes pero en paralelo.
+        const boot = await api.bootstrap().catch(async () => {
+          const [status, me, media, settings, automations] = await Promise.all([
+            api.status(), api.me(), api.media(), api.settings().catch(() => ({ reels: {} })), api.automation().catch(() => []),
+          ]);
+          return { status, me, media, settings, automations };
+        });
+        const saved = boot.settings || { reels: {} };
         setReels(saved.reels || {});
         setFallback(saved.defaults || null);
         setPrefs(prefsFor('', saved.reels || {}, saved.defaults));
-      } catch {}
-      try {
-        setStatus(await api.status());
-        setMe(await api.me());
-        const list = await api.media();
-        setMedia(list);
-        if (savedMedia && list.some((x) => x.id === savedMedia)) loadComments(savedMedia, saved.reels, saved.defaults);
+        setStatus(boot.status);
+        setMe(boot.me);
+        setMedia(boot.media || []);
+        setAutos(asList(boot.automations));
+        if (boot.error) setError(boot.error);
+        if (saved.mediaId && (boot.media || []).some((x) => x.id === saved.mediaId)) loadComments(saved.mediaId, saved.reels || {}, saved.defaults);
       } catch (e) {
         setError(e.message);
       } finally {
@@ -303,8 +307,9 @@ export default function App({ onLogout }) {
     };
   }, []);
 
-  async function loadComments(id, all = reels, base = fallback) {
-    if (id !== currentMedia.current) {
+  async function loadComments(id, all = reels, base = fallback, { fresh = false } = {}) {
+    const same = id === currentMedia.current;
+    if (!same) {
       edited.current = false;
       setPrefs(prefsFor(id, all, base));
       setConfigured(Boolean(all[id]));
@@ -313,39 +318,51 @@ export default function App({ onLogout }) {
     }
     currentMedia.current = id;
     setMediaId(id);
-    setComments([]);
-    setSelected(new Set());
-    setJob(null);
+    if (!same) {
+      // Al recargar el mismo reel la lista sigue a la vista mientras llega la nueva.
+      setComments([]);
+      setSelected(new Set());
+      setJob(null);
+    }
     if (!id) return;
-    setLoading(true);
+    if (!same) setLoading(true);
+    setReloading(true);
     setError('');
     try {
-      const { comments: list } = await api.comments(id);
+      const { comments: list } = await api.comments(id, { fresh });
       if (currentMedia.current !== id) return; // cambiaste de publicación mientras cargaba
       setComments(list);
       setSelected(new Set(list.filter(isEligible).map((c) => c.id)));
     } catch (e) {
       setError(e.message);
     } finally {
-      setLoading(false);
+      if (currentMedia.current === id) {
+        setLoading(false);
+        setReloading(false);
+      }
     }
   }
 
-  // "Ya se lo mandé" / "Desmarcar": solo cambia el registro local, no llama a Meta.
+  // "Ya se lo mandé" / "Desmarcar": solo cambia el registro, no llama a Meta. La fila cambia al instante
+  // y después se reemplaza por la lista que devuelve el servidor (que también recalcula a otros del mismo usuario).
   async function markManual(c, done) {
     setError('');
+    const id = mediaId;
+    const before = comments;
+    setComments((list) => list.map((x) => (x.id === c.id ? { ...x, manual: done ? 'user' : null, eligible: done ? false : x.eligible } : x)));
+    setSelected((prev) => {
+      const next = new Set(prev);
+      done ? next.delete(c.id) : next.add(c.id);
+      return next;
+    });
     try {
-      if (done) await api.markManual({ commentId: c.id, username: c.username, mediaId });
-      else await api.unmarkManual(c.id);
-      const { comments: list } = await api.comments(mediaId);
-      if (currentMedia.current !== mediaId) return;
-      setComments(list);
-      setSelected((prev) => {
-        const next = new Set(prev);
-        done ? next.delete(c.id) : next.add(c.id);
-        return next;
-      });
+      const r = done
+        ? await api.markManual({ commentId: c.id, username: c.username, mediaId: id })
+        : await api.unmarkManual(c.id, id);
+      const list = r.comments || (await api.comments(id)).comments; // servidor viejo: sin lista en la respuesta
+      if (currentMedia.current === id) setComments(list);
     } catch (e) {
+      if (currentMedia.current === id) setComments(before);
       setError(e.message);
     }
   }
@@ -603,7 +620,12 @@ export default function App({ onLogout }) {
         {mediaId && !loading && configured && (
           <p className="muted">✓ Este reel tiene su propia configuración; los cambios se guardan solos y solo afectan a este reel.</p>
         )}
-        {loading && <p className="muted">Cargando comentarios…</p>}
+        {loading && (
+          <p className="muted">
+            Cargando {mediaById(mediaId)?.comments_count ?? ''} comentarios desde Instagram…
+            {mediaById(mediaId)?.comments_count > 300 && ' En reels con muchos comentarios puede tardar unos segundos.'}
+          </p>
+        )}
       </section>
 
       {mediaId && !loading && (
@@ -633,7 +655,7 @@ export default function App({ onLogout }) {
             <div className="actions">
               <button onClick={() => setSelected(new Set(comments.filter(sendable).map((c) => c.id)))}>Seleccionar enviables</button>
               <button onClick={() => setSelected(new Set())}>Quitar selección</button>
-              <button onClick={() => loadComments(mediaId)} disabled={running}>Recargar</button>
+              <button onClick={() => loadComments(mediaId, reels, fallback, { fresh: true })} disabled={running || reloading}>{reloading ? 'Recargando…' : 'Recargar'}</button>
             </div>
             <div className="table">
               {comments.map((c) => {
