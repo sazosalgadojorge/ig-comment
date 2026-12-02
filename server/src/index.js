@@ -10,6 +10,7 @@ import { parseMessages } from './messages.js';
 import { getAutomations, startAutomation, stopAutomation, stopAllAutomations, resumeAutomation } from './automation.js';
 import { getSettings, saveReel, removeReel, setLastMedia, saveSnapshots, sanitizeMedia, validMediaId } from './settings.js';
 import { getRules, getReposts, getCurrent, startRepost, getRepostMetrics, publicVideoPath } from './reposts.js';
+import { getSchedule, saveSchedule, runScheduleNow, startScheduler } from './repostSchedule.js';
 import { authRequired, isAuthenticated, checkPassword, createSessionToken, createSessionCookie, clearSessionCookie } from './auth.js';
 
 const app = express();
@@ -240,6 +241,11 @@ app.post('/api/reposts', wrap(async (req, res) => {
 
 app.get('/api/reposts/metrics', wrap(async (req, res) => res.json(await getRepostMetrics())));
 
+// Resubida automática diaria (server/src/repostSchedule.js).
+app.get('/api/reposts/schedule', wrap(async (req, res) => res.json(await getSchedule())));
+app.put('/api/reposts/schedule', wrap(async (req, res) => res.json(await saveSchedule(req.body))));
+app.post('/api/reposts/schedule/run', wrap(async (req, res) => res.json(await runScheduleNow())));
+
 // En producción local, sirve el frontend compilado.
 const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
 if (existsSync(dist)) {
@@ -266,6 +272,7 @@ if (!local && !process.env.SESSION_SECRET) {
 }
 app.listen(port, host, () => {
   console.log(`Servidor en http://${host}:${port}${isMock() ? ' (datos simulados)' : ''}${authRequired() ? ' · con contraseña' : ''}`);
+  if (hasToken()) startScheduler();
   if (/^(1|true|si|sí|yes)$/i.test((process.env.RESUME_AUTOMATION || '').trim())) {
     resumeAutomation().catch((e) => console.error(`No se pudo reactivar el envío automático: ${e.message}`));
   }

@@ -37,6 +37,156 @@ function MetricsTable({ metrics, rows }) {
   );
 }
 
+const RUN_STATUS = {
+  'dry-run': 'Modo prueba: se habría resubido',
+  started: 'Resubida iniciada',
+  publishing: 'Publicando',
+  published: 'Publicado',
+  failed: 'Falló',
+  skipped: 'No se resubió nada',
+  waiting: 'En espera',
+  error: 'Error',
+};
+
+// Resubida automática diaria: cola de reels + ganchos que rotan delante de la descripción original.
+function Schedule({ reels, repostIds, onRan }) {
+  const [s, setS] = useState(null);
+  const [hooksText, setHooksText] = useState('');
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [add, setAdd] = useState('');
+
+  const apply = (d) => {
+    setS(d);
+    setHooksText(d.hooks.join('\n'));
+    setDirty(false);
+  };
+  useEffect(() => { api.repostSchedule().then(apply).catch((e) => setError(e.message)); }, []);
+  if (!s) return error ? <section><h2>Resubida automática diaria</h2><p className="error">{error}</p></section> : null;
+
+  const change = (k, v) => { setS((p) => ({ ...p, [k]: v })); setDirty(true); };
+  const hooks = hooksText.split('\n').map((h) => h.trim()).filter(Boolean);
+  const byId = (id) => reels.find((m) => m.id === id);
+  const move = (i, d) => {
+    const q = [...s.queue];
+    [q[i], q[i + d]] = [q[i + d], q[i]];
+    change('queue', q);
+  };
+
+  async function save(extra = {}) {
+    const next = { ...s, hooks, ...extra };
+    if (next.enabled && !next.dryRun && !(s.enabled && !s.dryRun)
+      && !window.confirm(`Se publicará un reel de prueba REAL cada día a las ${next.time}, tomado de tu cola. ¿Activar?`)) return;
+    setBusy('save');
+    setError('');
+    try {
+      apply(await api.saveRepostSchedule({ enabled: next.enabled, time: next.time, dryRun: next.dryRun, graduation: next.graduation, queue: next.queue, hooks: next.hooks }));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function runNow() {
+    if (dirty) return setError('Guarda los cambios antes de probar.');
+    if (!s.dryRun && !window.confirm('Modo prueba desactivado: si un reel de la cola cumple las reglas, se publicará DE VERDAD ahora y cuenta como la resubida de hoy. ¿Seguir?')) return;
+    setBusy('run');
+    setError('');
+    try {
+      apply(await api.runRepostSchedule());
+      onRan();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy('');
+    }
+  }
+
+  const last = s.last;
+  const available = reels.filter((m) => !repostIds.has(m.id) && !s.queue.includes(m.id));
+
+  return (
+    <section>
+      <h2>Resubida automática diaria {s.enabled ? (s.dryRun ? '· activa (prueba)' : '· activa') : '· apagada'}</h2>
+      <p className="muted">
+        Una vez al día toma el primer reel de la cola que las reglas de arriba permitan y lo resube como reel de prueba con
+        un <strong>gancho</strong> de tu lista + la descripción original. Cada reel usa un gancho distinto cada vez y, al publicarse, pasa al final de la cola.
+        {s.next && <> Próxima: <strong>{s.next}</strong> ({s.timeZone}).</>}
+      </p>
+      {error && <p className="error">{error}</p>}
+
+      <div className="actions">
+        <label className="check">
+          A las
+          <input type="time" value={s.time} onChange={(e) => change('time', e.target.value)} />
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={s.dryRun} onChange={(e) => change('dryRun', e.target.checked)} />
+          Modo prueba (revisa sin publicar)
+        </label>
+        <select value={s.graduation} onChange={(e) => change('graduation', e.target.value)}>
+          {Object.entries(GRADUATION).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+        </select>
+      </div>
+
+      <label className="field">
+        Ganchos <span className="muted">(uno por línea; van como primera línea antes de la descripción original)</span>
+        <textarea rows={4} value={hooksText} placeholder={'Nadie habla de esto 👀\nGuarda esto para después'} onChange={(e) => { setHooksText(e.target.value); setDirty(true); }} />
+      </label>
+
+      <div className="field">
+        Cola <span className="muted">({s.queue.length} reels, en orden)</span>
+        {s.queue.length > 0 && (
+          <ol className="queue">
+            {s.queue.map((id, i) => (
+              <li key={id}>
+                <span className="queue-caption">{byId(id) ? (byId(id).caption || '(sin texto)').slice(0, 70) : `Reel ${id}`}</span>
+                <button title="Subir" onClick={() => move(i, -1)} disabled={i === 0}>↑</button>
+                <button title="Bajar" onClick={() => move(i, 1)} disabled={i === s.queue.length - 1}>↓</button>
+                <button title="Quitar" onClick={() => change('queue', s.queue.filter((x) => x !== id))}>✕</button>
+              </li>
+            ))}
+          </ol>
+        )}
+        <div className="actions">
+          <select value={add} onChange={(e) => setAdd(e.target.value)}>
+            <option value="">Agregar un reel a la cola…</option>
+            {available.map((m) => (
+              <option key={m.id} value={m.id}>{new Date(m.timestamp).toLocaleDateString()} · {(m.caption || '(sin texto)').slice(0, 60)}</option>
+            ))}
+          </select>
+          <button onClick={() => { if (add) { change('queue', [...s.queue, add]); setAdd(''); } }} disabled={!add}>Agregar</button>
+        </div>
+      </div>
+
+      <div className="actions">
+        <button onClick={() => save()} disabled={Boolean(busy) || !dirty}>{busy === 'save' ? 'Guardando…' : 'Guardar cambios'}</button>
+        {s.enabled
+          ? <button className={s.dryRun ? '' : 'danger'} onClick={() => save({ enabled: false })} disabled={Boolean(busy)}>Apagar</button>
+          : <button className="primary" onClick={() => save({ enabled: true })} disabled={Boolean(busy) || !s.queue.length || !hooks.length}>{s.dryRun ? 'Activar en modo prueba' : 'Activar (publica de verdad)'}</button>}
+        <button onClick={runNow} disabled={Boolean(busy) || !s.queue.length || !hooks.length}>{busy === 'run' ? 'Revisando…' : 'Probar ahora'}</button>
+      </div>
+
+      {last && (
+        <div className={last.status === 'error' || last.status === 'failed' ? 'error' : 'banner'}>
+          <strong>{RUN_STATUS[last.status] || last.status}</strong> · {date(last.at)}
+          {last.message && <> · {last.message}</>}
+          {last.error && <> · {last.error}</>}
+          {last.permalink && <> · <a href={last.permalink} target="_blank" rel="noreferrer">ver ↗</a></>}
+          {last.caption && <div className="msg">{last.caption.slice(0, 160)}</div>}
+          {last.skipped?.length > 0 && (
+            <ul className="muted small">
+              {last.skipped.map((x) => <li key={x.id}>Saltado «{x.caption || x.id}»: {x.reason}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 // Resubir un reel propio como reel de prueba y ver cuánto suman las resubidas.
 export default function Reposts() {
   const [reels, setReels] = useState([]);
@@ -216,6 +366,8 @@ export default function Reposts() {
           {' '}Los reels con música de la biblioteca de Instagram pueden no traer el audio.
         </p>
       </section>
+
+      <Schedule reels={reels} repostIds={repostIds} onRan={() => refresh().catch(() => {})} />
 
       <section>
         <h2>Métricas: cuánto suman las resubidas</h2>

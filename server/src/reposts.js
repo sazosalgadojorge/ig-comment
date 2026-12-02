@@ -35,12 +35,29 @@ export const normCaption = (s) => String(s || '').normalize('NFD').replace(/[̀-
 
 const wait = (ms) => {
   if (ms >= 2 * DAY) return `${Math.ceil(ms / DAY)} días`;
-  const h = Math.floor(ms / HOUR);
-  const m = Math.ceil((ms % HOUR) / 60000);
+  const total = Math.ceil(ms / 60000);
+  const h = Math.floor(total / 60);
+  const m = total % 60;
   return h ? `${h} h${m ? ` ${m} min` : ''}` : `${m} min`;
 };
 
 const counts = (e) => e.status === 'published' || e.status === 'publishing';
+
+// Límites que valen para cualquier reel (cupo de 24 h y espacio entre resubidas): motivo y cuándo se libera, o null.
+export function globalBlock(entries, rules = getRules(), now = Date.now()) {
+  const active = entries.filter(counts);
+  const last24 = active.filter((e) => now - new Date(e.at).getTime() < DAY);
+  if (last24.length >= rules.maxPerDay) {
+    const freeAt = Math.min(...last24.map((e) => new Date(e.at).getTime())) + DAY;
+    return { freeAt, reason: `Ya resubiste ${last24.length} en las últimas 24 h (máximo ${rules.maxPerDay}). Podrás otra en ${wait(freeAt - now)}.` };
+  }
+  const lastAt = Math.max(0, ...active.map((e) => new Date(e.at).getTime()));
+  if (now - lastAt < rules.minGapHours * HOUR) {
+    const freeAt = lastAt + rules.minGapHours * HOUR;
+    return { freeAt, reason: `Deja al menos ${rules.minGapHours} h entre resubidas. Podrás otra en ${wait(freeAt - now)}.` };
+  }
+  return null;
+}
 
 // Motivo para no resubir (vacío = se puede). `entries` es el registro de resubidas.
 export function checkRules(original, caption, entries, rules = getRules(), now = Date.now()) {
@@ -50,16 +67,9 @@ export function checkRules(original, caption, entries, rules = getRules(), now =
   if (age < rules.minAgeDays * DAY) {
     return `El reel tiene menos de ${rules.minAgeDays} días: deja que termine su recorrido antes de resubirlo (faltan ${wait(rules.minAgeDays * DAY - age)}).`;
   }
+  const block = globalBlock(entries, rules, now);
+  if (block) return block.reason;
   const active = entries.filter(counts);
-  const last24 = active.filter((e) => now - new Date(e.at).getTime() < DAY);
-  if (last24.length >= rules.maxPerDay) {
-    const freeAt = Math.min(...last24.map((e) => new Date(e.at).getTime())) + DAY;
-    return `Ya resubiste ${last24.length} en las últimas 24 h (máximo ${rules.maxPerDay}). Podrás otra en ${wait(freeAt - now)}.`;
-  }
-  const lastAt = Math.max(0, ...active.map((e) => new Date(e.at).getTime()));
-  if (now - lastAt < rules.minGapHours * HOUR) {
-    return `Deja al menos ${rules.minGapHours} h entre resubidas. Podrás otra en ${wait(lastAt + rules.minGapHours * HOUR - now)}.`;
-  }
   const same = active.filter((e) => e.originalId === original.id);
   if (same.length >= rules.maxPerOriginal) return `Este reel ya se resubió ${same.length} veces (máximo ${rules.maxPerOriginal}). Prueba con otro.`;
   const lastSame = Math.max(0, ...same.map((e) => new Date(e.at).getTime()));

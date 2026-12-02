@@ -362,3 +362,8 @@ fieldset.field { border: 1px solid var(--border); border-radius: var(--radius-sm
   .button-fields { grid-template-columns: 1fr; }
   .media-card img, .media-thumb-empty { width: 72px; height: 128px; }
 }
+
+/* ---------- Cola de resubida automática ---------- */
+.queue { margin: 8px 0; padding-left: 22px; display: grid; gap: 6px; }
+.queue li { display: flex; gap: 6px; align-items: center; }
+.queue-caption { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -43,6 +43,14 @@ Pestaña «Resubir como reel de prueba». Vuelve a subir un reel tuyo como **ree
 - Requiere el permiso de publicar contenido: `instagram_business_content_publish` (o `instagram_content_publish` con token `EAA`). Sin él Meta responde con error de permisos y la app lo dice.
 - El registro queda en `data/reposts.json`.
 
+### Resubida automática diaria
+
+En la misma pestaña. Armas una **cola** de reels y una lista de **ganchos** (primeras líneas). Una vez al día, a la hora elegida (zona `REPOST_TZ`, por defecto `America/Santiago`), el servidor toma el primer reel de la cola que las reglas de arriba permitan y lo resube como reel de prueba con «gancho + descripción original», usando un gancho que ese reel no haya usado. Al publicarse pasa al final de la cola.
+
+- Empieza en **Modo prueba**: revisa y muestra qué habría publicado, sin publicar. «Probar ahora» hace la misma revisión en el momento (en Modo prueba no cuenta como la del día).
+- Si el cupo de 24 h o las 4 h entre resubidas no dejan, espera y reintenta ese mismo día; si Meta falla, reintenta cada hora (hasta 3 veces). Los reels que no se pueden (menos de 7 días, recién resubidos, sin ganchos nuevos, sin video) se saltan y se muestra por qué.
+- Queda en `data/repost-schedule.json` y sigue activa después de reiniciar el servidor (hasta que la apagues).
+
 ## Uso rápido (sin token, datos simulados)
 
 ```bash
@@ -93,6 +101,8 @@ El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gi
 | GET | `/api/reposts` | Reglas, historial y estado de la resubida en curso |
 | POST | `/api/reposts` | Resubir `{originalId, caption, graduation, thumbOffsetSec, dryRun}` |
 | GET | `/api/reposts/metrics` | Métricas del original y de cada resubida |
+| GET/PUT | `/api/reposts/schedule` | Resubida automática diaria `{enabled, time, dryRun, graduation, queue, hooks}` |
+| POST | `/api/reposts/schedule/run` | Revisar y resubir ahora, con las mismas reglas |
 
 ## Pruebas
 

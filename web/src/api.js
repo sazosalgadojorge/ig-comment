@@ -68,4 +68,7 @@ export const api = {
   reposts: () => call('/reposts'),
   startRepost: (body) => call('/reposts', { method: 'POST', body }),
   repostMetrics: () => call('/reposts/metrics'),
+  repostSchedule: () => call('/reposts/schedule'),
+  saveRepostSchedule: (body) => call('/reposts/schedule', { method: 'PUT', body }),
+  runRepostSchedule: () => call('/reposts/schedule/run', { method: 'POST' }),
 };
