@@ -6,6 +6,7 @@ import { Spinner, Welcome, StatusBar } from './Flash.jsx';
 import { matchesKeywords } from '../../server/src/keywords.js';
 
 const DEFAULTS = {
+  mode: 'dm', // 'reply': solo responde el comentario en público, sin DM
   templates: ['Hola {username}! Aquí está el enlace que pediste: https://'],
   publicOn: false,
   publicReplies: ['@{username} ¡te lo mandé por DM! 📩', '¡Listo! Revisa tus mensajes 📩⚡️', '@{username} te escribí por privado 🙌'],
@@ -28,8 +29,8 @@ function loadPrefs() {
   }
 }
 
-// El servidor calcula `eligible` (server/src/comments.js).
-const isEligible = (c) => c.eligible;
+// El servidor calcula `eligible` y `replied` (server/src/comments.js). Solo responder: cualquier comentario aún sin respuesta.
+const eligibleIn = (mode) => (c) => (mode === 'reply' ? !c.replied : c.eligible);
 
 // Enlace web al comentario a partir del permalink de la publicación.
 const commentUrl = (permalink, id) => (permalink ? `${permalink.replace(/\/?$/, '/')}c/${id}/` : '');
@@ -54,7 +55,8 @@ function download(name, text, type = 'text/csv;charset=utf-8') {
   URL.revokeObjectURL(url);
 }
 
-function reason(c, matches) {
+function reason(c, matches, mode) {
+  if (mode === 'reply') return c.replied ? 'Ya respondido' : matches ? '' : 'No coincide con el filtro';
   if (c.manual === 'user') return 'Marcado: se lo mandaste a mano';
   if (c.manual === 'meta') return 'Ya tenía respuesta privada (desde Instagram)';
   if (c.alreadySent) return 'Ya enviado';
@@ -65,7 +67,7 @@ function reason(c, matches) {
   return '';
 }
 
-const STATUS = { 'dry-run': 'simulado', sent: 'enviado', failed: 'falló', skipped: 'omitido' };
+const STATUS = { 'dry-run': 'simulado', sent: 'enviado', replied: 'respondido', failed: 'falló', skipped: 'omitido' };
 const FORMAT = { button: 'con botón', text: 'texto', 'text-fallback': 'texto (Meta rechazó el botón)' };
 
 function Results({ results }) {
@@ -130,7 +132,8 @@ function ReelItem({ id, m, configured, a, stopping, disabled, onOpen, onStop, on
         <strong className="reel-caption">{m ? (m.caption || '(sin texto)').slice(0, 70) : `Publicación ${id}`}</strong>
         <span className="muted mono">
           <span className={`status-dot ${cls}`} /> {label}
-          {a && <> · {a.dryRun ? 'simulados' : 'enviados'}: {a.sent}{a.failed ? ` · fallidos: ${a.failed}` : ''}</>}
+          {a?.mode === 'reply' && ' · solo respuestas'}
+          {a && <> · {a.dryRun ? 'simulados' : a.mode === 'reply' ? 'respondidos' : 'enviados'}: {a.sent}{a.failed ? ` · fallidos: ${a.failed}` : ''}</>}
           {a?.status === 'running' && a.nextCheck && <> · próxima {time(a.nextCheck)}</>}
           {!configured && ' · sin configuración guardada'}
         </span>
@@ -358,7 +361,7 @@ export default function App({ onLogout }) {
       const { comments: list } = await api.comments(id, { fresh });
       if (currentMedia.current !== id) return; // cambiaste de publicación mientras cargaba
       setComments(list);
-      setSelected(new Set(list.filter(isEligible).map((c) => c.id)));
+      setSelected(new Set(list.filter(eligibleIn(prefsFor(id, all, base).mode)).map((c) => c.id)));
     } catch (e) {
       setError(e.message);
     } finally {
@@ -420,6 +423,13 @@ export default function App({ onLogout }) {
     }
   }
 
+  const replyOnly = prefs.mode === 'reply';
+  const isEligible = eligibleIn(prefs.mode);
+  // Al cambiar de modo cambian los comentarios disponibles: se vuelve a seleccionar todo lo disponible.
+  function setMode(mode) {
+    setPref('mode')(mode);
+    setSelected(new Set(comments.filter(eligibleIn(mode)).map((c) => c.id)));
+  }
   const matches = (c) => matchesKeywords(c, prefs.keywords, prefs.includeMedia);
   const sendable = (c) => isEligible(c) && matches(c);
 
@@ -431,15 +441,18 @@ export default function App({ onLogout }) {
     noText: comments.filter((c) => c.noText).length,
     mediaOnly: comments.filter((c) => c.mediaOnly).length,
     manual: comments.filter((c) => c.manual).length,
-  }), [comments, prefs.keywords, prefs.includeMedia]);
+  }), [comments, prefs.keywords, prefs.includeMedia, prefs.mode]);
 
   // Del listado si ya se pidió; si no, la ficha guardada con la configuración del reel.
   const mediaById = (id) => media.find((m) => m.id === id) || reels[id]?.media;
   const permalink = mediaById(mediaId)?.permalink;
   const chosen = comments.filter((c) => selected.has(c.id) && sendable(c));
   const button = prefs.buttonOn ? { title: prefs.buttonTitle, url: prefs.buttonUrl } : null;
-  const messages = { templates: prefs.templates, publicReplies: prefs.publicOn ? prefs.publicReplies : [], button };
-  const hasMessage = prefs.templates.some((t) => t.trim());
+  const messages = replyOnly
+    ? { mode: 'reply', publicReplies: prefs.publicReplies }
+    : { mode: 'dm', templates: prefs.templates, publicReplies: prefs.publicOn ? prefs.publicReplies : [], button };
+  const hasMessage = (replyOnly ? prefs.publicReplies : prefs.templates).some((t) => t.trim());
+  const verb = dryRun ? 'Simular' : replyOnly ? 'Responder' : 'Enviar';
 
   function toggle(id) {
     setSelected((prev) => {
@@ -491,7 +504,8 @@ export default function App({ onLogout }) {
   async function start(limit) {
     const items = (limit ? chosen.slice(0, limit) : chosen).map(({ id, username, timestamp }) => ({ id, username, timestamp }));
     if (!items.length) return;
-    if (!dryRun && !window.confirm(`Se enviará un DM real a ${items.length} persona(s)${publicNote}. Esto no se puede deshacer.\n\nSi a alguien ya le mandaste el enlace a mano, cancela y márcalo con «Ya se lo mandé».\n\n¿Continuar?`)) return;
+    if (!dryRun && replyOnly && !window.confirm(`Se publicará una respuesta pública en ${items.length} comentario(s), visible para todos. No se manda ningún DM. ¿Continuar?`)) return;
+    if (!dryRun && !replyOnly && !window.confirm(`Se enviará un DM real a ${items.length} persona(s)${publicNote}. Esto no se puede deshacer.\n\nSi a alguien ya le mandaste el enlace a mano, cancela y márcalo con «Ya se lo mandé».\n\n¿Continuar?`)) return;
     setError('');
     if (!configured) saveReel(mediaId, prefs); // al usarlo, el reel queda configurado
     try {
@@ -516,7 +530,8 @@ export default function App({ onLogout }) {
   }
 
   async function startAuto() {
-    if (!dryRun && !window.confirm(`El envío automático mandará DMs reales${publicNote} a cada comentario nuevo que cumpla el filtro, cada ${prefs.intervalMin} min, hasta que lo detengas. ¿Activar?`)) return;
+    if (!dryRun && replyOnly && !window.confirm(`El automático responderá en público cada comentario nuevo que cumpla el filtro, cada ${prefs.intervalMin} min, hasta que lo detengas. No manda DMs. ¿Activar?`)) return;
+    if (!dryRun && !replyOnly && !window.confirm(`El envío automático mandará DMs reales${publicNote} a cada comentario nuevo que cumpla el filtro, cada ${prefs.intervalMin} min, hasta que lo detengas. ¿Activar?`)) return;
     setError('');
     try {
       await saveReel(mediaId, prefs);
@@ -718,17 +733,19 @@ export default function App({ onLogout }) {
             </div>
             <div className="chips mono">
               <span className="chip">{stats.total} cargados</span>
-              <span className="chip">{stats.eligible} enviables</span>
+              <span className="chip">{stats.eligible} {replyOnly ? 'sin responder' : 'enviables'}</span>
               <span className="chip strong">{stats.matching} pasan el filtro</span>
-              {stats.expired > 0 && <span className="chip">{stats.expired} con más de 7 días</span>}
+              {stats.expired > 0 && !replyOnly && <span className="chip">{stats.expired} con más de 7 días</span>}
               {stats.noText > 0 && <span className="chip">{stats.noText} sin texto ({stats.mediaOnly} GIF/sticker)</span>}
               {stats.manual > 0 && <span className="chip">{stats.manual} marcados a mano</span>}
             </div>
-            <p className="muted">
-              ¿Le mandaste el enlace a alguien por fuera de la app? Márcalo con «Ya se lo mandé» para que no le llegue otro.
-            </p>
+            {!replyOnly && (
+              <p className="muted">
+                ¿Le mandaste el enlace a alguien por fuera de la app? Márcalo con «Ya se lo mandé» para que no le llegue otro.
+              </p>
+            )}
             <div className="actions">
-              <button onClick={() => setSelected(new Set(comments.filter(sendable).map((c) => c.id)))}>Seleccionar enviables</button>
+              <button onClick={() => setSelected(new Set(comments.filter(sendable).map((c) => c.id)))}>Seleccionar {replyOnly ? 'sin responder' : 'enviables'}</button>
               <button onClick={() => setSelected(new Set())}>Quitar selección</button>
               <button onClick={() => loadComments(mediaId, reels, fallback, { fresh: true })} disabled={running || reloading}>{reloading ? 'Recargando…' : 'Recargar'}</button>
             </div>
@@ -751,9 +768,9 @@ export default function App({ onLogout }) {
                         </a>
                       ) : new Date(c.timestamp).toLocaleString()}
                     </span>
-                    <span className="tag">{reason(c, m)}</span>
+                    <span className="tag">{reason(c, m, prefs.mode)}</span>
                     <span className="row-action">
-                      {c.manual ? (
+                      {replyOnly ? null : c.manual ? (
                         <button className="link" onClick={(e) => { e.preventDefault(); markManual(c, false); }} disabled={running}>Desmarcar</button>
                       ) : isEligible(c) ? (
                         <button className="link" onClick={(e) => { e.preventDefault(); markManual(c, true); }} disabled={running}>Ya se lo mandé</button>
@@ -771,7 +788,32 @@ export default function App({ onLogout }) {
       {mediaId && !loading && (
         <div className="col">
           <section>
-            <h2>3. Mensaje privado (DM)</h2>
+            <h2>3. Qué hacer con cada comentario</h2>
+            <div className="mode-pick">
+              {[['dm', 'Mandar DM', 'Mensaje privado con el enlace y, si quieres, una respuesta pública.'],
+                ['reply', 'Solo responder el comentario', 'Una respuesta pública debajo del comentario. Sin DM.']].map(([value, label, hint]) => (
+                <label key={value} className={`check ${prefs.mode === value ? 'active' : ''}`}>
+                  <input type="radio" name="mode" checked={prefs.mode === value} onChange={() => setMode(value)} disabled={running || autoRunning} />
+                  <span><strong>{label}</strong> <span className="muted">· {hint}</span></span>
+                </label>
+              ))}
+            </div>
+          </section>
+
+          {replyOnly ? (
+          <section>
+            <h2>4. Respuesta en el comentario</h2>
+            <p className="muted">Si pones varias variantes, cada comentario recibe una al azar. Usa {'{username}'} para el nombre.</p>
+            <Variants list={prefs.publicReplies} onChange={setPref('publicReplies')} disabled={running} maxLength={300} />
+            <p className="muted">
+              Queda visible para todos. No tiene el límite de 7 días de los DMs y cada comentario se responde una sola vez.
+              Vista previa: <em>{fill(prefs.publicReplies[0] || '', sample)}</em>
+            </p>
+          </section>
+          ) : (
+          <>
+          <section>
+            <h2>4. Mensaje privado (DM)</h2>
             <p className="muted">Si pones varias variantes, a cada persona le llega una al azar. Usa {'{username}'} para el nombre.</p>
             <Variants list={prefs.templates} onChange={setPref('templates')} disabled={running} multiline maxLength={prefs.buttonOn ? 640 : 1000} />
             <label className="check">
@@ -805,7 +847,7 @@ export default function App({ onLogout }) {
           </section>
 
           <section>
-            <h2>4. Respuesta pública en el comentario</h2>
+            <h2>5. Respuesta pública en el comentario</h2>
             <label className="check">
               <input type="checkbox" checked={prefs.publicOn} onChange={(e) => setPref('publicOn')(e.target.checked)} disabled={running} />
               Responder también en público después de mandar el DM
@@ -819,27 +861,29 @@ export default function App({ onLogout }) {
               </>
             )}
           </section>
+          </>
+          )}
 
           <section>
-            <h2>5. Enviar</h2>
+            <h2>{replyOnly ? 5 : 6}. {replyOnly ? 'Responder' : 'Enviar'}</h2>
             <label className={`check mode ${dryRun ? '' : 'live'}`}>
               <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} disabled={running} />
-              {dryRun ? 'Modo prueba: simula el envío, no manda nada' : 'Modo prueba desactivado: los mensajes se envían de verdad'}
+              {dryRun ? 'Modo prueba: simula el envío, no manda nada' : `Modo prueba desactivado: ${replyOnly ? 'las respuestas se publican' : 'los mensajes se envían'} de verdad`}
             </label>
             <div className="actions">
-              <button disabled={running || !chosen.length || !hasMessage} onClick={() => start(1)}>{dryRun ? 'Simular' : 'Enviar'} solo 1</button>
+              <button disabled={running || !chosen.length || !hasMessage} onClick={() => start(1)}>{verb} solo 1</button>
               <button className={dryRun ? 'primary' : 'danger'} disabled={running || !chosen.length || !hasMessage} onClick={() => start()}>
-                {dryRun ? 'Simular' : 'Enviar'} a {chosen.length}
+                {verb} a {chosen.length}
               </button>
               {running && <button onClick={cancelJob}>Detener envío</button>}
             </div>
           </section>
 
           <section id="auto">
-            <h2>6. Envío automático {autoRunning ? '· activo' : '· apagado'}</h2>
+            <h2>{replyOnly ? 6 : 7}. {replyOnly ? 'Respuesta automática' : 'Envío automático'} {autoRunning ? '· activo' : '· apagado'}</h2>
             <p className="muted">
               Revisa esta publicación cada cierto tiempo y responde solo a los comentarios <strong>nuevos</strong> (desde que lo activas) que pasen el filtro,
-              con el mensaje y la respuesta pública de arriba. Respeta el Modo prueba. Cada reel tiene el suyo: puedes tener varios activos a la vez.
+              {replyOnly ? ' con la respuesta pública de arriba (sin DM).' : ' con el mensaje y la respuesta pública de arriba.'} Respeta el Modo prueba. Cada reel tiene el suyo: puedes tener varios activos a la vez.
             </p>
             <div className="actions">
               <label className="check">
@@ -852,7 +896,7 @@ export default function App({ onLogout }) {
                 ? <button className={auto.dryRun ? '' : 'danger'} onClick={() => stopAuto(mediaId)} disabled={Boolean(stopping)}>{stopping === mediaId ? 'Deteniendo…' : 'Detener automático'}</button>
                 : <button className="primary" onClick={startAuto} disabled={!hasMessage}>{dryRun ? 'Activar en modo prueba' : 'Activar (envío real)'}</button>}
             </div>
-            {autoRunning && <p className="muted">Para cambiar mensaje o filtro, detenlo y vuelve a activarlo.</p>}
+            {autoRunning && <p className="muted">Para cambiar el modo, el mensaje o el filtro, detenlo y vuelve a activarlo.</p>}
           </section>
         </div>
       )}
@@ -863,10 +907,10 @@ export default function App({ onLogout }) {
           {chosen.length > 0 && !running && (
             <div className="sendbar" role="region" aria-label="Enviar selección">
               <span>
-                <strong>{chosen.length}</strong> seleccionados · {dryRun ? 'modo prueba' : <strong className="live-text">envío real</strong>}
+                <strong>{chosen.length}</strong> seleccionados{replyOnly && ' · solo responder'} · {dryRun ? 'modo prueba' : <strong className="live-text">envío real</strong>}
               </span>
               <button className={dryRun ? 'primary' : 'danger'} disabled={!hasMessage} onClick={() => start()}>
-                {dryRun ? 'Simular' : 'Enviar'} a {chosen.length}
+                {verb} a {chosen.length}
               </button>
             </div>
           )}
@@ -881,8 +925,8 @@ export default function App({ onLogout }) {
           </div>
           <progress value={job.done} max={job.total} />
           <p>
-            {job.done}/{job.total} · {job.dryRun ? 'simulados' : 'enviados'}: {job.sent}
-            {job.publicReplies && !job.dryRun && <> · públicas: {job.publicSent}</>} · fallidos: {job.failed + job.publicFailed} · omitidos: {job.skipped} · estado: {job.status}
+            {job.done}/{job.total} · {job.dryRun ? 'simulados' : job.mode === 'reply' ? 'respondidos' : 'enviados'}: {job.sent}
+            {job.publicReplies && job.mode !== 'reply' && !job.dryRun && <> · públicas: {job.publicSent}</>} · fallidos: {job.failed + job.publicFailed} · omitidos: {job.skipped} · estado: {job.status}
           </p>
           {job.error && <p className="error">{job.error}</p>}
           <Results results={job.results} />
@@ -892,7 +936,7 @@ export default function App({ onLogout }) {
       {auto && (
         <section>
           <div className="section-head">
-            <h2>Automático {auto.dryRun && '(modo prueba)'}: {{ running: 'activo', stopped: 'detenido', error: 'detenido por error' }[auto.status]}</h2>
+            <h2>Automático {auto.mode === 'reply' && '· solo responder '}{auto.dryRun && '(modo prueba)'}: {{ running: 'activo', stopped: 'detenido', error: 'detenido por error' }[auto.status]}</h2>
             {autoRunning && (
               <button className={auto.dryRun ? '' : 'danger'} onClick={() => stopAuto(mediaId)} disabled={Boolean(stopping)}>{stopping === mediaId ? 'Deteniendo…' : 'Detener automático'}</button>
             )}
@@ -904,8 +948,8 @@ export default function App({ onLogout }) {
             {!auto.includeMedia && ' · sin GIF/sticker'}
           </p>
           <p>
-            {auto.dryRun ? 'Simulados' : 'Enviados'}: {auto.sent}
-            {auto.publicReplies?.length > 0 && !auto.dryRun && <> · públicas: {auto.publicSent}</>} · fallidos: {auto.failed + auto.publicFailed} · omitidos: {auto.skipped}
+            {auto.dryRun ? 'Simulados' : auto.mode === 'reply' ? 'Respondidos' : 'Enviados'}: {auto.sent}
+            {auto.publicReplies?.length > 0 && auto.mode !== 'reply' && !auto.dryRun && <> · públicas: {auto.publicSent}</>} · fallidos: {auto.failed + auto.publicFailed} · omitidos: {auto.skipped}
           </p>
           {auto.error && <p className="error">{auto.error}</p>}
           {auto.lastError && !auto.error && (

@@ -201,6 +201,10 @@ button.danger:hover:not(:disabled) { background: var(--danger); filter: brightne
 
 .check.mode { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); }
 .check.mode.live { background: var(--danger-soft); color: var(--danger); font-weight: 600; }
+.mode-pick { display: grid; gap: 8px; }
+.mode-pick .check { align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
+.mode-pick .check.active { border-color: var(--accent); background: var(--surface-2); }
+.mode-pick input { margin-top: 3px; }
 .live-text { color: var(--danger); }
 
 /* Estado del automático en el encabezado, visible en cualquier pestaña */

@@ -37,6 +37,7 @@ export function sanitizeMedia(input) {
 export function sanitizeConfig(input) {
   if (!isObject(input)) return {};
   const out = {
+    mode: ['dm', 'reply'].includes(input.mode) ? input.mode : undefined,
     templates: list(input.templates, 1000),
     publicOn: bool(input.publicOn),
     publicReplies: list(input.publicReplies, 300),

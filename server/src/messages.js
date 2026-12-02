@@ -28,10 +28,19 @@ function parseButton(button) {
   return { button: { title, url: parsed.href } };
 }
 
-// Acepta `template` (formato anterior) o `templates`. Devuelve { templates, publicReplies, button } o { error }.
-export function parseMessages({ template, templates, publicReplies, button } = {}) {
-  const dm = clean(templates ?? (template != null ? [template] : []));
+export const MODES = ['dm', 'reply']; // 'reply': solo responde en público, sin DM
+
+// Acepta `template` (formato anterior) o `templates`. Devuelve { mode, templates, publicReplies, button } o { error }.
+// En modo 'reply' basta con las respuestas públicas; el DM y el botón se ignoran.
+export function parseMessages({ mode, template, templates, publicReplies, button } = {}) {
   const pub = clean(publicReplies);
+  if (mode === 'reply') {
+    if (!pub.length) return { error: 'La respuesta pública está vacía' };
+    if (pub.length > MAX_VARIANTS) return { error: `Máximo ${MAX_VARIANTS} variantes` };
+    if (pub.some((t) => t.length > LIMITS.publicReplies)) return { error: `La respuesta pública supera ${LIMITS.publicReplies} caracteres` };
+    return { mode, templates: [], publicReplies: pub, button: null };
+  }
+  const dm = clean(templates ?? (template != null ? [template] : []));
   if (!dm.length) return { error: 'El mensaje está vacío' };
   if (dm.length > MAX_VARIANTS || pub.length > MAX_VARIANTS) return { error: `Máximo ${MAX_VARIANTS} variantes` };
   if (dm.some((t) => t.length > LIMITS.templates)) return { error: `El mensaje supera ${LIMITS.templates} caracteres` };
@@ -39,5 +48,5 @@ export function parseMessages({ template, templates, publicReplies, button } = {
   const btn = parseButton(button);
   if (btn.error) return btn;
   if (btn.button && dm.some((t) => t.length > LIMITS.buttonText)) return { error: `Con botón, el mensaje no puede superar ${LIMITS.buttonText} caracteres` };
-  return { templates: dm, publicReplies: pub, button: btn.button };
+  return { mode: 'dm', templates: dm, publicReplies: pub, button: btn.button };
 }

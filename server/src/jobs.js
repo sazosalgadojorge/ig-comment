@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { sendPrivateReply, replyToComment, isMock } from './meta.js';
 import { getLog, record, sentUsernames, isDone } from './store.js';
-import { isExpired } from './comments.js';
+import { isExpired, isReplied } from './comments.js';
 import { fillTemplate, pickVariant } from './messages.js';
 
 const jobs = new Map();
@@ -11,7 +11,7 @@ const inFlight = new Set();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Si Meta nos limita o rechaza el token, no seguimos insistiendo.
-const keys = (item) => [item.id, ...(item.username ? [`@${item.username.toLowerCase()}`] : [])];
+const keys = (item, mode) => [item.id, ...(item.username && mode !== 'reply' ? [`@${item.username.toLowerCase()}`] : [])];
 
 export const alreadyReplied = (e) => /already has a reply/i.test(e.message || '');
 
@@ -23,11 +23,13 @@ export function getJob(id) {
   return jobs.get(id);
 }
 
-export function createJob({ igUserId, mediaId, items, templates, publicReplies = [], button = null, dryRun, source = 'manual' }) {
+// mode 'reply': solo la respuesta pública, sin DM (y sin el límite de 7 días, que es de los DMs).
+export function createJob({ igUserId, mediaId, items, mode = 'dm', templates, publicReplies = [], button = null, dryRun, source = 'manual' }) {
   const job = {
     id: randomUUID(),
     status: 'running',
     source,
+    mode,
     dryRun,
     publicReplies: publicReplies.length > 0,
     button,
@@ -42,7 +44,7 @@ export function createJob({ igUserId, mediaId, items, templates, publicReplies =
     cancel: false,
   };
   jobs.set(job.id, job);
-  job.promise = run(job, { igUserId, mediaId, items, templates, publicReplies, button }).catch((e) => {
+  job.promise = run(job, { igUserId, mediaId, items, mode, templates, publicReplies, button }).catch((e) => {
     job.status = 'error';
     job.error = e.message;
     job.rateLimited = isRateLimit(e);
@@ -57,15 +59,17 @@ export function cancelJob(id) {
 }
 
 // Motivo para no enviar justo antes de hacerlo; el registro puede haber cambiado desde que se armó el lote.
-async function skipReason(item) {
-  if (isExpired(item.timestamp)) return 'Pasaron más de 7 días';
+async function skipReason(item, mode) {
   const log = await getLog();
+  if (mode === 'reply') return isReplied(log[item.id]) ? 'Ya respondido' : '';
+  if (isExpired(item.timestamp)) return 'Pasaron más de 7 días';
   if (isDone(log[item.id])) return 'Ya enviado';
   if (item.username && sentUsernames(log).has(item.username.toLowerCase())) return 'Usuario ya recibió';
   return '';
 }
 
-async function run(job, { igUserId, mediaId, items, templates, publicReplies, button }) {
+async function run(job, { igUserId, mediaId, items, mode, templates, publicReplies, button }) {
+  const reply = mode === 'reply';
   const delay = Math.max(Number(process.env.SEND_DELAY_MS) || 3000, isMock() ? 0 : 2000);
   for (const item of items) {
     if (job.cancel) {
@@ -73,26 +77,28 @@ async function run(job, { igUserId, mediaId, items, templates, publicReplies, bu
       return;
     }
     const base = { commentId: item.id, username: item.username };
-    const message = fillTemplate(pickVariant(templates), item.username);
-    const reply = publicReplies.length ? fillTemplate(pickVariant(publicReplies), item.username) : '';
+    const message = reply ? '' : fillTemplate(pickVariant(templates), item.username);
+    const text = publicReplies.length ? fillTemplate(pickVariant(publicReplies), item.username) : '';
+    const k = keys(item, mode);
     if (job.dryRun) {
-      const reason = isExpired(item.timestamp) ? 'Pasaron más de 7 días' : '';
+      const reason = !reply && isExpired(item.timestamp) ? 'Pasaron más de 7 días' : '';
       if (reason) skip(job, base, reason);
       else {
         job.sent++;
-        job.results.push({ ...base, status: 'dry-run', message, reply, format: button ? 'button' : 'text' });
+        job.results.push({ ...base, status: 'dry-run', message, reply: text, ...(!reply && { format: button ? 'button' : 'text' }) });
       }
-    } else if (keys(item).some((k) => inFlight.has(k))) {
+    } else if (k.some((x) => inFlight.has(x))) {
       skip(job, base, 'Ya se está enviando en otro proceso');
     } else {
-      keys(item).forEach((k) => inFlight.add(k)); // se reserva antes de cualquier await
+      k.forEach((x) => inFlight.add(x)); // se reserva antes de cualquier await
       let fatal;
       try {
-        const reason = await skipReason(item);
+        const reason = await skipReason(item, mode);
         if (reason) skip(job, base, reason);
-        else fatal = await deliver(job, { igUserId, mediaId, item, message, reply, button });
+        else if (reply) fatal = await deliverReply(job, { mediaId, item, reply: text });
+        else fatal = await deliver(job, { igUserId, mediaId, item, message, reply: text, button });
       } finally {
-        keys(item).forEach((k) => inFlight.delete(k));
+        k.forEach((x) => inFlight.delete(x));
       }
       if (fatal) {
         job.done++;
@@ -161,6 +167,28 @@ async function deliver(job, { igUserId, mediaId, item, message, reply, button })
     await save(item.id, { ...entry, publicReply: 'failed', publicError: e.message });
     return isFatal(e) ? e : null;
   }
+  return null;
+}
+
+// Modo «Solo responder»: la respuesta pública y nada más. Se anota en el registro sin pisar un DM anterior
+// (y como `replied`, que no cuenta como DM: si después activas los DMs, a esa persona le llega igual).
+async function deliverReply(job, { mediaId, item, reply }) {
+  const base = { commentId: item.id, username: item.username };
+  try {
+    await replyToComment(item.id, reply);
+  } catch (e) {
+    job.failed++; // no se suma a publicFailed: en la app se muestran juntos
+    job.results.push({ ...base, status: 'failed', reply, publicReply: 'failed', error: `Respuesta pública: ${e.message}` });
+    return isFatal(e) ? e : null;
+  }
+  job.sent++;
+  job.publicSent++;
+  job.results.push({ ...base, status: 'replied', reply, publicReply: 'sent' });
+  const prev = (await getLog())[item.id];
+  const at = new Date().toISOString();
+  await save(item.id, prev
+    ? { ...prev, publicReply: 'sent', repliedAt: at }
+    : { username: item.username, mediaId, source: job.source, status: 'replied', publicReply: 'sent', at });
   return null;
 }
 

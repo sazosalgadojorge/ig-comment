@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { getMe, listMedia, listComments, isMock } from './meta.js';
 import { getLog, record, remove, isDone, importEntries } from './store.js';
 import { createJob, getJob, cancelJob } from './jobs.js';
-import { annotateComments, parseKeywords } from './comments.js';
+import { annotateComments, parseKeywords, isReplied } from './comments.js';
 import { parseMessages } from './messages.js';
 import { getAutomations, startAutomation, stopAutomation, stopAllAutomations, resumeAutomation } from './automation.js';
 import { getSettings, saveReel, removeReel, setLastMedia, saveSnapshots, sanitizeMedia, validMediaId } from './settings.js';
@@ -179,8 +179,9 @@ app.post('/api/jobs', wrap(async (req, res) => {
   if (messages.error) return res.status(400).json({ error: messages.error });
   if (!dryRun) {
     const log = await getLog();
-    const already = items.filter((i) => isDone(log[i.id]));
-    if (already.length) return res.status(409).json({ error: `${already.length} comentarios ya recibieron mensaje` });
+    const reply = messages.mode === 'reply';
+    const already = items.filter((i) => (reply ? isReplied(log[i.id]) : isDone(log[i.id])));
+    if (already.length) return res.status(409).json({ error: `${already.length} comentarios ya ${reply ? 'tienen respuesta' : 'recibieron mensaje'}` });
   }
   const me = await getMe();
   const job = createJob({ igUserId: me.user_id, mediaId, items, ...messages, dryRun: Boolean(dryRun) });

@@ -1,5 +1,6 @@
 // Registro local de envíos reales, para no enviar dos veces al mismo comentario o usuario.
 // `manual`: enviado a mano fuera de la app (marcado con «Ya se lo mandé», o Meta dijo que ya tenía respuesta).
+// `replied`: solo se respondió en público (modo «Solo responder»); no cuenta como DM enviado.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,7 +49,7 @@ export async function record(commentId, entry) {
 }
 
 // Importa un respaldo: solo agrega comentarios que no estén ya en el registro (nunca pisa ni borra).
-const STATUSES = new Set(['sent', 'manual', 'failed']);
+const STATUSES = new Set(['sent', 'manual', 'failed', 'replied']);
 export async function importEntries(entries) {
   if (!entries || typeof entries !== 'object' || Array.isArray(entries)) throw Object.assign(new Error('El respaldo no es válido'), { status: 400 });
   const log = await load();

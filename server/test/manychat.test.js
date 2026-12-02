@@ -32,8 +32,9 @@ test('variantes: se reemplaza {username} y se elige una de la lista', () => {
 });
 
 test('validación de mensajes', () => {
-  assert.deepEqual(parseMessages({ template: ' hola ' }), { templates: ['hola'], publicReplies: [], button: null });
+  assert.deepEqual(parseMessages({ template: ' hola ' }), { mode: 'dm', templates: ['hola'], publicReplies: [], button: null });
   assert.deepEqual(parseMessages({ templates: ['a', '', '  ', 'b'], publicReplies: ['¡Te escribí! 📩', ''] }), {
+    mode: 'dm',
     templates: ['a', 'b'],
     publicReplies: ['¡Te escribí! 📩'],
     button: null,
@@ -42,6 +43,24 @@ test('validación de mensajes', () => {
   assert.ok(parseMessages({ templates: ['x'.repeat(1001)] }).error);
   assert.ok(parseMessages({ templates: ['ok'], publicReplies: ['x'.repeat(301)] }).error);
   assert.ok(parseMessages({ templates: Array(11).fill('x') }).error);
+});
+
+test('solo responder: basta la respuesta pública; el DM y el botón se ignoran', () => {
+  assert.deepEqual(parseMessages({ mode: 'reply', templates: [''], publicReplies: [' ¡Gracias! ', ''], button: { title: 'x', url: 'mal' } }), {
+    mode: 'reply', templates: [], publicReplies: ['¡Gracias!'], button: null,
+  });
+  assert.ok(parseMessages({ mode: 'reply', templates: ['hola'], publicReplies: [] }).error);
+});
+
+test('automático solo responder: sin límite de 7 días ni de usuario; no repite lo ya respondido', () => {
+  const comments = [
+    { id: 'ya-dm', username: 'fran', text: 'link', timestamp: at(1000) },
+    { id: 'respondido', username: 'ana', text: 'link', timestamp: at(2000) },
+    { id: 'otro-de-ana', username: 'ana', text: 'link', timestamp: at(3000) },
+  ];
+  const log = { 'ya-dm': { username: 'fran', status: 'sent' }, respondido: { username: 'ana', status: 'replied', publicReply: 'sent' } };
+  const cfg = { since: NOW, seen: new Set(), keywords: [], includeMedia: true, mode: 'reply' };
+  assert.deepEqual(pickNew(comments, log, cfg, NOW + 10 * 24 * 3600 * 1000).map((c) => c.id), ['ya-dm', 'otro-de-ana']);
 });
 
 test('automático: solo nuevos, no vistos, elegibles y que pasen el filtro', () => {
@@ -159,4 +178,13 @@ test('límite de Meta: se reconoce para pausar el automático en vez de apagarlo
   assert.equal(isRateLimit({ code: 190 }), false); // token vencido: eso sí detiene el automático
   assert.equal(isFatal({ code: 190 }), true);
   assert.equal(isRateLimit({ code: 100, status: 400 }), false);
+});
+
+test('envío solo responder (simulado): publica la respuesta y no manda DM', async () => {
+  const job = createJob({ igUserId: '1', items: [item('r1', 'ana'), item('mock_c_21', 'luis')], mode: 'reply', templates: [], publicReplies: ['¡Gracias {username}!'], dryRun: false });
+  await job.promise;
+  assert.equal(job.status, 'finished');
+  assert.deepEqual([job.sent, job.failed, job.publicFailed], [1, 1, 0]);
+  assert.deepEqual(job.results.map((r) => [r.status, r.message]), [['replied', undefined], ['failed', undefined]]);
+  assert.equal(job.results[0].reply, '¡Gracias ana!');
 });

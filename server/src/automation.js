@@ -7,7 +7,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { listComments, getMe, isMock } from './meta.js';
 import { getLog, dataDir } from './store.js';
-import { annotateComments, matchesKeywords } from './comments.js';
+import { annotateComments, matchesKeywords, eligibleFor } from './comments.js';
 import { createJob, cancelJob, isFatal, isRateLimit } from './jobs.js';
 
 const MAX_RECENT = 50;
@@ -19,9 +19,9 @@ const automations = new Map(); // mediaId → automático
 
 // Solo comentarios creados desde que se activó, que no se hayan visto y que pasen el filtro.
 // Los duplicados se calculan solo entre los nuevos: el registro ya cubre a quien recibió antes.
-export function pickNew(comments, log, { since, seen, keywords, includeMedia }, now = Date.now()) {
+export function pickNew(comments, log, { since, seen, keywords, includeMedia, mode }, now = Date.now()) {
   const fresh = comments.filter((c) => new Date(c.timestamp).getTime() >= since && !seen.has(c.id));
-  return annotateComments(fresh, log, now).filter((c) => c.eligible && matchesKeywords(c, keywords, includeMedia));
+  return annotateComments(fresh, log, now).filter((c) => eligibleFor(c, mode) && matchesKeywords(c, keywords, includeMedia));
 }
 
 const view = ({ timer, seen, ...rest }) => rest;
@@ -29,7 +29,7 @@ const view = ({ timer, seen, ...rest }) => rest;
 export const getAutomations = () => [...automations.values()].map(view);
 
 const stateFile = path.join(dataDir, 'automation.json');
-const CONFIG_KEYS = ['mediaId', 'keywords', 'includeMedia', 'templates', 'publicReplies', 'button', 'dryRun', 'intervalMs', 'since', 'status'];
+const CONFIG_KEYS = ['mediaId', 'mode', 'keywords', 'includeMedia', 'templates', 'publicReplies', 'button', 'dryRun', 'intervalMs', 'since', 'status'];
 
 // Solo la configuración de los activos (no contadores ni resultados), en fila y de forma atómica.
 let queue = Promise.resolve();
@@ -79,7 +79,7 @@ export async function resumeAutomation(attempt = 1) {
   return getAutomations();
 }
 
-export function startAutomation({ igUserId, ownUsername, mediaId, keywords, includeMedia, templates, publicReplies, button, dryRun, intervalMin, since }) {
+export function startAutomation({ igUserId, ownUsername, mediaId, mode = 'dm', keywords, includeMedia, templates, publicReplies, button, dryRun, intervalMin, since }) {
   const active = [...automations.values()].filter((x) => x.status === 'running' && x.mediaId !== mediaId).length;
   if (active >= MAX_AUTOMATIONS) {
     throw Object.assign(new Error(`Ya hay ${MAX_AUTOMATIONS} automáticos activos. Detén alguno antes de activar otro.`), { status: 409 });
@@ -90,6 +90,7 @@ export function startAutomation({ igUserId, ownUsername, mediaId, keywords, incl
     id: randomUUID(),
     status: 'running',
     mediaId,
+    mode: mode === 'reply' ? 'reply' : 'dm',
     keywords,
     includeMedia,
     templates,
@@ -157,6 +158,7 @@ async function tick(a) {
         igUserId: a.igUserId,
         mediaId: a.mediaId,
         items: items.map(({ id, username, timestamp }) => ({ id, username, timestamp })),
+        mode: a.mode,
         templates: a.templates,
         publicReplies: a.publicReplies,
         button: a.button,
