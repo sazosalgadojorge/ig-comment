@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api, apiServer } from './api.js';
 import App from './App.jsx';
+import Brand from './Brand.jsx';
+import { Spinner } from './Flash.jsx';
 
 // Pide la contraseña cuando la app está publicada (APP_PASSWORD en el servidor).
 export default function Gate() {
@@ -39,7 +41,7 @@ export default function Gate() {
   if (!session) {
     return (
       <main>
-        {error ? <p className="error">No pude conectar con el servidor{apiServer ? ` (${apiServer})` : ''}: {error}</p> : <p className="muted">Cargando…</p>}
+        {error ? <p className="error">No pude conectar con el servidor{apiServer ? ` (${apiServer})` : ''}: {error}</p> : <Spinner />}
       </main>
     );
   }
@@ -47,7 +49,8 @@ export default function Gate() {
 
   return (
     <main className="login">
-      <h1>Respuestas privadas a comentarios</h1>
+      <Brand />
+      <p className="muted">DMs automáticos a quienes comentan tus reels.</p>
       {apiServer && <p className="muted">Servidor: {apiServer}</p>}
       <form onSubmit={login}>
         <label>

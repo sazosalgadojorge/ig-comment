@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import Reposts from './Reposts.jsx';
+import Brand from './Brand.jsx';
+import { Spinner, Welcome, StatusBar } from './Flash.jsx';
 import { matchesKeywords } from '../../server/src/keywords.js';
 
 const DEFAULTS = {
@@ -126,7 +128,7 @@ function ReelItem({ id, m, configured, a, stopping, disabled, onOpen, onStop, on
         : <span className="reel-thumb" />}
       <div className="reel-info">
         <strong className="reel-caption">{m ? (m.caption || '(sin texto)').slice(0, 70) : `Publicación ${id}`}</strong>
-        <span className="muted">
+        <span className="muted mono">
           <span className={`status-dot ${cls}`} /> {label}
           {a && <> · {a.dryRun ? 'simulados' : 'enviados'}: {a.sent}{a.failed ? ` · fallidos: ${a.failed}` : ''}</>}
           {a?.status === 'running' && a.nextCheck && <> · próxima {time(a.nextCheck)}</>}
@@ -213,7 +215,9 @@ export default function App({ onLogout }) {
   const [tab, setTab] = useState('dms');
   const [view, setView] = useState('home'); // 'home': tus reels · 'reel': el reel abierto
   const [picking, setPicking] = useState(false); // selector de publicaciones en el inicio
-  const [mediaState, setMediaState] = useState(''); // listado de publicaciones: '' sin pedir, 'loading', 'ready'
+  const [mediaState, setMediaState] = useState('');
+  const [booting, setBooting] = useState(true);
+  const [schedule, setSchedule] = useState(null); // resubida automática diaria, para la barra de estado // listado de publicaciones: '' sin pedir, 'loading', 'ready'
   const timer = useRef(null);
   const menu = useRef(null);
 
@@ -265,11 +269,15 @@ export default function App({ onLogout }) {
       } catch (e) {
         setError(e.message);
       } finally {
+        setBooting(false);
         settingsReady.current = true; // recién ahora se guarda, para no pisar lo guardado con los valores por defecto
       }
     })();
     return () => clearInterval(timer.current);
   }, []);
+
+  // La barra de estado muestra la próxima resubida; se relee al cambiar de pestaña (ahí se edita).
+  useEffect(() => { api.repostSchedule().then(setSchedule).catch(() => {}); }, [tab]);
 
   // Guarda la configuración del reel abierto poco después de cada cambio tuyo.
   useEffect(() => {
@@ -558,7 +566,7 @@ export default function App({ onLogout }) {
     <main>
       <header className="topbar">
         <div>
-          <h1>{tab === 'dms' ? 'Respuestas privadas' : 'Resubir reels'}</h1>
+          <Brand small />
           {me && (
             <p className="muted">
               @{me.username}
@@ -630,6 +638,8 @@ export default function App({ onLogout }) {
       <>
       {view === 'home' && (
         <>
+          {booting && <Spinner />}
+          {me && <Welcome me={me} active={activeAutos.length} live={liveAutos.length} />}
           <ReelsPanel
             ids={[...new Set([...activeAutos.map((a) => a.mediaId), ...Object.keys(reels), ...autos.map((a) => a.mediaId)])]}
             reels={reels}
@@ -647,7 +657,7 @@ export default function App({ onLogout }) {
             {!picking ? (
               <button className="primary" onClick={choosePost}>Elegir una publicación</button>
             ) : mediaState === 'loading' ? (
-              <p className="muted">Cargando tus publicaciones desde Instagram…</p>
+              <Spinner hint="tus publicaciones" />
             ) : (
               <select value="" onChange={(e) => openReel(e.target.value)} disabled={running || !media.length}>
                 <option value="">{media.length ? 'Selecciona un reel o post…' : 'No hay publicaciones'}</option>
@@ -689,10 +699,7 @@ export default function App({ onLogout }) {
           <p className="muted">✓ Este reel tiene su propia configuración; los cambios se guardan solos y solo afectan a este reel.</p>
         )}
         {loading && (
-          <p className="muted">
-            Cargando {mediaById(mediaId)?.comments_count ?? ''} comentarios desde Instagram…
-            {mediaById(mediaId)?.comments_count > 300 && ' En reels con muchos comentarios puede tardar unos segundos.'}
-          </p>
+          <Spinner hint={`${mediaById(mediaId)?.comments_count ?? ''} comentarios${mediaById(mediaId)?.comments_count > 300 ? ', puede tardar unos segundos' : ''}`} />
         )}
       </section>
 
@@ -709,7 +716,7 @@ export default function App({ onLogout }) {
                 Incluir GIF/sticker (comentarios sin texto)
               </label>
             </div>
-            <div className="chips">
+            <div className="chips mono">
               <span className="chip">{stats.total} cargados</span>
               <span className="chip">{stats.eligible} enviables</span>
               <span className="chip strong">{stats.matching} pasan el filtro</span>
@@ -913,6 +920,7 @@ export default function App({ onLogout }) {
       )}
       </>
       )}
+      {me && <StatusBar autos={autos} schedule={schedule} dryRun={dryRun} />}
     </main>
   );
 }
