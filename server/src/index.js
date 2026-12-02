@@ -7,8 +7,8 @@ import { getLog, record, remove, isDone, importEntries } from './store.js';
 import { createJob, getJob, cancelJob } from './jobs.js';
 import { annotateComments, parseKeywords } from './comments.js';
 import { parseMessages } from './messages.js';
-import { getAutomation, startAutomation, stopAutomation, resumeAutomation } from './automation.js';
-import { getSettings, saveSettings } from './settings.js';
+import { getAutomations, startAutomation, stopAutomation, stopAllAutomations, resumeAutomation } from './automation.js';
+import { getSettings, saveReel, removeReel, setLastMedia, validMediaId } from './settings.js';
 import { getRules, getReposts, getCurrent, startRepost, getRepostMetrics, publicVideoPath } from './reposts.js';
 import { authRequired, isAuthenticated, checkPassword, createSessionToken, createSessionCookie, clearSessionCookie } from './auth.js';
 
@@ -113,7 +113,16 @@ app.post('/api/log/import', wrap(async (req, res) => res.json(await importEntrie
 
 app.get('/api/settings', wrap(async (req, res) => res.json(await getSettings())));
 
-app.put('/api/settings', wrap(async (req, res) => res.json(await saveSettings(req.body))));
+// Configuración de cada reel; abrir un reel lo deja como el último, para volver a él al entrar.
+const mediaParam = (req, res, next) => (validMediaId(req.params.mediaId) ? next() : res.status(400).json({ error: 'Publicación no válida' }));
+app.put('/api/settings/reels/:mediaId', mediaParam, wrap(async (req, res) => res.json(await saveReel(req.params.mediaId, req.body))));
+app.delete('/api/settings/reels/:mediaId', mediaParam, wrap(async (req, res) => {
+  if (getAutomations().some((a) => a.mediaId === req.params.mediaId && a.status === 'running')) {
+    return res.status(409).json({ error: 'Detén primero el automático de ese reel' });
+  }
+  res.json(await removeReel(req.params.mediaId));
+}));
+app.put('/api/settings/last/:mediaId', mediaParam, wrap(async (req, res) => res.json(await setLastMedia(req.params.mediaId))));
 
 app.post('/api/jobs', wrap(async (req, res) => {
   const { items, mediaId, dryRun = true } = req.body || {};
@@ -143,7 +152,7 @@ app.post('/api/jobs/:id/cancel', (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/automation', (req, res) => res.json(getAutomation()));
+app.get('/api/automation', (req, res) => res.json(getAutomations()));
 
 app.post('/api/automation', wrap(async (req, res) => {
   const { mediaId, keywords, includeMedia = true, dryRun = true, intervalMin = 2 } = req.body || {};
@@ -163,7 +172,11 @@ app.post('/api/automation', wrap(async (req, res) => {
   }));
 }));
 
-app.post('/api/automation/stop', (req, res) => res.json({ ok: stopAutomation() }));
+// Con `mediaId` detiene ese; sin él, todos.
+app.post('/api/automation/stop', (req, res) => {
+  const { mediaId } = req.body || {};
+  res.json({ ok: mediaId ? stopAutomation(String(mediaId)) : stopAllAutomations() > 0 });
+});
 
 // ---------- Resubir como reel de prueba ----------
 app.get('/api/reposts', wrap(async (req, res) => {

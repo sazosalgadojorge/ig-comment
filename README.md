@@ -82,11 +82,13 @@ El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gi
 | POST | `/api/jobs` | Inicia un envío `{items, mediaId, templates, publicReplies, button, dryRun}` |
 | GET | `/api/jobs/:id` | Progreso |
 | POST | `/api/jobs/:id/cancel` | Cancela |
-| GET | `/api/automation` | Estado del envío automático |
+| GET | `/api/automation` | Lista de automáticos (uno por reel, hasta 10 activos) |
 | POST | `/api/automation` | Activa `{mediaId, keywords, includeMedia, intervalMin, templates, publicReplies, button, dryRun}` |
-| POST | `/api/automation/stop` | Lo detiene |
+| POST | `/api/automation/stop` | Detiene el de `{mediaId}`, o todos si no se indica |
 | GET | `/api/log` | Registro de envíos reales |
-| GET / PUT | `/api/settings` | Configuración guardada del formulario |
+| GET | `/api/settings` | Configuración guardada de cada reel y el último abierto |
+| PUT / DELETE | `/api/settings/reels/:mediaId` | Guarda u olvida la configuración de un reel |
+| PUT | `/api/settings/last/:mediaId` | Recuerda el último reel abierto |
 | GET | `/api/reposts` | Reglas, historial y estado de la resubida en curso |
 | POST | `/api/reposts` | Resubir `{originalId, caption, graduation, thumbOffsetSec, dryRun}` |
 | GET | `/api/reposts/metrics` | Métricas del original y de cada resubida |

@@ -86,6 +86,54 @@ function Results({ results }) {
 
 const TYPES = { VIDEO: 'Reel', IMAGE: 'Foto', CAROUSEL_ALBUM: 'Carrusel' };
 
+// Un servidor sin desplegar todavía devuelve un solo automático (o null) en vez de la lista.
+const asList = (v) => (Array.isArray(v) ? v : v ? [v] : []);
+
+// Reels con configuración guardada o con automático, con su estado y acciones rápidas.
+function ReelsPanel({ ids, reels, autos, mediaById, current, stopping, disabled, onOpen, onStop, onForget }) {
+  if (!ids.length) return null;
+  const statusOf = (a) => {
+    if (a?.status === 'running') return a.dryRun ? ['on', 'Automático en prueba'] : ['live', 'Automático activo'];
+    if (a?.status === 'error') return ['error', 'Detenido por error'];
+    return ['', 'Automático apagado'];
+  };
+  const order = (id) => (autos.find((a) => a.mediaId === id)?.status === 'running' ? 0 : 1);
+  return (
+    <section id="reels">
+      <h2>Tus reels</h2>
+      <ul className="reels">
+        {[...ids].sort((a, b) => order(a) - order(b)).map((id) => {
+          const m = mediaById(id);
+          const a = autos.find((x) => x.mediaId === id);
+          const [cls, label] = statusOf(a);
+          const src = m && thumbOf(m);
+          return (
+            <li key={id} className={`reel ${id === current ? 'current' : ''}`}>
+              {src ? <img src={src} alt="" referrerPolicy="no-referrer" /> : <span className="reel-thumb" />}
+              <div className="reel-info">
+                <strong className="reel-caption">{m ? (m.caption || '(sin texto)').slice(0, 70) : `Publicación ${id}`}</strong>
+                <span className="muted">
+                  <span className={`status-dot ${cls}`} /> {label}
+                  {a && <> · {a.dryRun ? 'simulados' : 'enviados'}: {a.sent}{a.failed ? ` · fallidos: ${a.failed}` : ''}</>}
+                  {a?.status === 'running' && a.nextCheck && <> · próxima {time(a.nextCheck)}</>}
+                  {!reels[id] && ' · sin configuración guardada'}
+                </span>
+                {a?.status === 'error' && a.error && <span className="reel-error">{a.error}</span>}
+              </div>
+              <div className="reel-actions">
+                {id !== current && <button onClick={() => onOpen(id)} disabled={disabled || !m}>Abrir</button>}
+                {a?.status === 'running'
+                  ? <button className={a.dryRun ? '' : 'danger'} onClick={() => onStop(id)} disabled={Boolean(stopping)}>{stopping === id ? 'Deteniendo…' : 'Detener'}</button>
+                  : reels[id] && <button className="link" onClick={() => onForget(id)}>Olvidar</button>}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 // Miniatura de la publicación: en reels es `thumbnail_url`; `media_url` de un video es el mp4, no sirve como imagen.
 const thumbOf = (m) => m.thumbnail_url || (m.media_type !== 'VIDEO' ? m.media_url : null);
 
@@ -142,31 +190,57 @@ export default function App({ onLogout }) {
   const [prefs, setPrefs] = useState(loadPrefs);
   const [dryRun, setDryRun] = useState(true);
   const [job, setJob] = useState(null);
-  const [auto, setAuto] = useState(null);
+  const [autos, setAutos] = useState([]);
+  const [reels, setReels] = useState({}); // configuración guardada de cada reel
+  const [fallback, setFallback] = useState(null); // configuración vieja (una sola para todos), si existe
+  const [configured, setConfigured] = useState(false); // el reel abierto ya tiene configuración guardada
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
   const [saveState, setSaveState] = useState('');
   const [tab, setTab] = useState('dms');
   const timer = useRef(null);
+  const menu = useRef(null);
+
+  // Cierra el menú «Registro» al hacer clic fuera de él.
+  useEffect(() => {
+    const close = (e) => { if (menu.current?.open && !menu.current.contains(e.target)) menu.current.open = false; };
+    document.addEventListener('click', close);
+    return () => document.removeEventListener('click', close);
+  }, []);
   const settingsReady = useRef(false);
 
-  const setPref = (k) => (v) => setPrefs((p) => ({ ...p, [k]: v }));
+  const edited = useRef(false); // solo se guarda lo que cambias tú, no lo que se carga al abrir un reel
+  const setPref = (k) => (v) => {
+    edited.current = true;
+    setPrefs((p) => ({ ...p, [k]: v }));
+  };
+
+  // Configuración con la que abre un reel: la suya si ya la tiene; si es nuevo, la del último reel
+  // que configuraste (o la vieja única), para no empezar de cero.
+  function prefsFor(id, all = reels, base = fallback) {
+    if (all[id]) return { ...DEFAULTS, ...all[id] };
+    const latest = Object.values(all).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
+    return { ...DEFAULTS, ...(base || {}), ...(latest || {}) };
+  }
 
   useEffect(() => {
     (async () => {
       let savedMedia = '';
+      let saved = { reels: {} };
       try {
-        const { mediaId: m, ...saved } = await api.settings();
-        savedMedia = m || '';
-        if (Object.keys(saved).length) setPrefs({ ...DEFAULTS, ...saved });
+        saved = await api.settings();
+        savedMedia = saved.mediaId || '';
+        setReels(saved.reels || {});
+        setFallback(saved.defaults || null);
+        setPrefs(prefsFor('', saved.reels || {}, saved.defaults));
       } catch {}
       try {
         setStatus(await api.status());
         setMe(await api.me());
         const list = await api.media();
         setMedia(list);
-        if (savedMedia && list.some((x) => x.id === savedMedia)) loadComments(savedMedia);
+        if (savedMedia && list.some((x) => x.id === savedMedia)) loadComments(savedMedia, saved.reels, saved.defaults);
       } catch (e) {
         setError(e.message);
       } finally {
@@ -176,17 +250,38 @@ export default function App({ onLogout }) {
     return () => clearInterval(timer.current);
   }, []);
 
-  // Guarda la configuración en el servidor poco después de cada cambio.
+  // Guarda la configuración del reel abierto poco después de cada cambio tuyo.
   useEffect(() => {
-    if (!settingsReady.current) return;
+    if (!settingsReady.current || !edited.current || !mediaId) return;
     setSaveState('saving');
-    const t = setTimeout(() => {
-      api.saveSettings({ ...prefs, mediaId })
-        .then(() => setSaveState('saved'))
-        .catch(() => setSaveState('error'));
-    }, 600);
+    const id = mediaId;
+    const t = setTimeout(() => saveReel(id, prefs), 600);
     return () => clearTimeout(t);
   }, [prefs, mediaId]);
+
+  async function saveReel(id, config) {
+    setSaveState('saving');
+    try {
+      const s = await api.saveReel(id, config);
+      setReels(s.reels);
+      if (currentMedia.current === id) setConfigured(true);
+      setSaveState('saved');
+    } catch {
+      setSaveState('error');
+    }
+  }
+
+  async function forgetReel(id) {
+    if (!window.confirm('¿Olvidar la configuración guardada de este reel? Los envíos ya hechos no se borran.')) return;
+    setError('');
+    try {
+      const s = await api.forgetReel(id);
+      setReels(s.reels);
+      if (currentMedia.current === id) setConfigured(false);
+    } catch (e) {
+      setError(e.message);
+    }
+  }
 
   // Estado del envío automático: cada 3 s mientras corre, cada 15 s si no.
   useEffect(() => {
@@ -194,9 +289,9 @@ export default function App({ onLogout }) {
     let t;
     const poll = async () => {
       try {
-        const a = await api.automation();
-        if (alive) setAuto(a);
-        t = setTimeout(poll, a?.status === 'running' ? 3000 : 15000);
+        const list = asList(await api.automation());
+        if (alive) setAutos(list);
+        t = setTimeout(poll, list.some((a) => a.status === 'running') ? 3000 : 15000);
       } catch {
         t = setTimeout(poll, 15000);
       }
@@ -208,7 +303,14 @@ export default function App({ onLogout }) {
     };
   }, []);
 
-  async function loadComments(id) {
+  async function loadComments(id, all = reels, base = fallback) {
+    if (id !== currentMedia.current) {
+      edited.current = false;
+      setPrefs(prefsFor(id, all, base));
+      setConfigured(Boolean(all[id]));
+      setSaveState('');
+      if (id) api.setLastMedia(id).catch(() => {});
+    }
     currentMedia.current = id;
     setMediaId(id);
     setComments([]);
@@ -319,6 +421,7 @@ export default function App({ onLogout }) {
     if (!items.length) return;
     if (!dryRun && !window.confirm(`Se enviará un DM real a ${items.length} persona(s)${publicNote}. Esto no se puede deshacer.\n\nSi a alguien ya le mandaste el enlace a mano, cancela y márcalo con «Ya se lo mandé».\n\n¿Continuar?`)) return;
     setError('');
+    if (!configured) saveReel(mediaId, prefs); // al usarlo, el reel queda configurado
     try {
       const { id } = await api.startJob({ items, mediaId, ...messages, dryRun });
       clearInterval(timer.current);
@@ -344,25 +447,32 @@ export default function App({ onLogout }) {
     if (!dryRun && !window.confirm(`El envío automático mandará DMs reales${publicNote} a cada comentario nuevo que cumpla el filtro, cada ${prefs.intervalMin} min, hasta que lo detengas. ¿Activar?`)) return;
     setError('');
     try {
-      setAuto(await api.startAutomation({
+      await saveReel(mediaId, prefs);
+      await api.startAutomation({
         mediaId, keywords: prefs.keywords, includeMedia: prefs.includeMedia, intervalMin: prefs.intervalMin, ...messages, dryRun,
-      }));
+      });
+      setAutos(asList(await api.automation()));
     } catch (e) {
       setError(e.message);
     }
   }
 
-  const [stopping, setStopping] = useState(false);
-  async function stopAuto() {
-    setStopping(true);
+  const [stopping, setStopping] = useState(null); // mediaId que se está deteniendo, o 'all'
+  async function stopAuto(id = mediaId) {
+    setStopping(id || 'all');
     try {
-      await api.stopAutomation();
-      setAuto(await api.automation());
+      await api.stopAutomation(id);
+      setAutos(asList(await api.automation()));
     } catch (e) {
       setError(e.message);
     } finally {
-      setStopping(false);
+      setStopping(null);
     }
+  }
+
+  async function stopAll() {
+    if (activeAutos.length > 1 && !window.confirm(`¿Detener los ${activeAutos.length} automáticos activos?`)) return;
+    stopAuto('');
   }
 
   async function cancelJob() {
@@ -374,39 +484,61 @@ export default function App({ onLogout }) {
   }
 
   const running = job?.status === 'running';
+  const auto = autos.find((a) => a.mediaId === mediaId) || null; // el del reel abierto
   const autoRunning = auto?.status === 'running';
-  const autoMedia = auto && media.find((m) => m.id === auto.mediaId);
+  const activeAutos = autos.filter((a) => a.status === 'running');
+  const liveAutos = activeAutos.filter((a) => !a.dryRun);
+  const mediaById = (id) => media.find((m) => m.id === id);
   const sample = chosen[0]?.username;
 
   return (
     <main>
-      <h1>{tab === 'dms' ? 'Respuestas privadas a comentarios' : 'Resubir reels'}</h1>
-      {status?.mock && <p className="banner">Modo simulación: no se llama a Meta ni se envía nada.</p>}
-      {me && (
-        <div className="account">
-          <p className="muted">
-            Cuenta: <strong>@{me.username}</strong>
-            {saveState && <span className={`save ${saveState}`}> · {{ saving: 'guardando…', saved: 'configuración guardada', error: 'no se pudo guardar la configuración' }[saveState]}</span>}
-          </p>
+      <header className="topbar">
+        <div>
+          <h1>{tab === 'dms' ? 'Respuestas privadas' : 'Resubir reels'}</h1>
+          {me && (
+            <p className="muted">
+              @{me.username}
+              {saveState && <span className={`save ${saveState}`}> · {{ saving: 'guardando…', saved: 'configuración guardada', error: 'no se pudo guardar la configuración' }[saveState]}</span>}
+            </p>
+          )}
+        </div>
+        {me && (
           <div className="actions">
-            <button onClick={exportLog}>Exportar registro de envíos (CSV)</button>
-            <button onClick={backupLog}>Descargar respaldo</button>
-            <label className="button file">
-              Importar respaldo
-              <input type="file" accept="application/json,.json" onChange={(e) => { importLog(e.target.files[0]); e.target.value = ''; }} />
-            </label>
+            <span className={`auto-pill ${activeAutos.length ? (liveAutos.length ? 'live' : 'on') : ''}`}>
+              <span className="dot" />
+              {activeAutos.length
+                ? `${activeAutos.length} automático${activeAutos.length > 1 ? 's' : ''} activo${activeAutos.length > 1 ? 's' : ''}${liveAutos.length ? '' : ' (prueba)'}`
+                : 'Automático apagado'}
+              {activeAutos.length
+                ? <button className={liveAutos.length ? 'danger' : ''} onClick={stopAll} disabled={Boolean(stopping)}>{stopping === 'all' ? 'Deteniendo…' : activeAutos.length > 1 ? 'Detener todos' : 'Detener'}</button>
+                : <button onClick={() => { setTab('dms'); document.getElementById('reels')?.scrollIntoView({ behavior: 'smooth' }); }}>Ver reels</button>}
+            </span>
+            <details className="menu" ref={menu}>
+              <summary>Registro</summary>
+              <div className="menu-items" onClick={() => { menu.current.open = false; }}>
+                <button onClick={exportLog}>Exportar envíos (CSV)</button>
+                <button onClick={backupLog}>Descargar respaldo</button>
+                <label className="button file">
+                  Importar respaldo
+                  <input type="file" accept="application/json,.json" onChange={(e) => { importLog(e.target.files[0]); e.target.value = ''; }} />
+                </label>
+              </div>
+            </details>
             {onLogout && <button onClick={onLogout}>Salir</button>}
           </div>
-        </div>
-      )}
-      {autoRunning && (
-        <div className={`banner banner-action ${auto.dryRun ? '' : 'live'}`}>
+        )}
+      </header>
+      {status?.mock && <p className="banner">Modo simulación: no se llama a Meta ni se envía nada.</p>}
+      {liveAutos.length > 0 && (
+        <div className="banner banner-action live">
           <span>
-            Envío automático {auto.dryRun ? 'en modo prueba' : 'ACTIVO (envía de verdad)'} en «{(autoMedia?.caption || auto.mediaId).slice(0, 40)}».
-            Próxima revisión: {time(auto.nextCheck)}.
+            Envío automático ACTIVO (envía de verdad) en {liveAutos.length === 1
+              ? `«${(mediaById(liveAutos[0].mediaId)?.caption || liveAutos[0].mediaId).slice(0, 40)}»`
+              : `${liveAutos.length} reels`}.
           </span>
-          <button className={auto.dryRun ? '' : 'danger'} onClick={stopAuto} disabled={stopping}>
-            {stopping ? 'Deteniendo…' : 'Detener automático'}
+          <button className="danger" onClick={stopAll} disabled={Boolean(stopping)}>
+            {stopping === 'all' ? 'Deteniendo…' : liveAutos.length > 1 || activeAutos.length > 1 ? 'Detener todos' : 'Detener automático'}
           </button>
         </div>
       )}
@@ -417,9 +549,14 @@ export default function App({ onLogout }) {
         </div>
       )}
       {error && <p className="error">{error}</p>}
-      {notice && <p className="banner" onClick={() => setNotice('')}>{notice}</p>}
+      {notice && (
+        <div className="banner banner-action">
+          <span>{notice}</span>
+          <button className="link" onClick={() => setNotice('')}>Cerrar</button>
+        </div>
+      )}
 
-      <nav className="tabs">
+      <nav className="tabs" aria-label="Secciones">
         <button className={tab === 'dms' ? 'active' : ''} onClick={() => setTab('dms')}>DMs a comentarios</button>
         <button className={tab === 'reposts' ? 'active' : ''} onClick={() => setTab('reposts')}>Resubir como reel de prueba</button>
       </nav>
@@ -428,23 +565,49 @@ export default function App({ onLogout }) {
 
       {tab === 'dms' && (
       <>
-      <section>
+      <ReelsPanel
+        ids={[...new Set([...activeAutos.map((a) => a.mediaId), ...Object.keys(reels), ...autos.map((a) => a.mediaId)])]}
+        reels={reels}
+        autos={autos}
+        mediaById={mediaById}
+        current={mediaId}
+        stopping={stopping}
+        disabled={running}
+        onOpen={(id) => { loadComments(id); window.scrollTo({ top: document.getElementById('pick')?.offsetTop ?? 0, behavior: 'smooth' }); }}
+        onStop={stopAuto}
+        onForget={forgetReel}
+      />
+      <div className={`layout ${mediaId && !loading ? 'split' : ''}`}>
+      <div className="col">
+      <section id="pick">
         <h2>1. Elige la publicación</h2>
         <select value={mediaId} onChange={(e) => loadComments(e.target.value)} disabled={running}>
           <option value="">Selecciona un reel o post…</option>
           {media.map((m) => (
             <option key={m.id} value={m.id}>
+              {autos.some((a) => a.mediaId === m.id && a.status === 'running') ? '▶ ' : reels[m.id] ? '✓ ' : ''}
               {new Date(m.timestamp).toLocaleDateString()} · {TYPES[m.media_type] || m.media_type} · {m.comments_count ?? '?'} comentarios · {(m.caption || '').slice(0, 50)}
             </option>
           ))}
         </select>
         {media.find((m) => m.id === mediaId) && <MediaCard key={mediaId} m={media.find((m) => m.id === mediaId)} />}
+        {mediaId && !loading && !configured && (
+          <div className="banner banner-action">
+            <span>
+              <strong>Reel sin configurar.</strong> Parte con la configuración de tu último reel: ajusta el filtro y el mensaje
+              y se guarda solo, o guárdala así como está.
+            </span>
+            <button onClick={() => { edited.current = true; saveReel(mediaId, prefs); }}>Guardar así</button>
+          </div>
+        )}
+        {mediaId && !loading && configured && (
+          <p className="muted">✓ Este reel tiene su propia configuración; los cambios se guardan solos y solo afectan a este reel.</p>
+        )}
         {loading && <p className="muted">Cargando comentarios…</p>}
       </section>
 
       {mediaId && !loading && (
-        <>
-          <section>
+          <section className="comments">
             <h2>2. Comentarios y filtro</h2>
             <div className="filters">
               <label>
@@ -456,12 +619,16 @@ export default function App({ onLogout }) {
                 Incluir GIF/sticker (comentarios sin texto)
               </label>
             </div>
-            <p className="muted">
-              {stats.total} cargados · {stats.eligible} enviables · <strong>{stats.matching} pasan el filtro</strong> · {stats.expired} con más de 7 días · {stats.noText} sin texto ({stats.mediaOnly} GIF/sticker)
-            </p>
+            <div className="chips">
+              <span className="chip">{stats.total} cargados</span>
+              <span className="chip">{stats.eligible} enviables</span>
+              <span className="chip strong">{stats.matching} pasan el filtro</span>
+              {stats.expired > 0 && <span className="chip">{stats.expired} con más de 7 días</span>}
+              {stats.noText > 0 && <span className="chip">{stats.noText} sin texto ({stats.mediaOnly} GIF/sticker)</span>}
+              {stats.manual > 0 && <span className="chip">{stats.manual} marcados a mano</span>}
+            </div>
             <p className="muted">
               ¿Le mandaste el enlace a alguien por fuera de la app? Márcalo con «Ya se lo mandé» para que no le llegue otro.
-              {stats.manual > 0 && <> Marcados a mano: <strong>{stats.manual}</strong>.</>}
             </p>
             <div className="actions">
               <button onClick={() => setSelected(new Set(comments.filter(sendable).map((c) => c.id)))}>Seleccionar enviables</button>
@@ -501,7 +668,11 @@ export default function App({ onLogout }) {
               {!comments.length && <p className="muted pad">Esta publicación no tiene comentarios todavía.</p>}
             </div>
           </section>
+      )}
+      </div>
 
+      {mediaId && !loading && (
+        <div className="col">
           <section>
             <h2>3. Mensaje privado (DM)</h2>
             <p className="muted">Si pones varias variantes, a cada persona le llega una al azar. Usa {'{username}'} para el nombre.</p>
@@ -554,24 +725,24 @@ export default function App({ onLogout }) {
 
           <section>
             <h2>5. Enviar</h2>
-            <label className="check">
+            <label className={`check mode ${dryRun ? '' : 'live'}`}>
               <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} disabled={running} />
-              Modo prueba (simula el envío, no manda nada)
+              {dryRun ? 'Modo prueba: simula el envío, no manda nada' : 'Modo prueba desactivado: los mensajes se envían de verdad'}
             </label>
             <div className="actions">
               <button disabled={running || !chosen.length || !hasMessage} onClick={() => start(1)}>{dryRun ? 'Simular' : 'Enviar'} solo 1</button>
-              <button className="primary" disabled={running || !chosen.length || !hasMessage} onClick={() => start()}>
+              <button className={dryRun ? 'primary' : 'danger'} disabled={running || !chosen.length || !hasMessage} onClick={() => start()}>
                 {dryRun ? 'Simular' : 'Enviar'} a {chosen.length}
               </button>
               {running && <button onClick={cancelJob}>Detener envío</button>}
             </div>
           </section>
 
-          <section>
-            <h2>6. Envío automático</h2>
+          <section id="auto">
+            <h2>6. Envío automático {autoRunning ? '· activo' : '· apagado'}</h2>
             <p className="muted">
               Revisa esta publicación cada cierto tiempo y responde solo a los comentarios <strong>nuevos</strong> (desde que lo activas) que pasen el filtro,
-              con el mensaje y la respuesta pública de arriba. Respeta el Modo prueba. Si reinicias el servidor, se detiene.
+              con el mensaje y la respuesta pública de arriba. Respeta el Modo prueba. Cada reel tiene el suyo: puedes tener varios activos a la vez.
             </p>
             <div className="actions">
               <label className="check">
@@ -581,14 +752,27 @@ export default function App({ onLogout }) {
                 </select>
               </label>
               {autoRunning
-                ? <button className={auto.dryRun ? '' : 'danger'} onClick={stopAuto} disabled={stopping}>{stopping ? 'Deteniendo…' : 'Detener automático'}</button>
+                ? <button className={auto.dryRun ? '' : 'danger'} onClick={() => stopAuto(mediaId)} disabled={Boolean(stopping)}>{stopping === mediaId ? 'Deteniendo…' : 'Detener automático'}</button>
                 : <button className="primary" onClick={startAuto} disabled={!hasMessage}>{dryRun ? 'Activar en modo prueba' : 'Activar (envío real)'}</button>}
             </div>
-            {autoRunning && auto.mediaId !== mediaId && (
-              <p className="muted">Está activo en otra publicación. Activarlo aquí lo detiene allá.</p>
-            )}
             {autoRunning && <p className="muted">Para cambiar mensaje o filtro, detenlo y vuelve a activarlo.</p>}
           </section>
+        </div>
+      )}
+      </div>
+
+      {mediaId && !loading && (
+        <>
+          {chosen.length > 0 && !running && (
+            <div className="sendbar" role="region" aria-label="Enviar selección">
+              <span>
+                <strong>{chosen.length}</strong> seleccionados · {dryRun ? 'modo prueba' : <strong className="live-text">envío real</strong>}
+              </span>
+              <button className={dryRun ? 'primary' : 'danger'} disabled={!hasMessage} onClick={() => start()}>
+                {dryRun ? 'Simular' : 'Enviar'} a {chosen.length}
+              </button>
+            </div>
+          )}
         </>
       )}
 
@@ -613,7 +797,7 @@ export default function App({ onLogout }) {
           <div className="section-head">
             <h2>Automático {auto.dryRun && '(modo prueba)'}: {{ running: 'activo', stopped: 'detenido', error: 'detenido por error' }[auto.status]}</h2>
             {autoRunning && (
-              <button className={auto.dryRun ? '' : 'danger'} onClick={stopAuto} disabled={stopping}>{stopping ? 'Deteniendo…' : 'Detener automático'}</button>
+              <button className={auto.dryRun ? '' : 'danger'} onClick={() => stopAuto(mediaId)} disabled={Boolean(stopping)}>{stopping === mediaId ? 'Deteniendo…' : 'Detener automático'}</button>
             )}
           </div>
           <p className="muted">
