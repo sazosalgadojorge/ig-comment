@@ -14,7 +14,24 @@ const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : undefined);
 const bool = (v) => (typeof v === 'boolean' ? v : undefined);
 const list = (v, max) => (Array.isArray(v) ? v.filter((t) => typeof t === 'string').slice(0, 10).map((t) => t.slice(0, max)) : undefined);
 const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const num = (v) => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : undefined);
+const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 export const validMediaId = (id) => typeof id === 'string' && MEDIA_ID.test(id);
+
+// Ficha de la publicación (texto, miniatura, enlace) para listar los reels al entrar sin pedirle el listado a Meta.
+export function sanitizeMedia(input) {
+  if (!isObject(input)) return undefined;
+  const m = clean({
+    caption: str(input.caption, 300),
+    media_type: str(input.media_type, 30),
+    permalink: str(input.permalink, 500),
+    thumbnail_url: str(input.thumbnail_url, 2000),
+    media_url: input.media_type === 'VIDEO' ? undefined : str(input.media_url, 2000), // de un video es el mp4: no sirve de miniatura
+    timestamp: str(input.timestamp, 40),
+    comments_count: num(input.comments_count),
+  });
+  return Object.keys(m).length ? m : undefined;
+}
 
 // Configuración de un reel: solo campos conocidos, con tipo y largo controlados; lo demás se descarta.
 export function sanitizeConfig(input) {
@@ -30,8 +47,9 @@ export function sanitizeConfig(input) {
     includeMedia: bool(input.includeMedia),
     intervalMin: INTERVALS.includes(input.intervalMin) ? input.intervalMin : undefined,
     updatedAt: typeof input.updatedAt === 'string' && !Number.isNaN(Date.parse(input.updatedAt)) ? input.updatedAt : undefined,
+    media: sanitizeMedia(input.media),
   };
-  return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined));
+  return clean(out);
 }
 
 export function sanitizeSettings(input) {
@@ -88,4 +106,13 @@ export function removeReel(mediaId) {
 
 export function setLastMedia(mediaId) {
   return update((s) => ({ ...s, mediaId }));
+}
+
+// Guarda o refresca la ficha de reels ya configurados, sin tocar `updatedAt` (no cambia cuál fue el último configurado).
+export function saveSnapshots(byId) {
+  return update((s) => {
+    const reels = { ...s.reels };
+    for (const [id, m] of Object.entries(byId)) if (reels[id] && m) reels[id] = { ...reels[id], media: m };
+    return { ...s, reels };
+  });
 }

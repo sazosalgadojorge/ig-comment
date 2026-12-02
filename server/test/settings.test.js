@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sanitizeConfig, sanitizeSettings } from '../src/settings.js';
+import { sanitizeConfig, sanitizeSettings, sanitizeMedia } from '../src/settings.js';
 
 test('configuración: guarda solo campos conocidos con su tipo', () => {
   const s = sanitizeConfig({
@@ -37,4 +37,15 @@ test('configuración por reel: ids inválidos se descartan y el formato viejo qu
     reels: {},
     defaults: { keywords: 'info', templates: ['hola'] },
   });
+});
+
+test('ficha del reel: solo campos conocidos; el mp4 de un video no se guarda como miniatura', () => {
+  const s = sanitizeConfig({
+    keywords: 'link',
+    media: { caption: 'x'.repeat(400), media_type: 'VIDEO', media_url: 'https://cdn/v.mp4', thumbnail_url: 'https://cdn/t.jpg', comments_count: 12.7, token: 'no' },
+  });
+  assert.deepEqual(s, { keywords: 'link', media: { caption: 'x'.repeat(300), media_type: 'VIDEO', thumbnail_url: 'https://cdn/t.jpg', comments_count: 12 } });
+  assert.equal(sanitizeMedia({ media_type: 'IMAGE', media_url: 'https://cdn/i.jpg' }).media_url, 'https://cdn/i.jpg');
+  assert.equal(sanitizeMedia({ comments_count: -1 }), undefined);
+  assert.equal(sanitizeMedia('no'), undefined);
 });

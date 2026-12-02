@@ -77,7 +77,7 @@ El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gi
 | --- | --- | --- |
 | GET | `/api/me` | Cuenta conectada |
 | GET | `/api/media` | Últimas publicaciones |
-| GET | `/api/bootstrap` | Estado, cuenta, publicaciones, configuración y automáticos en un solo pedido |
+| GET | `/api/bootstrap` | Estado, cuenta, configuración (con la ficha de cada reel) y automáticos en un solo pedido; publicaciones y comentarios se piden al abrir un reel |
 | GET | `/api/media/:id/comments` | Comentarios con banderas (vencido, sin texto, ya enviado, repetido). Caché de 20 s compartida con los automáticos; `?fresh=1` la salta |
 | POST / DELETE | `/api/manual` | Marca o desmarca un comentario como enviado a mano; devuelve los comentarios actualizados sin llamar a Meta |
 | POST | `/api/jobs` | Inicia un envío `{items, mediaId, templates, publicReplies, button, dryRun}` |

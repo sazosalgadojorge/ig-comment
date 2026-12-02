@@ -8,7 +8,7 @@ import { createJob, getJob, cancelJob } from './jobs.js';
 import { annotateComments, parseKeywords } from './comments.js';
 import { parseMessages } from './messages.js';
 import { getAutomations, startAutomation, stopAutomation, stopAllAutomations, resumeAutomation } from './automation.js';
-import { getSettings, saveReel, removeReel, setLastMedia, validMediaId } from './settings.js';
+import { getSettings, saveReel, removeReel, setLastMedia, saveSnapshots, sanitizeMedia, validMediaId } from './settings.js';
 import { getRules, getReposts, getCurrent, startRepost, getRepostMetrics, publicVideoPath } from './reposts.js';
 import { authRequired, isAuthenticated, checkPassword, createSessionToken, createSessionCookie, clearSessionCookie } from './auth.js';
 
@@ -83,7 +83,21 @@ app.get('/api/status', (req, res) => res.json({ mock: isMock(), hasToken: hasTok
 
 app.get('/api/me', wrap(async (req, res) => res.json(await getMe())));
 
-app.get('/api/media', wrap(async (req, res) => res.json(await listMedia(req.query.all === '1' ? 4 : 1))));
+// Al pedir el listado se refrescan las fichas guardadas: las miniaturas de Instagram vencen a los pocos días.
+app.get('/api/media', wrap(async (req, res) => {
+  const list = await listMedia(req.query.all === '1' ? 4 : 1);
+  refreshSnapshots(list).catch(() => {});
+  res.json(list);
+}));
+
+async function refreshSnapshots(list) {
+  const { reels } = await getSettings();
+  const changed = Object.fromEntries(list
+    .filter((m) => reels[m.id])
+    .map((m) => [m.id, sanitizeMedia(m)])
+    .filter(([id, snap]) => JSON.stringify(snap) !== JSON.stringify(reels[id].media)));
+  if (Object.keys(changed).length) await saveSnapshots(changed);
+}
 
 // Comentarios marcados con el registro. Sale de la caché corta de meta.js salvo con ?fresh=1 («Recargar»).
 async function annotated(mediaId, fresh = false) {
@@ -95,18 +109,30 @@ app.get('/api/media/:id/comments', wrap(async (req, res) => {
   res.json({ comments: await annotated(req.params.id, req.query.fresh === '1') });
 }));
 
-// Todo lo que la app necesita al abrir, en paralelo y en un solo viaje.
+// Lo que la app necesita al abrir: cuenta, configuración y automáticos. El listado de publicaciones
+// y los comentarios se piden recién al abrir un reel. Solo si a algún reel configurado le falta su ficha
+// (configuraciones de antes) se pide el listado una vez para completarlas.
+let snapshotsFilled = false; // una vez por arranque: un reel viejo puede no estar entre las últimas publicaciones
+async function withSnapshots(settings) {
+  const missing = Object.keys(settings.reels || {}).filter((id) => !settings.reels[id].media);
+  if (!missing.length || snapshotsFilled) return settings;
+  snapshotsFilled = true;
+  try {
+    const byId = Object.fromEntries((await listMedia()).filter((m) => missing.includes(m.id)).map((m) => [m.id, sanitizeMedia(m)]));
+    return Object.keys(byId).length ? await saveSnapshots(byId) : settings;
+  } catch {
+    return settings;
+  }
+}
+
 app.get('/api/bootstrap', wrap(async (req, res) => {
-  const [me, media, settings] = await Promise.allSettled([getMe(), listMedia(), getSettings()]);
-  const value = (r, fallback) => (r.status === 'fulfilled' ? r.value : fallback);
-  const failed = [me, media].find((r) => r.status === 'rejected');
+  const [me, settings] = await Promise.allSettled([getMe(), getSettings().then(withSnapshots)]);
   res.json({
     status: { mock: isMock(), hasToken: hasToken() },
-    me: value(me, null),
-    media: value(media, []),
-    settings: value(settings, { reels: {} }),
+    me: me.status === 'fulfilled' ? me.value : null,
+    settings: settings.status === 'fulfilled' ? settings.value : { reels: {} },
     automations: getAutomations(),
-    error: failed ? failed.reason.message : null,
+    error: me.status === 'rejected' ? me.reason.message : null,
   });
 }));
 

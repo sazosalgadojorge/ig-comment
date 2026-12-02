@@ -89,49 +89,59 @@ const TYPES = { VIDEO: 'Reel', IMAGE: 'Foto', CAROUSEL_ALBUM: 'Carrusel' };
 // Un servidor sin desplegar todavía devuelve un solo automático (o null) en vez de la lista.
 const asList = (v) => (Array.isArray(v) ? v : v ? [v] : []);
 
-// Reels con configuración guardada o con automático, con su estado y acciones rápidas.
-function ReelsPanel({ ids, reels, autos, mediaById, current, stopping, disabled, onOpen, onStop, onForget }) {
+// Pantalla de inicio: reels con automático (primero los activos) y los configurados, con acciones rápidas.
+// Usa la ficha guardada de cada reel, así no hace falta pedirle el listado a Meta al entrar.
+function ReelsPanel({ ids, reels, autos, mediaById, stopping, disabled, onOpen, onStop, onForget, onThumbError }) {
   if (!ids.length) return null;
-  const statusOf = (a) => {
-    if (a?.status === 'running') return a.dryRun ? ['on', 'Automático en prueba'] : ['live', 'Automático activo'];
-    if (a?.status === 'error') return ['error', 'Detenido por error'];
-    return ['', 'Automático apagado'];
-  };
-  const order = (id) => (autos.find((a) => a.mediaId === id)?.status === 'running' ? 0 : 1);
+  const isRunning = (id) => autos.some((a) => a.mediaId === id && a.status === 'running');
+  const groups = [['Automáticos activos', ids.filter(isRunning)], ['Otros reels configurados', ids.filter((id) => !isRunning(id))]];
   return (
     <section id="reels">
       <h2>Tus reels</h2>
-      <ul className="reels">
-        {[...ids].sort((a, b) => order(a) - order(b)).map((id) => {
-          const m = mediaById(id);
-          const a = autos.find((x) => x.mediaId === id);
-          const [cls, label] = statusOf(a);
-          const src = m && thumbOf(m);
-          return (
-            <li key={id} className={`reel ${id === current ? 'current' : ''}`}>
-              {src ? <img src={src} alt="" referrerPolicy="no-referrer" /> : <span className="reel-thumb" />}
-              <div className="reel-info">
-                <strong className="reel-caption">{m ? (m.caption || '(sin texto)').slice(0, 70) : `Publicación ${id}`}</strong>
-                <span className="muted">
-                  <span className={`status-dot ${cls}`} /> {label}
-                  {a && <> · {a.dryRun ? 'simulados' : 'enviados'}: {a.sent}{a.failed ? ` · fallidos: ${a.failed}` : ''}</>}
-                  {a?.status === 'running' && a.nextCheck && <> · próxima {time(a.nextCheck)}</>}
-                  {!reels[id] && ' · sin configuración guardada'}
-                </span>
-                {a?.status === 'error' && a.error && <span className="reel-error">{a.error}</span>}
-                {a?.status === 'running' && a.lastError && <span className="reel-error">{a.lastError}</span>}
-              </div>
-              <div className="reel-actions">
-                {id !== current && <button onClick={() => onOpen(id)} disabled={disabled || !m}>Abrir</button>}
-                {a?.status === 'running'
-                  ? <button className={a.dryRun ? '' : 'danger'} onClick={() => onStop(id)} disabled={Boolean(stopping)}>{stopping === id ? 'Deteniendo…' : 'Detener'}</button>
-                  : reels[id] && <button className="link" onClick={() => onForget(id)}>Olvidar</button>}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+      {groups.filter(([, list]) => list.length).map(([title, list]) => (
+        <div key={title} className="reel-group">
+          <h3>{title}</h3>
+          <ul className="reels">
+            {list.map((id) => (
+              <ReelItem key={id} id={id} m={mediaById(id)} configured={Boolean(reels[id])} a={autos.find((x) => x.mediaId === id)}
+                stopping={stopping} disabled={disabled} onOpen={onOpen} onStop={onStop} onForget={onForget} onThumbError={onThumbError} />
+            ))}
+          </ul>
+        </div>
+      ))}
     </section>
+  );
+}
+
+function ReelItem({ id, m, configured, a, stopping, disabled, onOpen, onStop, onForget, onThumbError }) {
+  const [broken, setBroken] = useState(''); // las miniaturas de Instagram vencen con el tiempo
+  const [cls, label] = a?.status === 'running'
+    ? (a.dryRun ? ['on', 'Automático en prueba'] : ['live', 'Automático activo'])
+    : a?.status === 'error' ? ['error', 'Detenido por error'] : ['', 'Automático apagado'];
+  const src = m && thumbOf(m);
+  return (
+    <li className="reel">
+      {src && broken !== src
+        ? <img src={src} alt="" referrerPolicy="no-referrer" onError={() => { setBroken(src); onThumbError(); }} />
+        : <span className="reel-thumb" />}
+      <div className="reel-info">
+        <strong className="reel-caption">{m ? (m.caption || '(sin texto)').slice(0, 70) : `Publicación ${id}`}</strong>
+        <span className="muted">
+          <span className={`status-dot ${cls}`} /> {label}
+          {a && <> · {a.dryRun ? 'simulados' : 'enviados'}: {a.sent}{a.failed ? ` · fallidos: ${a.failed}` : ''}</>}
+          {a?.status === 'running' && a.nextCheck && <> · próxima {time(a.nextCheck)}</>}
+          {!configured && ' · sin configuración guardada'}
+        </span>
+        {a?.status === 'error' && a.error && <span className="reel-error">{a.error}</span>}
+        {a?.status === 'running' && a.lastError && <span className="reel-error">{a.lastError}</span>}
+      </div>
+      <div className="reel-actions">
+        <button onClick={() => onOpen(id)} disabled={disabled}>Configurar</button>
+        {a?.status === 'running'
+          ? <button className={a.dryRun ? '' : 'danger'} onClick={() => onStop(id)} disabled={Boolean(stopping)}>{stopping === id ? 'Deteniendo…' : 'Detener'}</button>
+          : configured && <button className="link" onClick={() => onForget(id)}>Olvidar</button>}
+      </div>
+    </li>
   );
 }
 
@@ -201,6 +211,9 @@ export default function App({ onLogout }) {
   const [reloading, setReloading] = useState(false);
   const [saveState, setSaveState] = useState('');
   const [tab, setTab] = useState('dms');
+  const [view, setView] = useState('home'); // 'home': tus reels · 'reel': el reel abierto
+  const [picking, setPicking] = useState(false); // selector de publicaciones en el inicio
+  const [mediaState, setMediaState] = useState(''); // listado de publicaciones: '' sin pedir, 'loading', 'ready'
   const timer = useRef(null);
   const menu = useRef(null);
 
@@ -229,12 +242,13 @@ export default function App({ onLogout }) {
   useEffect(() => {
     (async () => {
       try {
-        // Todo en un solo viaje; si el servidor aún no tiene /bootstrap, se pide por partes pero en paralelo.
+        // Al entrar solo lo liviano (cuenta, configuración, automáticos); publicaciones y comentarios, al abrir un reel.
+        // Si el servidor aún no tiene /bootstrap, se pide por partes pero en paralelo.
         const boot = await api.bootstrap().catch(async () => {
-          const [status, me, media, settings, automations] = await Promise.all([
-            api.status(), api.me(), api.media(), api.settings().catch(() => ({ reels: {} })), api.automation().catch(() => []),
+          const [status, me, settings, automations] = await Promise.all([
+            api.status(), api.me(), api.settings().catch(() => ({ reels: {} })), api.automation().catch(() => []),
           ]);
-          return { status, me, media, settings, automations };
+          return { status, me, settings, automations };
         });
         const saved = boot.settings || { reels: {} };
         setReels(saved.reels || {});
@@ -242,10 +256,12 @@ export default function App({ onLogout }) {
         setPrefs(prefsFor('', saved.reels || {}, saved.defaults));
         setStatus(boot.status);
         setMe(boot.me);
-        setMedia(boot.media || []);
         setAutos(asList(boot.automations));
+        if (boot.media) { // servidor anterior: todavía manda el listado al entrar
+          setMedia(boot.media);
+          setMediaState('ready');
+        }
         if (boot.error) setError(boot.error);
-        if (saved.mediaId && (boot.media || []).some((x) => x.id === saved.mediaId)) loadComments(saved.mediaId, saved.reels || {}, saved.defaults);
       } catch (e) {
         setError(e.message);
       } finally {
@@ -266,8 +282,9 @@ export default function App({ onLogout }) {
 
   async function saveReel(id, config) {
     setSaveState('saving');
+    const { media: _old, ...rest } = config;
     try {
-      const s = await api.saveReel(id, config);
+      const s = await api.saveReel(id, { ...rest, media: mediaById(id) }); // con su ficha, para listarlo al entrar
       setReels(s.reels);
       if (currentMedia.current === id) setConfigured(true);
       setSaveState('saved');
@@ -344,6 +361,33 @@ export default function App({ onLogout }) {
     }
   }
 
+  // Listado de publicaciones: se pide solo para elegir una nueva.
+  async function loadMedia() {
+    if (mediaState) return;
+    setMediaState('loading');
+    try {
+      setMedia(await api.media());
+      setMediaState('ready');
+    } catch (e) {
+      setMediaState('');
+      setError(e.message);
+    }
+  }
+
+  function openReel(id) {
+    if (!id) return;
+    setView('reel');
+    setPicking(false);
+    loadComments(id);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function choosePost() {
+    setView('home');
+    setPicking(true);
+    loadMedia();
+  }
+
   // "Ya se lo mandé" / "Desmarcar": solo cambia el registro, no llama a Meta. La fila cambia al instante
   // y después se reemplaza por la lista que devuelve el servidor (que también recalcula a otros del mismo usuario).
   async function markManual(c, done) {
@@ -381,7 +425,9 @@ export default function App({ onLogout }) {
     manual: comments.filter((c) => c.manual).length,
   }), [comments, prefs.keywords, prefs.includeMedia]);
 
-  const permalink = media.find((m) => m.id === mediaId)?.permalink;
+  // Del listado si ya se pidió; si no, la ficha guardada con la configuración del reel.
+  const mediaById = (id) => media.find((m) => m.id === id) || reels[id]?.media;
+  const permalink = mediaById(mediaId)?.permalink;
   const chosen = comments.filter((c) => selected.has(c.id) && sendable(c));
   const button = prefs.buttonOn ? { title: prefs.buttonTitle, url: prefs.buttonUrl } : null;
   const messages = { templates: prefs.templates, publicReplies: prefs.publicOn ? prefs.publicReplies : [], button };
@@ -426,7 +472,7 @@ export default function App({ onLogout }) {
     try {
       const { added, skipped } = await api.importLog(JSON.parse(await file.text()));
       setNotice(`Respaldo importado: ${added} agregados, ${skipped} ya estaban o no eran válidos.`);
-      if (mediaId) loadComments(mediaId);
+      if (mediaId && view === 'reel') loadComments(mediaId);
     } catch (e) {
       setError(e instanceof SyntaxError ? 'El archivo no es un respaldo válido (JSON)' : e.message);
     }
@@ -506,7 +552,6 @@ export default function App({ onLogout }) {
   const autoRunning = auto?.status === 'running';
   const activeAutos = autos.filter((a) => a.status === 'running');
   const liveAutos = activeAutos.filter((a) => !a.dryRun);
-  const mediaById = (id) => media.find((m) => m.id === id);
   const sample = chosen[0]?.username;
 
   return (
@@ -530,7 +575,7 @@ export default function App({ onLogout }) {
                 : 'Automático apagado'}
               {activeAutos.length
                 ? <button className={liveAutos.length ? 'danger' : ''} onClick={stopAll} disabled={Boolean(stopping)}>{stopping === 'all' ? 'Deteniendo…' : activeAutos.length > 1 ? 'Detener todos' : 'Detener'}</button>
-                : <button onClick={() => { setTab('dms'); document.getElementById('reels')?.scrollIntoView({ behavior: 'smooth' }); }}>Ver reels</button>}
+                : <button onClick={() => { setTab('dms'); setView('home'); }}>Ver reels</button>}
             </span>
             <details className="menu" ref={menu}>
               <summary>Registro</summary>
@@ -583,32 +628,54 @@ export default function App({ onLogout }) {
 
       {tab === 'dms' && (
       <>
-      <ReelsPanel
-        ids={[...new Set([...activeAutos.map((a) => a.mediaId), ...Object.keys(reels), ...autos.map((a) => a.mediaId)])]}
-        reels={reels}
-        autos={autos}
-        mediaById={mediaById}
-        current={mediaId}
-        stopping={stopping}
-        disabled={running}
-        onOpen={(id) => { loadComments(id); window.scrollTo({ top: document.getElementById('pick')?.offsetTop ?? 0, behavior: 'smooth' }); }}
-        onStop={stopAuto}
-        onForget={forgetReel}
-      />
+      {view === 'home' && (
+        <>
+          <ReelsPanel
+            ids={[...new Set([...activeAutos.map((a) => a.mediaId), ...Object.keys(reels), ...autos.map((a) => a.mediaId)])]}
+            reels={reels}
+            autos={autos}
+            mediaById={mediaById}
+            stopping={stopping}
+            disabled={running}
+            onOpen={openReel}
+            onStop={stopAuto}
+            onForget={forgetReel}
+            onThumbError={loadMedia}
+          />
+          <section id="pick">
+            <h2>Configurar otro reel</h2>
+            {!picking ? (
+              <button className="primary" onClick={choosePost}>Elegir una publicación</button>
+            ) : mediaState === 'loading' ? (
+              <p className="muted">Cargando tus publicaciones desde Instagram…</p>
+            ) : (
+              <select value="" onChange={(e) => openReel(e.target.value)} disabled={running || !media.length}>
+                <option value="">{media.length ? 'Selecciona un reel o post…' : 'No hay publicaciones'}</option>
+                {media.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {autos.some((a) => a.mediaId === m.id && a.status === 'running') ? '▶ ' : reels[m.id] ? '✓ ' : ''}
+                    {new Date(m.timestamp).toLocaleDateString()} · {TYPES[m.media_type] || m.media_type} · {m.comments_count ?? '?'} comentarios · {(m.caption || '').slice(0, 50)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </section>
+        </>
+      )}
+
+      {view === 'reel' && (
+      <>
+      <div className="actions">
+        <button className="link" onClick={() => setView('home')}>← Volver a tus reels</button>
+      </div>
       <div className={`layout ${mediaId && !loading ? 'split' : ''}`}>
       <div className="col">
-      <section id="pick">
-        <h2>1. Elige la publicación</h2>
-        <select value={mediaId} onChange={(e) => loadComments(e.target.value)} disabled={running}>
-          <option value="">Selecciona un reel o post…</option>
-          {media.map((m) => (
-            <option key={m.id} value={m.id}>
-              {autos.some((a) => a.mediaId === m.id && a.status === 'running') ? '▶ ' : reels[m.id] ? '✓ ' : ''}
-              {new Date(m.timestamp).toLocaleDateString()} · {TYPES[m.media_type] || m.media_type} · {m.comments_count ?? '?'} comentarios · {(m.caption || '').slice(0, 50)}
-            </option>
-          ))}
-        </select>
-        {media.find((m) => m.id === mediaId) && <MediaCard key={mediaId} m={media.find((m) => m.id === mediaId)} />}
+      <section>
+        <div className="section-head">
+          <h2>1. Publicación</h2>
+          <button onClick={choosePost} disabled={running}>Cambiar publicación</button>
+        </div>
+        {mediaById(mediaId) && <MediaCard key={mediaId} m={mediaById(mediaId)} />}
         {mediaId && !loading && !configured && (
           <div className="banner banner-action">
             <span>
@@ -841,6 +908,8 @@ export default function App({ onLogout }) {
           )}
           <Results results={auto.recent} />
         </section>
+      )}
+      </>
       )}
       </>
       )}

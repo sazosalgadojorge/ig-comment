@@ -236,7 +236,8 @@ button.danger:hover:not(:disabled) { background: var(--danger); filter: brightne
   display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 12px; align-items: center;
   padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface);
 }
-.reel.current { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.reel-group + .reel-group { margin-top: 16px; }
+.reel-group h3 { margin: 0 0 8px; font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .reel img, .reel-thumb { width: 44px; height: 64px; object-fit: cover; border-radius: 6px; background: var(--surface-2); display: block; }
 .reel-info { display: grid; gap: 2px; min-width: 0; }
 .reel-caption { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
