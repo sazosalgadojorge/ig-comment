@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
+import Reposts from './Reposts.jsx';
 import { matchesKeywords } from '../../server/src/keywords.js';
 
 const DEFAULTS = {
@@ -146,6 +147,7 @@ export default function App({ onLogout }) {
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
   const [saveState, setSaveState] = useState('');
+  const [tab, setTab] = useState('dms');
   const timer = useRef(null);
   const settingsReady = useRef(false);
 
@@ -366,7 +368,7 @@ export default function App({ onLogout }) {
 
   return (
     <main>
-      <h1>Respuestas privadas a comentarios</h1>
+      <h1>{tab === 'dms' ? 'Respuestas privadas a comentarios' : 'Resubir reels'}</h1>
       {status?.mock && <p className="banner">Modo simulación: no se llama a Meta ni se envía nada.</p>}
       {me && (
         <div className="account">
@@ -394,6 +396,15 @@ export default function App({ onLogout }) {
       {error && <p className="error">{error}</p>}
       {notice && <p className="banner" onClick={() => setNotice('')}>{notice}</p>}
 
+      <nav className="tabs">
+        <button className={tab === 'dms' ? 'active' : ''} onClick={() => setTab('dms')}>DMs a comentarios</button>
+        <button className={tab === 'reposts' ? 'active' : ''} onClick={() => setTab('reposts')}>Resubir como reel de prueba</button>
+      </nav>
+
+      {tab === 'reposts' && <Reposts />}
+
+      {tab === 'dms' && (
+      <>
       <section>
         <h2>1. Elige la publicación</h2>
         <select value={mediaId} onChange={(e) => loadComments(e.target.value)} disabled={running}>
@@ -588,6 +599,8 @@ export default function App({ onLogout }) {
           {auto.lastError && !auto.error && <p className="error">Última revisión falló: {auto.lastError}. Se reintenta en la próxima.</p>}
           <Results results={auto.recent} />
         </section>
+      )}
+      </>
       )}
     </main>
   );

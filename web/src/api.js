@@ -48,7 +48,7 @@ export const api = {
   },
   status: () => call('/status'),
   me: () => call('/me'),
-  media: () => call('/media'),
+  media: (all = false) => call(`/media${all ? '?all=1' : ''}`),
   comments: (id) => call(`/media/${id}/comments`),
   markManual: (body) => call('/manual', { method: 'POST', body }),
   unmarkManual: (id) => call(`/manual/${id}`, { method: 'DELETE' }),
@@ -62,4 +62,7 @@ export const api = {
   automation: () => call('/automation'),
   startAutomation: (body) => call('/automation', { method: 'POST', body }),
   stopAutomation: () => call('/automation/stop', { method: 'POST' }),
+  reposts: () => call('/reposts'),
+  startRepost: (body) => call('/reposts', { method: 'POST', body }),
+  repostMetrics: () => call('/reposts/metrics'),
 };

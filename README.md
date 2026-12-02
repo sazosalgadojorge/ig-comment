@@ -25,6 +25,24 @@ Según la documentación de Meta (Private Replies):
 - Si Meta responde que el comentario **ya tiene respuesta privada** (p. ej. se la diste desde Instagram), se registra como hecho en vez de fallo.
 - Antes de cada envío real se vuelve a leer el registro y se reserva el comentario y el usuario, para que un envío manual y uno automático simultáneos no le escriban dos veces a la misma persona.
 
+## Resubir como reel de prueba
+
+Pestaña «Resubir como reel de prueba». Vuelve a subir un reel tuyo como **reel de prueba** (`trial_params` de la API de publicación): Instagram lo muestra primero solo a quienes **no te siguen**, así tus seguidores no ven contenido repetido.
+
+- **¿Cuándo lo ven tus seguidores?** `MANUAL` (por defecto): lo decides tú en la app de Instagram. `SS_PERFORMANCE`: Instagram lo comparte solo si rinde bien. Meta no ofrece por API pasar un reel de prueba a seguidores.
+- **Reglas para no perjudicar la cuenta** (las aplica el servidor; se cambian con variables `REPOST_*`, ver `.env.example`):
+  - máximo 3 resubidas cada 24 h y al menos 4 h entre una y otra;
+  - solo reels con más de 7 días;
+  - el mismo reel, como mucho 3 veces y cada 14 días;
+  - la descripción tiene que ser distinta a la original y a las resubidas anteriores (sin contar mayúsculas, tildes ni espacios); hasta 30 hashtags;
+  - no se puede resubir una resubida; las resubidas fallidas no cuentan.
+- **Portada**: puedes elegir otro segundo del video (`thumb_offset`) para que no se vea igual.
+- **Modo prueba**: revisa las reglas y el cupo de Meta (`content_publishing_limit`, 100 publicaciones por API cada 24 h) sin publicar nada.
+- **Métricas**: por cada reel resubido muestra vistas, alcance, me gusta, comentarios, compartidos y guardados del original y de cada resubida, y cuánto sumaron las resubidas. Si Meta rechaza alguna métrica (cambian seguido), se piden de a una y se muestran las que existan.
+- **Video**: Meta lo descarga desde el `media_url` del reel. Si no puede y está `PUBLIC_URL`, el servidor lo descarga y lo ofrece un momento en `/repost-video/<nombre aleatorio>.mp4`, y después lo borra. Los reels con música con derechos pueden venir sin `media_url`: esos hay que resubirlos desde la app.
+- Requiere el permiso de publicar contenido: `instagram_business_content_publish` (o `instagram_content_publish` con token `EAA`). Sin él Meta responde con error de permisos y la app lo dice.
+- El registro queda en `data/reposts.json`.
+
 ## Uso rápido (sin token, datos simulados)
 
 ```bash
@@ -69,6 +87,9 @@ El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gi
 | POST | `/api/automation/stop` | Lo detiene |
 | GET | `/api/log` | Registro de envíos reales |
 | GET / PUT | `/api/settings` | Configuración guardada del formulario |
+| GET | `/api/reposts` | Reglas, historial y estado de la resubida en curso |
+| POST | `/api/reposts` | Resubir `{originalId, caption, graduation, thumbOffsetSec, dryRun}` |
+| GET | `/api/reposts/metrics` | Métricas del original y de cada resubida |
 
 ## Pruebas
 
@@ -95,6 +116,7 @@ Así el envío automático sigue aunque apagues la Mac.
    | `IG_API_VERSION` | `v23.0` |
    | `SEND_DELAY_MS` | `3000` |
    | `RESUME_AUTOMATION` | `1` (reactiva el automático tras cada despliegue o reinicio) |
+   | `PUBLIC_URL` | la URL del servicio, p. ej. `https://<tu-servicio>.up.railway.app` (respaldo para resubir reels) |
 
 4. **Settings → Networking → Generate Domain** para obtener la URL. Entra con `APP_PASSWORD`.
 5. **Pasa el registro de la Mac**: en la app local, «Descargar respaldo»; en la de Railway, «Importar respaldo». Solo agrega lo que falta, nunca pisa ni borra. Sin esto, quienes ya recibieron mensaje volverían a aparecer como enviables.

@@ -55,6 +55,20 @@ button.link { border: none; background: none; padding: 0; color: #0064e0; font-s
 .bubble { max-width: 320px; margin: 10px 0; border-radius: 18px; background: #efefef; overflow: hidden; font-size: .9rem; }
 .bubble-text { padding: 10px 14px; white-space: pre-wrap; }
 .bubble-button { padding: 10px 14px; text-align: center; font-weight: 600; color: #0064e0; border-top: 1px solid #ddd; background: #fff; }
+.tabs { display: flex; gap: 6px; margin: 12px 0; flex-wrap: wrap; }
+.tabs button.active { background: #1c1c1e; color: #fff; border-color: #1c1c1e; }
+.field { display: grid; gap: 4px; font-size: .9rem; margin: 10px 0; }
+fieldset.field { border: 1px solid #eee; border-radius: 6px; padding: 8px 12px; }
+.rules { margin: 8px 0; padding-left: 18px; }
+.rules li { margin: 2px 0; }
+.small { font-size: .75rem; }
+.metric-group { margin: 14px 0; }
+.metrics { overflow-x: auto; }
+.metrics table { border-collapse: collapse; width: 100%; font-size: .85rem; }
+.metrics th, .metrics td { padding: 6px 8px; border-bottom: 1px solid #eee; text-align: right; white-space: nowrap; }
+.metrics th:first-child, .metrics td:first-child { text-align: left; white-space: normal; }
+.metrics tr.total td { font-weight: 700; border-top: 2px solid #ddd; }
+.metrics a { color: inherit; }
 @media (max-width: 640px) {
   .row { grid-template-columns: 24px 1fr; }
   .row .text, .row .date, .row .tag, .row .row-action { grid-column: 2; text-align: left; }

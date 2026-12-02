@@ -9,6 +9,7 @@ import { annotateComments, parseKeywords } from './comments.js';
 import { parseMessages } from './messages.js';
 import { getAutomation, startAutomation, stopAutomation, resumeAutomation } from './automation.js';
 import { getSettings, saveSettings } from './settings.js';
+import { getRules, getReposts, getCurrent, startRepost, getRepostMetrics, publicVideoPath } from './reposts.js';
 import { authRequired, isAuthenticated, checkPassword, createSessionToken, createSessionCookie, clearSessionCookie } from './auth.js';
 
 const app = express();
@@ -38,6 +39,13 @@ app.use((req, res, next) => {
 });
 
 app.get('/healthz', (req, res) => res.json({ ok: true }));
+
+// Copia temporal de un video para que Meta la descargue al resubir (solo existe mientras se publica).
+app.get('/repost-video/:name', (req, res) => {
+  const file = publicVideoPath(req.params.name);
+  if (!file) return res.sendStatus(404);
+  res.sendFile(file, { headers: { 'Content-Type': 'video/mp4', 'Cache-Control': 'no-store' } });
+});
 
 // ---------- Sesión ----------
 app.get('/api/session', (req, res) => res.json({ authRequired: authRequired(), authenticated: isAuthenticated(req) }));
@@ -75,7 +83,7 @@ app.get('/api/status', (req, res) => res.json({ mock: isMock(), hasToken: hasTok
 
 app.get('/api/me', wrap(async (req, res) => res.json(await getMe())));
 
-app.get('/api/media', wrap(async (req, res) => res.json(await listMedia())));
+app.get('/api/media', wrap(async (req, res) => res.json(await listMedia(req.query.all === '1' ? 4 : 1))));
 
 app.get('/api/media/:id/comments', wrap(async (req, res) => {
   const [comments, log] = await Promise.all([listComments(req.params.id), getLog()]);
@@ -156,6 +164,22 @@ app.post('/api/automation', wrap(async (req, res) => {
 }));
 
 app.post('/api/automation/stop', (req, res) => res.json({ ok: stopAutomation() }));
+
+// ---------- Resubir como reel de prueba ----------
+app.get('/api/reposts', wrap(async (req, res) => {
+  const entries = await getReposts();
+  res.json({ rules: getRules(), entries: entries.slice(-50).reverse(), current: getCurrent(), publicUrl: Boolean(process.env.PUBLIC_URL) });
+}));
+
+app.post('/api/reposts', wrap(async (req, res) => {
+  const { originalId, caption = '', graduation = 'MANUAL', thumbOffsetSec, dryRun = true } = req.body || {};
+  if (!originalId) return res.status(400).json({ error: 'Elige un reel' });
+  if (typeof caption !== 'string') return res.status(400).json({ error: 'La descripción no es válida' });
+  const me = await getMe();
+  res.json(await startRepost({ igUserId: me.user_id, originalId, caption, graduation, thumbOffsetSec, dryRun: Boolean(dryRun) }));
+}));
+
+app.get('/api/reposts/metrics', wrap(async (req, res) => res.json(await getRepostMetrics())));
 
 // En producción local, sirve el frontend compilado.
 const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
