@@ -135,7 +135,7 @@ app.get('/api/jobs/:id', (req, res) => {
   const job = getJob(req.params.id);
   if (!job) return res.status(404).json({ error: 'No existe' });
   const { cancel, promise, ...rest } = job;
-  res.json(rest);
+  res.json({ ...rest, cancelRequested: cancel });
 });
 
 app.post('/api/jobs/:id/cancel', (req, res) => {

@@ -352,10 +352,22 @@ export default function App({ onLogout }) {
     }
   }
 
+  const [stopping, setStopping] = useState(false);
   async function stopAuto() {
+    setStopping(true);
     try {
       await api.stopAutomation();
       setAuto(await api.automation());
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setStopping(false);
+    }
+  }
+
+  async function cancelJob() {
+    try {
+      await api.cancelJob(job.id);
     } catch (e) {
       setError(e.message);
     }
@@ -388,10 +400,21 @@ export default function App({ onLogout }) {
         </div>
       )}
       {autoRunning && (
-        <p className={`banner ${auto.dryRun ? '' : 'live'}`}>
-          Envío automático {auto.dryRun ? 'en modo prueba' : 'ACTIVO (envía de verdad)'} en «{(autoMedia?.caption || auto.mediaId).slice(0, 40)}».
-          Próxima revisión: {time(auto.nextCheck)}.
-        </p>
+        <div className={`banner banner-action ${auto.dryRun ? '' : 'live'}`}>
+          <span>
+            Envío automático {auto.dryRun ? 'en modo prueba' : 'ACTIVO (envía de verdad)'} en «{(autoMedia?.caption || auto.mediaId).slice(0, 40)}».
+            Próxima revisión: {time(auto.nextCheck)}.
+          </span>
+          <button className={auto.dryRun ? '' : 'danger'} onClick={stopAuto} disabled={stopping}>
+            {stopping ? 'Deteniendo…' : 'Detener automático'}
+          </button>
+        </div>
+      )}
+      {running && (
+        <div className="banner banner-action">
+          <span>Enviando {job.dryRun ? '(simulación)' : ''}: {job.done}/{job.total}.</span>
+          <button onClick={cancelJob} disabled={job.cancelRequested}>{job.cancelRequested ? 'Deteniendo…' : 'Detener envío'}</button>
+        </div>
       )}
       {error && <p className="error">{error}</p>}
       {notice && <p className="banner" onClick={() => setNotice('')}>{notice}</p>}
@@ -540,7 +563,7 @@ export default function App({ onLogout }) {
               <button className="primary" disabled={running || !chosen.length || !hasMessage} onClick={() => start()}>
                 {dryRun ? 'Simular' : 'Enviar'} a {chosen.length}
               </button>
-              {running && <button onClick={() => api.cancelJob(job.id)}>Cancelar</button>}
+              {running && <button onClick={cancelJob}>Detener envío</button>}
             </div>
           </section>
 
@@ -558,7 +581,7 @@ export default function App({ onLogout }) {
                 </select>
               </label>
               {autoRunning
-                ? <button onClick={stopAuto}>Detener automático</button>
+                ? <button className={auto.dryRun ? '' : 'danger'} onClick={stopAuto} disabled={stopping}>{stopping ? 'Deteniendo…' : 'Detener automático'}</button>
                 : <button className="primary" onClick={startAuto} disabled={!hasMessage}>{dryRun ? 'Activar en modo prueba' : 'Activar (envío real)'}</button>}
             </div>
             {autoRunning && auto.mediaId !== mediaId && (
@@ -571,7 +594,10 @@ export default function App({ onLogout }) {
 
       {job && (
         <section>
-          <h2>Progreso {job.dryRun && '(simulación)'}</h2>
+          <div className="section-head">
+            <h2>Progreso {job.dryRun && '(simulación)'}</h2>
+            {running && <button onClick={cancelJob} disabled={job.cancelRequested}>{job.cancelRequested ? 'Deteniendo…' : 'Detener envío'}</button>}
+          </div>
           <progress value={job.done} max={job.total} />
           <p>
             {job.done}/{job.total} · {job.dryRun ? 'simulados' : 'enviados'}: {job.sent}
@@ -584,7 +610,12 @@ export default function App({ onLogout }) {
 
       {auto && (
         <section>
-          <h2>Automático {auto.dryRun && '(modo prueba)'}: {{ running: 'activo', stopped: 'detenido', error: 'detenido por error' }[auto.status]}</h2>
+          <div className="section-head">
+            <h2>Automático {auto.dryRun && '(modo prueba)'}: {{ running: 'activo', stopped: 'detenido', error: 'detenido por error' }[auto.status]}</h2>
+            {autoRunning && (
+              <button className={auto.dryRun ? '' : 'danger'} onClick={stopAuto} disabled={stopping}>{stopping ? 'Deteniendo…' : 'Detener automático'}</button>
+            )}
+          </div>
           <p className="muted">
             Desde {time(auto.startedAt)} · {auto.checks} revisiones · última {time(auto.lastCheck)}
             {autoRunning && <> · próxima {time(auto.nextCheck)}</>}
