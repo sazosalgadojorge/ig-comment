@@ -10,6 +10,8 @@ const DEFAULTS = {
   templates: ['Hola {username}! Aquí está el enlace que pediste: https://'],
   publicOn: false,
   publicReplies: ['@{username} ¡te lo mandé por DM! 📩', '¡Listo! Revisa tus mensajes 📩⚡️', '@{username} te escribí por privado 🙌'],
+  // Solo responder: lista propia, aparte de la respuesta que acompaña al DM.
+  commentReplies: ['¡Gracias por comentar! 💪', '¡Se agradece! 🔥', '¡Gracias por el apoyo! 👊', '¡Gracias, de verdad! 🤝'],
   buttonOn: false,
   buttonTitle: 'Ver link',
   buttonUrl: 'https://',
@@ -18,6 +20,34 @@ const DEFAULTS = {
   intervalMin: 2,
 };
 const MAX_VARIANTS = 10;
+
+// Listas rápidas: un clic y quedan cargadas como variantes (después se pueden editar).
+const REPLY_PRESETS = [
+  ['Gracias', ['¡Gracias por comentar! 💪', '¡Se agradece! 🔥', '¡Gracias por el apoyo! 👊', '¡Gracias, de verdad! 🤝']],
+  ['Con nombre', ['@{username} ¡gracias, crack! 💪', '@{username} ¡se agradece, hermano! 👊', '@{username} ¡gracias, máquina! 🔥', '@{username} ¡un abrazo, bro! 🤝']],
+  ['Compa', ['¡Gracias, crack! 💪', '¡Grande, hermano! 👊', '¡Eso, máquina! 🔥', '¡Vamos con todo! 🚀']],
+  ['Solo emojis', ['💪🔥', '👊', '🤝', '🔥🔥', '🚀']],
+];
+const DM_PUBLIC_PRESETS = [
+  ['Revisa tu DM', ['@{username} ¡te lo mandé por DM! 📩', '¡Listo! Revisa tus mensajes 📩⚡️', '@{username} te escribí por privado 🙌']],
+  ['Solicitudes', ['@{username} ¡te lo mandé! Si no lo ves, revisa tus solicitudes de mensaje 📩', '¡Enviado, {username}! Mira en solicitudes si no te aparece 👀']],
+  ['Breve', ['@{username} ✅📩', '¡Enviado! 📩', '@{username} listo ⚡️']],
+];
+
+function Presets({ presets, list, onPick, disabled }) {
+  const same = (p) => p.length === list.length && p.every((t, i) => t === list[i]);
+  return (
+    <div className="presets">
+      <span className="muted">Listas rápidas:</span>
+      {presets.map(([name, p]) => (
+        <button key={name} className={`preset ${same(p) ? 'active' : ''}`} onClick={() => onPick(p)} disabled={disabled}>{name}</button>
+      ))}
+    </div>
+  );
+}
+
+// Reels guardados antes de separar las listas: en «Solo responder» usaban publicReplies.
+const withLists = (cfg) => (cfg && !cfg.commentReplies && cfg.mode === 'reply' && cfg.publicReplies ? { ...cfg, commentReplies: cfg.publicReplies } : cfg);
 
 // La configuración vive en el servidor (data/settings.json). Lo guardado antes en este navegador
 // solo se usa como punto de partida si el servidor todavía no tiene nada.
@@ -129,7 +159,7 @@ function ReelItem({ id, m, configured, a, stopping, disabled, onOpen, onStop, on
         ? <img src={src} alt="" referrerPolicy="no-referrer" onError={() => { setBroken(src); onThumbError(); }} />
         : <span className="reel-thumb" />}
       <div className="reel-info">
-        <strong className="reel-caption">{m ? (m.caption || '(sin texto)').slice(0, 70) : `Publicación ${id}`}</strong>
+        <strong className="reel-caption" title={m?.caption || undefined}>{m ? (m.caption || '(sin texto)').slice(0, 70) : `Publicación ${id}`}</strong>
         <span className="muted mono">
           <span className={`status-dot ${cls}`} /> {label}
           {a?.mode === 'reply' && ' · solo respuestas'}
@@ -137,8 +167,8 @@ function ReelItem({ id, m, configured, a, stopping, disabled, onOpen, onStop, on
           {a?.status === 'running' && a.nextCheck && <> · próxima {time(a.nextCheck)}</>}
           {!configured && ' · sin configuración guardada'}
         </span>
-        {a?.status === 'error' && a.error && <span className="reel-error">{a.error}</span>}
-        {a?.status === 'running' && a.lastError && <span className="reel-error">{a.lastError}</span>}
+        {a?.status === 'error' && a.error && <span className="reel-error" title={a.error}>{a.error}</span>}
+        {a?.status === 'running' && a.lastError && <span className="reel-error" title={a.lastError}>{a.lastError}</span>}
       </div>
       <div className="reel-actions">
         <button onClick={() => onOpen(id)} disabled={disabled}>Configurar</button>
@@ -146,6 +176,83 @@ function ReelItem({ id, m, configured, a, stopping, disabled, onOpen, onStop, on
           ? <button className={a.dryRun ? '' : 'danger'} onClick={() => onStop(id)} disabled={Boolean(stopping)}>{stopping === id ? 'Deteniendo…' : 'Detener'}</button>
           : configured && <button className="link" onClick={() => onForget(id)}>Olvidar</button>}
       </div>
+    </li>
+  );
+}
+
+// Panel lateral (abajo en el celular) que se cierra con Esc, con la ✕ o con un clic afuera.
+function Drawer({ title, onClose, children }) {
+  useEffect(() => {
+    const onKey = (e) => e.key === 'Escape' && onClose();
+    document.addEventListener('keydown', onKey);
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden'; // que no se desplace la página de fondo
+    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = overflow; };
+  }, [onClose]);
+  return (
+    <div className="drawer-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <aside className="drawer" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="drawer-head">
+          <h2>{title}</h2>
+          <button className="link drawer-close" onClick={onClose} aria-label="Cerrar">✕</button>
+        </div>
+        <div className="drawer-body">{children}</div>
+      </aside>
+    </div>
+  );
+}
+
+// Selector visual de publicaciones: portada, vista previa del reel al pasar el mouse y datos para reconocerlo.
+function PostPicker({ media, reels, autos, disabled, onPick, onMore, loadingMore }) {
+  const [q, setQ] = useState('');
+  if (!media.length) return <p className="muted">No hay publicaciones.</p>;
+  const needle = q.trim().toLowerCase();
+  const list = needle ? media.filter((m) => (m.caption || '').toLowerCase().includes(needle)) : media;
+  return (
+    <div className="picker">
+      <input type="text" className="picker-search" autoFocus placeholder="Buscar por texto de la publicación…" value={q} onChange={(e) => setQ(e.target.value)} />
+      {!list.length && <p className="muted">Ninguna publicación contiene «{q}».</p>}
+      <ul className="posts">
+        {list.map((m) => (
+          <PostCard key={m.id} m={m} disabled={disabled} onPick={onPick}
+            state={autos.some((a) => a.mediaId === m.id && a.status === 'running') ? 'running' : reels[m.id] ? 'configured' : ''} />
+        ))}
+      </ul>
+      {onMore && (
+        <div className="picker-more">
+          <button onClick={onMore} disabled={loadingMore}>{loadingMore ? 'Cargando…' : 'Ver más publicaciones'}</button>
+          {needle && <span className="muted small">La búsqueda solo revisa las publicaciones ya cargadas.</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PostCard({ m, state, disabled, onPick }) {
+  const [broken, setBroken] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const src = thumbOf(m);
+  const video = m.media_type === 'VIDEO' && m.media_url;
+  return (
+    <li className="post">
+      <button className="post-open" disabled={disabled} onClick={() => onPick(m.id)}
+        onMouseEnter={() => video && setPreview(true)} onMouseLeave={() => setPreview(false)}
+        title={m.caption || undefined}>
+        <span className="post-media">
+          {preview
+            ? <video src={m.media_url} poster={src || undefined} autoPlay muted loop playsInline />
+            : src && !broken
+              ? <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+              : <span className="post-empty">{TYPES[m.media_type] || m.media_type}</span>}
+          <span className="post-type">{TYPES[m.media_type] || m.media_type}</span>
+          {state && <span className={`post-state ${state}`}>{state === 'running' ? '● Activo' : '✓ Configurado'}</span>}
+        </span>
+        <span className="post-body">
+          <span className="post-caption">{m.caption || <em>(sin texto)</em>}</span>
+          <span className="muted mono">{new Date(m.timestamp).toLocaleDateString()} · {m.comments_count ?? '?'} comentarios</span>
+        </span>
+      </button>
+      {m.permalink && <a className="post-link" href={m.permalink} target="_blank" rel="noreferrer">Ver en Instagram ↗</a>}
     </li>
   );
 }
@@ -219,6 +326,7 @@ export default function App({ onLogout }) {
   const [view, setView] = useState('home'); // 'home': tus reels · 'reel': el reel abierto
   const [picking, setPicking] = useState(false); // selector de publicaciones en el inicio
   const [mediaState, setMediaState] = useState('');
+  const [mediaAfter, setMediaAfter] = useState(null); // cursor de Meta para «Ver más publicaciones»
   const [booting, setBooting] = useState(true);
   const [schedule, setSchedule] = useState(null); // resubida automática diaria, para la barra de estado // listado de publicaciones: '' sin pedir, 'loading', 'ready'
   const timer = useRef(null);
@@ -241,9 +349,9 @@ export default function App({ onLogout }) {
   // Configuración con la que abre un reel: la suya si ya la tiene; si es nuevo, la del último reel
   // que configuraste (o la vieja única), para no empezar de cero.
   function prefsFor(id, all = reels, base = fallback) {
-    if (all[id]) return { ...DEFAULTS, ...all[id] };
+    if (all[id]) return { ...DEFAULTS, ...withLists(all[id]) };
     const latest = Object.values(all).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
-    return { ...DEFAULTS, ...(base || {}), ...(latest || {}) };
+    return { ...DEFAULTS, ...(withLists(base) || {}), ...(withLists(latest) || {}) };
   }
 
   useEffect(() => {
@@ -377,11 +485,30 @@ export default function App({ onLogout }) {
     if (mediaState) return;
     setMediaState('loading');
     try {
-      setMedia(await api.media());
+      const page = await api.mediaPage();
+      // Un servidor sin desplegar todavía no conoce /media-page: se usa el listado de siempre (sin «Ver más»).
+      const items = Array.isArray(page?.items) ? page.items : await api.media();
+      setMedia(Array.isArray(items) ? items : []);
+      setMediaAfter(Array.isArray(page?.items) ? page.after : null);
       setMediaState('ready');
     } catch (e) {
       setMediaState('');
       setError(e.message);
+    }
+  }
+
+  async function loadMoreMedia() {
+    if (!mediaAfter || mediaState !== 'ready') return;
+    setMediaState('more');
+    try {
+      const page = await api.mediaPage(mediaAfter);
+      const items = Array.isArray(page?.items) ? page.items : [];
+      setMedia((prev) => [...prev, ...items.filter((m) => !prev.some((p) => p.id === m.id))]);
+      setMediaAfter(page?.after || null);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setMediaState('ready');
     }
   }
 
@@ -394,7 +521,6 @@ export default function App({ onLogout }) {
   }
 
   function choosePost() {
-    setView('home');
     setPicking(true);
     loadMedia();
   }
@@ -449,9 +575,9 @@ export default function App({ onLogout }) {
   const chosen = comments.filter((c) => selected.has(c.id) && sendable(c));
   const button = prefs.buttonOn ? { title: prefs.buttonTitle, url: prefs.buttonUrl } : null;
   const messages = replyOnly
-    ? { mode: 'reply', publicReplies: prefs.publicReplies }
+    ? { mode: 'reply', publicReplies: prefs.commentReplies }
     : { mode: 'dm', templates: prefs.templates, publicReplies: prefs.publicOn ? prefs.publicReplies : [], button };
-  const hasMessage = (replyOnly ? prefs.publicReplies : prefs.templates).some((t) => t.trim());
+  const hasMessage = (replyOnly ? prefs.commentReplies : prefs.templates).some((t) => t.trim());
   const verb = dryRun ? 'Simular' : replyOnly ? 'Responder' : 'Enviar';
 
   function toggle(id) {
@@ -616,7 +742,8 @@ export default function App({ onLogout }) {
         )}
       </header>
       {status?.mock && <p className="banner">Modo simulación: no se llama a Meta ni se envía nada.</p>}
-      {liveAutos.length > 0 && (
+      {/* En el inicio sobra: la lista de reels ya muestra cada automático activo con su botón Detener. */}
+      {liveAutos.length > 0 && !(tab === 'dms' && view === 'home') && (
         <div className="banner banner-action live">
           <span>
             Envío automático ACTIVO (envía de verdad) en {liveAutos.length === 1
@@ -642,19 +769,33 @@ export default function App({ onLogout }) {
         </div>
       )}
 
-      <nav className="tabs" aria-label="Secciones">
-        <button className={tab === 'dms' ? 'active' : ''} onClick={() => setTab('dms')}>DMs a comentarios</button>
-        <button className={tab === 'reposts' ? 'active' : ''} onClick={() => setTab('reposts')}>Resubir como reel de prueba</button>
-      </nav>
+      {/* Fuera de la pestaña para que las pestañas no salten al cambiar entre ellas. */}
+      {me && view === 'home' && <Welcome me={me} active={activeAutos.length} live={liveAutos.length} />}
+
+      <div className="tabs-row">
+        <nav className="tabs" aria-label="Secciones">
+          <button className={tab === 'dms' ? 'active' : ''} onClick={() => setTab('dms')}>DMs a comentarios</button>
+          <button className={tab === 'reposts' ? 'active' : ''} onClick={() => setTab('reposts')}>Resubir como reel de prueba</button>
+        </nav>
+        <button className="primary" onClick={() => { setTab('dms'); choosePost(); }} disabled={running}>+ Configurar reel</button>
+      </div>
 
       {tab === 'reposts' && <Reposts />}
 
       {tab === 'dms' && (
       <>
+      {picking && (
+        <Drawer title="Elegir una publicación" onClose={() => setPicking(false)}>
+          {mediaState === 'loading'
+            ? <Spinner hint="tus publicaciones" />
+            : <PostPicker media={media} reels={reels} autos={autos} disabled={running} onPick={openReel}
+                onMore={mediaAfter ? loadMoreMedia : null} loadingMore={mediaState === 'more'} />}
+        </Drawer>
+      )}
+
       {view === 'home' && (
         <>
           {booting && <Spinner />}
-          {me && <Welcome me={me} active={activeAutos.length} live={liveAutos.length} />}
           <ReelsPanel
             ids={[...new Set([...activeAutos.map((a) => a.mediaId), ...Object.keys(reels), ...autos.map((a) => a.mediaId)])]}
             reels={reels}
@@ -667,24 +808,6 @@ export default function App({ onLogout }) {
             onForget={forgetReel}
             onThumbError={loadMedia}
           />
-          <section id="pick">
-            <h2>Configurar otro reel</h2>
-            {!picking ? (
-              <button className="primary" onClick={choosePost}>Elegir una publicación</button>
-            ) : mediaState === 'loading' ? (
-              <Spinner hint="tus publicaciones" />
-            ) : (
-              <select value="" onChange={(e) => openReel(e.target.value)} disabled={running || !media.length}>
-                <option value="">{media.length ? 'Selecciona un reel o post…' : 'No hay publicaciones'}</option>
-                {media.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {autos.some((a) => a.mediaId === m.id && a.status === 'running') ? '▶ ' : reels[m.id] ? '✓ ' : ''}
-                    {new Date(m.timestamp).toLocaleDateString()} · {TYPES[m.media_type] || m.media_type} · {m.comments_count ?? '?'} comentarios · {(m.caption || '').slice(0, 50)}
-                  </option>
-                ))}
-              </select>
-            )}
-          </section>
         </>
       )}
 
@@ -804,10 +927,11 @@ export default function App({ onLogout }) {
           <section>
             <h2>4. Respuesta en el comentario</h2>
             <p className="muted">Si pones varias variantes, cada comentario recibe una al azar. Usa {'{username}'} para el nombre.</p>
-            <Variants list={prefs.publicReplies} onChange={setPref('publicReplies')} disabled={running} maxLength={300} />
+            <Presets presets={REPLY_PRESETS} list={prefs.commentReplies} onPick={setPref('commentReplies')} disabled={running} />
+            <Variants list={prefs.commentReplies} onChange={setPref('commentReplies')} disabled={running} maxLength={300} />
             <p className="muted">
               Queda visible para todos. No tiene el límite de 7 días de los DMs y cada comentario se responde una sola vez.
-              Vista previa: <em>{fill(prefs.publicReplies[0] || '', sample)}</em>
+              Vista previa: <em>{fill(prefs.commentReplies[0] || '', sample)}</em>
             </p>
           </section>
           ) : (
@@ -854,6 +978,8 @@ export default function App({ onLogout }) {
             </label>
             {prefs.publicOn && (
               <>
+                <p className="muted">Se guarda aparte de «Solo responder». Si pones varias variantes, cada comentario recibe una al azar.</p>
+                <Presets presets={DM_PUBLIC_PRESETS} list={prefs.publicReplies} onPick={setPref('publicReplies')} disabled={running} />
                 <Variants list={prefs.publicReplies} onChange={setPref('publicReplies')} disabled={running} maxLength={300} />
                 <p className="muted">
                   Queda visible para todos. Solo se publica si el DM salió bien. Vista previa: <em>{fill(prefs.publicReplies[0] || '', sample)}</em>

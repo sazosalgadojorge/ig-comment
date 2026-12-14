@@ -41,6 +41,7 @@ export function sanitizeConfig(input) {
     templates: list(input.templates, 1000),
     publicOn: bool(input.publicOn),
     publicReplies: list(input.publicReplies, 300),
+    commentReplies: list(input.commentReplies, 300),
     buttonOn: bool(input.buttonOn),
     buttonTitle: str(input.buttonTitle, 20),
     buttonUrl: str(input.buttonUrl, 2000),

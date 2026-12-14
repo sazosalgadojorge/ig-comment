@@ -122,6 +122,18 @@ export async function listMedia(pages = 1) {
   return data;
 }
 
+// Listado de a una página con el cursor de Meta, para el selector y su «Ver más publicaciones».
+// Sin `after` es la primera página (las últimas 25).
+export async function listMediaPage(after = '') {
+  if (isMock()) return { items: after ? [] : await listMedia(), after: null };
+  const page = await request(apiUrl(`${IG_ID || 'me'}/media`, {
+    fields: 'id,caption,media_type,media_product_type,permalink,timestamp,comments_count,thumbnail_url,media_url',
+    limit: '25',
+    ...(after ? { after } : {}),
+  }));
+  return { items: page.data || [], after: page.paging?.next ? page.paging.cursors?.after || null : null };
+}
+
 // Caché corta por clave que además comparte la petición en curso: si la pantalla y un automático
 // piden lo mismo a la vez, se descarga una sola vez. `fresh` la salta (botón «Recargar»).
 export function memo(ttlMs) {

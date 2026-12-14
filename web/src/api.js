@@ -49,6 +49,7 @@ export const api = {
   status: () => call('/status'),
   me: () => call('/me'),
   media: (all = false) => call(`/media${all ? '?all=1' : ''}`),
+  mediaPage: (after = '') => call(`/media-page${after ? `?after=${encodeURIComponent(after)}` : ''}`),
   bootstrap: () => call('/bootstrap'),
   comments: (id, { fresh = false } = {}) => call(`/media/${id}/comments${fresh ? '?fresh=1' : ''}`),
   markManual: (body) => call('/manual', { method: 'POST', body }),

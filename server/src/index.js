@@ -2,7 +2,7 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
-import { getMe, listMedia, listComments, isMock } from './meta.js';
+import { getMe, listMedia, listMediaPage, listComments, isMock } from './meta.js';
 import { getLog, record, remove, isDone, importEntries } from './store.js';
 import { createJob, getJob, cancelJob } from './jobs.js';
 import { annotateComments, parseKeywords, isReplied } from './comments.js';
@@ -89,6 +89,15 @@ app.get('/api/media', wrap(async (req, res) => {
   const list = await listMedia(req.query.all === '1' ? 4 : 1);
   refreshSnapshots(list).catch(() => {});
   res.json(list);
+}));
+
+// Listado por páginas para el selector: sin `after` la primera; con él, la siguiente («Ver más publicaciones»).
+app.get('/api/media-page', wrap(async (req, res) => {
+  const after = String(req.query.after || '');
+  if (after.length > 500) return res.status(400).json({ error: 'Cursor no válido' });
+  const page = await listMediaPage(after);
+  refreshSnapshots(page.items).catch(() => {});
+  res.json(page);
 }));
 
 async function refreshSnapshots(list) {
@@ -251,6 +260,7 @@ app.post('/api/reposts/schedule/run', wrap(async (req, res) => res.json(await ru
 const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
 if (existsSync(dist)) {
   app.use(express.static(dist));
+  app.all('/api/*', (req, res) => res.status(404).json({ error: 'Ruta no encontrada' })); // no devolver la página por error
   app.get('*', (req, res) => res.sendFile(path.join(dist, 'index.html')));
 }
 
