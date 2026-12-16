@@ -4,7 +4,7 @@
     "buildCommand": "npm run build"
   },
   "deploy": {
-    "startCommand": "npm start",
+    "startCommand": "node server/src/index.js",
     "healthcheckPath": "/healthz",
     "restartPolicyType": "ON_FAILURE"
   }
