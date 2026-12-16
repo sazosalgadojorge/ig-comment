@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { getMe, listMedia, listMediaPage, listComments, isMock } from './meta.js';
-import { getLog, record, remove, isDone, importEntries } from './store.js';
+import { getLog, record, remove, isDone, importEntries, flush } from './store.js';
 import { createJob, getJob, cancelJob } from './jobs.js';
 import { annotateComments, parseKeywords, isReplied } from './comments.js';
 import { parseMessages } from './messages.js';
@@ -281,10 +281,26 @@ if (!local && !authRequired()) {
 if (!local && !process.env.SESSION_SECRET) {
   console.warn('Sin SESSION_SECRET las sesiones se pierden en cada reinicio.');
 }
-app.listen(port, host, () => {
+const server = app.listen(port, host, () => {
   console.log(`Servidor en http://${host}:${port}${isMock() ? ' (datos simulados)' : ''}${authRequired() ? ' · con contraseña' : ''}`);
   if (hasToken()) startScheduler();
   if (/^(1|true|si|sí|yes)$/i.test((process.env.RESUME_AUTOMATION || '').trim())) {
     resumeAutomation().catch((e) => console.error(`No se pudo reactivar el envío automático: ${e.message}`));
   }
 });
+
+// Apagado limpio: Railway manda SIGTERM al reemplazar o reiniciar el servicio. Sin esto el proceso
+// muere por la señal (código 143) y Railway lo puede contar como caída. Se deja de aceptar
+// conexiones, se espera a que el registro de envíos termine de escribirse y se sale con código 0.
+// Los automáticos no se detienen aquí: su estado guardado queda intacto para RESUME_AUTOMATION.
+let stopping = false;
+function shutdown(signal) {
+  if (stopping) return;
+  stopping = true;
+  console.log(`${signal} recibido: cerrando el servidor`);
+  setTimeout(() => process.exit(0), 5000).unref(); // por si una conexión no se cierra a tiempo
+  server.close(() => flush().finally(() => process.exit(0)));
+  server.closeIdleConnections();
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));

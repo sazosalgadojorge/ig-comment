@@ -42,6 +42,9 @@ function persist() {
   return queue;
 }
 
+// Espera a que terminen las escrituras pendientes (al apagar el servidor).
+export const flush = () => queue.catch(() => {});
+
 export async function record(commentId, entry) {
   const log = await load();
   log[commentId] = entry;

@@ -117,7 +117,7 @@ npm test   # node --test en server/, usa la simulación: no llama a Meta
 
 Así el envío automático sigue aunque apagues la Mac.
 
-1. En Railway: **New Project → Deploy from GitHub repo** y elige este repositorio. `railway.json` ya define build (`npm run build`), arranque (`npm start`) y el chequeo de salud (`/healthz`).
+1. En Railway: **New Project → Deploy from GitHub repo** y elige este repositorio. `railway.json` ya define build (`npm run build`), arranque (`node server/src/index.js`) y el chequeo de salud (`/healthz`).
 2. **Agrega un Volume** al servicio, montado en `/data` (ahí quedan el registro de envíos, la configuración y el estado del automático).
 3. **Variables** (Settings → Variables):
 
