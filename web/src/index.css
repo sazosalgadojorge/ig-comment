@@ -1,0 +1,124 @@
+/*
+ * Tailwind + shadcn/ui junto a los estilos que ya tenía FlashReply.
+ * Orden de capas: lo de Tailwind (theme, base) < estilos anteriores (legacy) < components < utilities.
+ * Las clases de Tailwind ganan, y las pantallas que aún no se migran se ven igual que antes.
+ * No se carga el «preflight» de Tailwind (reinicio global): cambiaría márgenes y listas de esas pantallas.
+ * Solo se reinician los elementos de shadcn/ui, que llevan el atributo data-slot.
+ */
+@layer theme, base, legacy, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "tw-animate-css";
+@import "./styles.css" layer(legacy);
+
+/* Colores de FlashReply para shadcn/ui. Van con prefijo --ui- porque styles.css ya usa --muted, --accent y --radius. */
+:root {
+  --ui-background: #f5f4ee;
+  --ui-foreground: #1f1e1d;
+  --ui-card: #fdfcf8;
+  --ui-card-foreground: #1f1e1d;
+  --ui-popover: #fdfcf8;
+  --ui-popover-foreground: #1f1e1d;
+  --ui-primary: #b85a3c;
+  --ui-primary-foreground: #ffffff;
+  --ui-secondary: #efede4;
+  --ui-secondary-foreground: #1f1e1d;
+  --ui-muted: #efede4;
+  --ui-muted-foreground: #6b6963;
+  --ui-accent: #efede4;
+  --ui-accent-foreground: #1f1e1d;
+  --ui-destructive: #b3261e;
+  --ui-border: #e3e0d5;
+  --ui-input: #cfcbbd;
+  --ui-ring: #b85a3c;
+  --ui-sidebar: #fdfcf8;
+  --ui-sidebar-foreground: #1f1e1d;
+  --ui-sidebar-primary: #b85a3c;
+  --ui-sidebar-primary-foreground: #ffffff;
+  --ui-sidebar-accent: #f6e4db;
+  --ui-sidebar-accent-foreground: #9a4a2b;
+  --ui-sidebar-border: #e3e0d5;
+  --ui-sidebar-ring: #b85a3c;
+  --ui-radius: 0.75rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ui-background: #141413;
+    --ui-foreground: #ecece7;
+    --ui-card: #1c1c1a;
+    --ui-card-foreground: #ecece7;
+    --ui-popover: #1c1c1a;
+    --ui-popover-foreground: #ecece7;
+    --ui-primary: #d97757;
+    --ui-primary-foreground: #1f1e1d;
+    --ui-secondary: #262624;
+    --ui-secondary-foreground: #ecece7;
+    --ui-muted: #262624;
+    --ui-muted-foreground: #9c9a92;
+    --ui-accent: #262624;
+    --ui-accent-foreground: #ecece7;
+    --ui-destructive: #f2a49b;
+    --ui-border: #2e2d2a;
+    --ui-input: #403f3b;
+    --ui-ring: #d97757;
+    --ui-sidebar: #1c1c1a;
+    --ui-sidebar-foreground: #ecece7;
+    --ui-sidebar-primary: #d97757;
+    --ui-sidebar-primary-foreground: #1f1e1d;
+    --ui-sidebar-accent: #3a2820;
+    --ui-sidebar-accent-foreground: #e8a184;
+    --ui-sidebar-border: #2e2d2a;
+    --ui-sidebar-ring: #d97757;
+  }
+}
+
+@theme inline {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-serif: ui-serif, 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Times New Roman', serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  --color-background: var(--ui-background);
+  --color-foreground: var(--ui-foreground);
+  --color-card: var(--ui-card);
+  --color-card-foreground: var(--ui-card-foreground);
+  --color-popover: var(--ui-popover);
+  --color-popover-foreground: var(--ui-popover-foreground);
+  --color-primary: var(--ui-primary);
+  --color-primary-foreground: var(--ui-primary-foreground);
+  --color-secondary: var(--ui-secondary);
+  --color-secondary-foreground: var(--ui-secondary-foreground);
+  --color-muted: var(--ui-muted);
+  --color-muted-foreground: var(--ui-muted-foreground);
+  --color-accent: var(--ui-accent);
+  --color-accent-foreground: var(--ui-accent-foreground);
+  --color-destructive: var(--ui-destructive);
+  --color-border: var(--ui-border);
+  --color-input: var(--ui-input);
+  --color-ring: var(--ui-ring);
+  --color-sidebar: var(--ui-sidebar);
+  --color-sidebar-foreground: var(--ui-sidebar-foreground);
+  --color-sidebar-primary: var(--ui-sidebar-primary);
+  --color-sidebar-primary-foreground: var(--ui-sidebar-primary-foreground);
+  --color-sidebar-accent: var(--ui-sidebar-accent);
+  --color-sidebar-accent-foreground: var(--ui-sidebar-accent-foreground);
+  --color-sidebar-border: var(--ui-sidebar-border);
+  --color-sidebar-ring: var(--ui-sidebar-ring);
+  --radius-sm: calc(var(--ui-radius) - 4px);
+  --radius-md: calc(var(--ui-radius) - 2px);
+  --radius-lg: var(--ui-radius);
+  --radius-xl: calc(var(--ui-radius) + 4px);
+}
+
+/* Reinicio mínimo, solo para los elementos de shadcn/ui (los que llevan data-slot). */
+@layer base {
+  [data-slot], [data-slot]::before, [data-slot]::after { box-sizing: border-box; border: 0 solid var(--ui-border); }
+  button[data-slot], input[data-slot], textarea[data-slot] {
+    margin: 0; padding: 0; font: inherit; color: inherit; background: transparent; letter-spacing: inherit;
+  }
+  button[data-slot] { cursor: pointer; }
+  button[data-slot]:disabled { cursor: default; }
+  a[data-slot] { color: inherit; text-decoration: inherit; }
+  ul[data-slot], ol[data-slot] { list-style: none; margin: 0; padding: 0; }
+  h1[data-slot], h2[data-slot], h3[data-slot], p[data-slot] { margin: 0; font: inherit; }
+  [data-slot] svg { display: block; vertical-align: middle; }
+}
