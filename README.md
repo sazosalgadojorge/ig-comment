@@ -17,6 +17,14 @@ Una barra lateral (abajo en el celular) agrupa todo por objetivo. La pantalla va
 - **Medir**: Tu cuenta, Publicaciones (lo que sumaron las resubidas y las métricas de historias), Comparar cuentas, Fans.
 - **Ajustes**: conexión con Meta (avisos de mensajes), registro de envíos (exportar, respaldo, importar) y salir.
 
+### Interfaz: Tailwind y shadcn/ui
+
+La web usa [Tailwind CSS](https://tailwindcss.com) v4 y componentes de [shadcn/ui](https://ui.shadcn.com) copiados en `web/src/components/ui/` (licencia MIT), con los colores de FlashReply en `web/src/index.css` (claro y oscuro según el sistema). Ya usan shadcn/ui la barra lateral, la barra de abajo del celular, el Inicio y Ajustes; el resto de las pantallas sigue con `styles.css` hasta migrarlas.
+
+- `styles.css` va en la capa `legacy`, debajo de las clases de Tailwind, y sus reglas de elementos (`button`, `input`, `h1`…) no tocan a los componentes de shadcn/ui (los que llevan `data-slot`).
+- No se carga el reinicio global de Tailwind (preflight), para no cambiar las pantallas que aún no se migran.
+- Para sumar un componente: copia su archivo del estilo `new-york-v4` a `components/ui/` (o usa `npx shadcn add`, con `components.json`).
+
 ## Reglas de Meta que condicionan todo
 
 Según la documentación de Meta (Private Replies):

@@ -1,92 +1,134 @@
 import { useState } from 'react';
+import {
+  House, MessageCircle, MessagesSquare, Aperture, SquarePlus, Send, CalendarClock, Repeat, Download,
+  ChartColumn, TrendingUp, LayoutList, Users, Heart, Settings, ChevronRight,
+} from 'lucide-react';
 import { SCREENS, GROUPS, groupOf, parseClosedGroups, toggleGroup, isGroupOpen } from './nav.js';
 import { AUTHOR } from './Brand.jsx';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import {
+  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader,
+  SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarRail, useSidebar,
+} from '@/components/ui/sidebar';
 
-const svg = { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true };
-const ICONS = {
-  inicio: <svg {...svg}><path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" /></svg>,
-  responder: <svg {...svg}><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /></svg>,
-  crear: <svg {...svg}><rect x="3" y="3" width="18" height="18" rx="4" /><path d="M12 8v8M8 12h8" /></svg>,
-  medir: <svg {...svg}><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>,
-  ajustes: <svg {...svg}><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" /></svg>,
-  panel: <svg {...svg}><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16" /></svg>,
+export const ICONS = {
+  inicio: House, responder: MessageCircle, crear: SquarePlus, medir: ChartColumn, ajustes: Settings,
+  dms: MessagesSquare, historias: Aperture, publicar: Send, programadas: CalendarClock, resubir: Repeat, descargas: Download,
+  cuenta: TrendingUp, publicaciones: LayoutList, comparar: Users, fans: Heart,
 };
-const chevron = <svg {...svg} width={16} height={16} className="nav-chevron"><path d="m6 9 6 6 6-6" /></svg>;
 
 const CLOSED_KEY = 'nav-closed-groups';
 function loadClosed() {
   try { return parseClosedGroups(localStorage.getItem(CLOSED_KEY)); } catch { return []; }
 }
 
-function Item({ id, icon, label, current, go, badge }) {
+function Item({ id, screen, go, badge }) {
+  const Icon = ICONS[id];
   return (
-    <button className={`nav-item${current ? ' active' : ''}`} onClick={() => go(id)} aria-current={current ? 'page' : undefined} title={label}>
-      {icon}
-      <span className="nav-label">{label}</span>
-      {badge ? <span className="nav-badge">{badge}</span> : null}
-    </button>
+    <SidebarMenuItem>
+      <SidebarMenuButton isActive={screen === id} onClick={() => go(id)} tooltip={SCREENS[id]} aria-current={screen === id ? 'page' : undefined}>
+        <Icon />
+        <span>{SCREENS[id]}</span>
+      </SidebarMenuButton>
+      {badge ? <SidebarMenuBadge>{badge}</SidebarMenuBadge> : null}
+    </SidebarMenuItem>
   );
 }
 
-// Barra lateral (computador). En el celular se esconde y aparece la barra de abajo.
-export function Sidebar({ screen, go, mini, onToggle, active, live, stopping, onStopAll, badges = {} }) {
-  const group = groupOf(screen);
+// Barra lateral (computador, con el componente Sidebar de shadcn/ui). Se achica a íconos con el botón de arriba,
+// con el borde o con Ctrl/⌘+B. Cada grupo se pliega; el de la pantalla actual siempre queda abierto.
+export function AppSidebar({ screen, go, active, live, stopping, onStopAll, badges = {} }) {
+  const { state } = useSidebar();
+  const icons = state === 'collapsed';
   const [closed, setClosed] = useState(loadClosed);
-  // Con el menú achicado (solo íconos) el encabezado del grupo lleva a su primera pantalla; si no, abre o cierra el grupo.
-  function onGroup(g) {
-    if (mini) return go(g.screens[0]);
-    if (group?.id === g.id) return; // el grupo de la pantalla actual queda abierto
+  const current = groupOf(screen);
+
+  function onOpenChange(g) {
+    if (current?.id === g.id) return; // el grupo de la pantalla actual queda abierto
     setClosed((c) => {
       const next = toggleGroup(c, g.id);
       try { localStorage.setItem(CLOSED_KEY, JSON.stringify(next)); } catch {}
       return next;
     });
   }
+
   return (
-    <nav className={`sidebar${mini ? ' mini' : ''}`} aria-label="Secciones">
-      <div className="sidebar-head">
-        <a className="sidebar-brand" href="#/" onClick={(e) => { e.preventDefault(); go('inicio'); }} title="FlashReply">
-          <img src="/icon.svg" alt="" />
-          <span className="nav-label"><strong>FlashReply</strong><small>by @{AUTHOR}</small></span>
-        </a>
-        <button className="nav-toggle" onClick={onToggle} aria-label={mini ? 'Mostrar el menú completo' : 'Achicar el menú'} aria-expanded={!mini}>{ICONS.panel}</button>
-      </div>
+    <Sidebar collapsible="icon" aria-label="Secciones">
+      <SidebarHeader>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton size="lg" asChild tooltip="FlashReply">
+              <a href="#/" onClick={(e) => { e.preventDefault(); go('inicio'); }}>
+                <img src="/icon.svg" alt="" className="size-8 shrink-0" />
+                <span className="grid leading-tight">
+                  <strong className="font-serif text-lg font-medium">FlashReply</strong>
+                  <small className="text-xs text-muted-foreground">by @{AUTHOR}</small>
+                </span>
+              </a>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarHeader>
 
-      <Item id="inicio" icon={ICONS.inicio} label={SCREENS.inicio} current={screen === 'inicio'} go={go} />
-      {GROUPS.map((g) => (
-        <div key={g.id} className={`nav-group${isGroupOpen(closed, g.id, screen) ? '' : ' closed'}`}>
-          <button
-            className={`nav-item nav-group-head${group?.id === g.id ? ' current' : ''}`}
-            onClick={() => onGroup(g)}
-            title={mini ? g.label : group?.id === g.id ? `${g.label}: estás en esta sección` : undefined}
-            aria-expanded={mini ? undefined : isGroupOpen(closed, g.id, screen)}
-            aria-controls={`nav-sub-${g.id}`}
-          >
-            {ICONS[g.id]}<span className="nav-label">{g.label}</span>{!mini && chevron}
-          </button>
-          <div className="nav-sub" id={`nav-sub-${g.id}`}>
-            {g.screens.map((id) => (
-              <button key={id} className={`nav-subitem${screen === id ? ' active' : ''}`} onClick={() => go(id)} aria-current={screen === id ? 'page' : undefined}>
-                <span>{SCREENS[id]}</span>
-                {badges[id] ? <span className="nav-badge">{badges[id]}</span> : null}
-              </button>
-            ))}
-          </div>
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarMenu><Item id="inicio" screen={screen} go={go} /></SidebarMenu>
+        </SidebarGroup>
+        {GROUPS.map((g) => {
+          const GroupIcon = ICONS[g.id];
+          const open = icons || isGroupOpen(closed, g.id, screen);
+          return (
+            <Collapsible key={g.id} open={open} onOpenChange={() => onOpenChange(g)} className="group/collapsible">
+              <SidebarGroup>
+                <SidebarGroupLabel asChild>
+                  <CollapsibleTrigger
+                    className={cn('w-full text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground', current?.id === g.id && 'text-sidebar-accent-foreground')}
+                    title={current?.id === g.id ? `${g.label}: estás en esta sección` : undefined}
+                  >
+                    <GroupIcon className="mr-2" />
+                    {g.label}
+                    <ChevronRight className="ml-auto transition-transform motion-reduce:transition-none group-data-[state=open]/collapsible:rotate-90" />
+                  </CollapsibleTrigger>
+                </SidebarGroupLabel>
+                <CollapsibleContent>
+                  <SidebarGroupContent>
+                    <SidebarMenu>
+                      {g.screens.map((id) => <Item key={id} id={id} screen={screen} go={go} badge={badges[id]} />)}
+                    </SidebarMenu>
+                  </SidebarGroupContent>
+                </CollapsibleContent>
+              </SidebarGroup>
+            </Collapsible>
+          );
+        })}
+      </SidebarContent>
+
+      <SidebarFooter>
+        <div className={cn(
+          'grid gap-1 rounded-md border p-3 text-sm group-data-[collapsible=icon]:hidden',
+          live ? 'border-destructive' : 'border-sidebar-border',
+        )}>
+          <span className="flex items-center gap-2">
+            <span className={cn('size-2 rounded-full', live ? 'bg-destructive' : active ? 'bg-[var(--success)]' : 'bg-muted-foreground')} />
+            {active ? `${active} automático${active > 1 ? 's' : ''} activo${active > 1 ? 's' : ''}` : 'Automático apagado'}
+          </span>
+          {active > 0 && <span className="text-xs text-muted-foreground">{live ? `${live} envía${live > 1 ? 'n' : ''} de verdad` : 'en modo prueba'}</span>}
+          {active > 0 && (
+            <Button size="sm" variant={live ? 'destructive' : 'outline'} className="mt-1 justify-self-start" onClick={onStopAll} disabled={Boolean(stopping)}>
+              {stopping === 'all' ? 'Deteniendo…' : active > 1 ? 'Detener todos' : 'Detener'}
+            </Button>
+          )}
         </div>
-      ))}
-
-      <div className="sidebar-spacer" />
-      <div className={`sidebar-auto${live ? ' live' : active ? ' on' : ''}`}>
-        <span><span className={`status-dot${live ? ' live' : active ? ' on' : ''}`} /> {active ? `${active} automático${active > 1 ? 's' : ''} activo${active > 1 ? 's' : ''}` : 'Automático apagado'}</span>
-        {active > 0 && <span className="muted small">{live ? `${live} envía${live > 1 ? 'n' : ''} de verdad` : 'en modo prueba'}</span>}
-        {active > 0 && <button className={live ? 'danger' : ''} onClick={onStopAll} disabled={Boolean(stopping)}>{stopping === 'all' ? 'Deteniendo…' : active > 1 ? 'Detener todos' : 'Detener'}</button>}
-      </div>
-      <Item id="ajustes" icon={ICONS.ajustes} label={SCREENS.ajustes} current={screen === 'ajustes'} go={go} />
-    </nav>
+        <SidebarMenu><Item id="ajustes" screen={screen} go={go} /></SidebarMenu>
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
   );
 }
 
-// Celular: barra fija abajo con las cuatro secciones y Ajustes.
+// Celular: barra fija abajo con las cuatro secciones y Ajustes (la barra lateral no se muestra).
 export function BottomNav({ screen, go }) {
   const group = groupOf(screen);
   const items = [
@@ -95,24 +137,46 @@ export function BottomNav({ screen, go }) {
     { id: 'ajustes', label: 'Ajustes', on: screen === 'ajustes', to: 'ajustes' },
   ];
   return (
-    <nav className="bottom-nav" aria-label="Secciones">
-      {items.map((i) => (
-        <button key={i.id} className={i.on ? 'active' : ''} onClick={() => go(i.to)} aria-current={i.on ? 'page' : undefined}>
-          {ICONS[i.id]}<span>{i.label}</span>
-        </button>
-      ))}
+    <nav
+      aria-label="Secciones"
+      className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t bg-card px-1 pt-1 pb-[calc(0.25rem+env(safe-area-inset-bottom))] md:hidden"
+    >
+      {items.map((i) => {
+        const Icon = ICONS[i.id];
+        return (
+          <Button
+            key={i.id}
+            variant="ghost"
+            onClick={() => go(i.to)}
+            aria-current={i.on ? 'page' : undefined}
+            className={cn('h-13 flex-col gap-0.5 px-0 text-[0.7rem] font-medium text-muted-foreground', i.on && 'bg-sidebar-accent text-sidebar-accent-foreground')}
+          >
+            <Icon className="size-5" />
+            {i.label}
+          </Button>
+        );
+      })}
     </nav>
   );
 }
 
-// Celular: las partes de la sección actual, como botones arriba (en el computador están en la barra lateral).
+// Celular: las partes de la sección actual como botones arriba (en el computador están en la barra lateral).
 export function SubNav({ screen, go }) {
   const group = groupOf(screen);
   if (!group) return null;
   return (
-    <nav className="sub-nav" aria-label={group.label}>
+    <nav aria-label={group.label} className="-mx-4 mt-1 mb-2 flex gap-1.5 overflow-x-auto px-4 pb-1.5 [scrollbar-width:none] md:hidden">
       {group.screens.map((id) => (
-        <button key={id} className={screen === id ? 'active' : ''} onClick={() => go(id)} aria-current={screen === id ? 'page' : undefined}>{SCREENS[id]}</button>
+        <Button
+          key={id}
+          size="sm"
+          variant="outline"
+          onClick={() => go(id)}
+          aria-current={screen === id ? 'page' : undefined}
+          className={cn('shrink-0 rounded-full', screen === id && 'border-primary bg-sidebar-accent text-sidebar-accent-foreground')}
+        >
+          {SCREENS[id]}
+        </Button>
       ))}
     </nav>
   );

@@ -8,7 +8,9 @@ import Stories from './Stories.jsx';
 import Publish from './Publish.jsx';
 import Home from './Home.jsx';
 import Settings from './Settings.jsx';
-import { Sidebar, BottomNav, SubNav } from './Nav.jsx';
+import { AppSidebar, BottomNav, SubNav } from './Nav.jsx';
+import { SidebarProvider, SidebarInset, SidebarTrigger } from '@/components/ui/sidebar';
+import { Button } from '@/components/ui/button';
 import { SCREENS, groupOf, screenFromHash, hashFor } from './nav.js';
 import { Spinner, StatusBar } from './Flash.jsx';
 import { matchesKeywords } from '../../server/src/keywords.js';
@@ -721,29 +723,32 @@ export default function App({ onLogout }) {
     if (pick) choosePost();
   }
 
-  function toggleMini() {
-    setMini((m) => {
-      try { localStorage.setItem('nav-mini', m ? '0' : '1'); } catch {}
-      return !m;
-    });
+  // Barra lateral abierta o achicada a íconos: se recuerda en este navegador.
+  function setSidebarOpen(open) {
+    setMini(!open);
+    try { localStorage.setItem('nav-mini', open ? '0' : '1'); } catch {}
   }
 
   return (
-    <div className={`shell${mini ? ' nav-mini' : ''}`}>
-      <Sidebar
-        screen={screen} go={go} mini={mini} onToggle={toggleMini}
+    <SidebarProvider open={!mini} onOpenChange={setSidebarOpen}>
+      <AppSidebar
+        screen={screen} go={go}
         active={activeAutos.length} live={liveAutos.length} stopping={stopping} onStopAll={stopAll}
       />
-      <main className="shell-main">
-      <header className="page-head">
-        <div>
-          {group && <p className="page-crumb">{group.label}</p>}
-          <h1>{SCREENS[screen]}</h1>
-          {screen === 'dms' && view === 'reel' && saveState && (
-            <p className={`save ${saveState}`}>{{ saving: 'guardando…', saved: 'configuración guardada', error: 'no se pudo guardar la configuración' }[saveState]}</p>
-          )}
+      <SidebarInset>
+      <div className="page">
+      <header className="flex flex-wrap items-end justify-between gap-3 pb-2">
+        <div className="flex min-w-0 items-end gap-2">
+          <SidebarTrigger className="mb-1 hidden text-muted-foreground md:inline-flex" aria-label={mini ? 'Mostrar el menú completo' : 'Achicar el menú'} />
+          <div className="min-w-0">
+            {group && <p className="text-sm text-muted-foreground">{group.label}</p>}
+            <h1 className="m-0 font-serif text-[1.6rem] leading-tight font-medium md:text-[2rem]">{SCREENS[screen]}</h1>
+            {screen === 'dms' && view === 'reel' && saveState && (
+              <p className={`save ${saveState} m-0`}>{{ saving: 'guardando…', saved: 'configuración guardada', error: 'no se pudo guardar la configuración' }[saveState]}</p>
+            )}
+          </div>
         </div>
-        {screen === 'dms' && <button className="primary" onClick={choosePost} disabled={running}>+ Configurar reel</button>}
+        {screen === 'dms' && <Button onClick={choosePost} disabled={running}>+ Configurar reel</Button>}
       </header>
       <SubNav screen={screen} go={go} />
 
@@ -1112,9 +1117,10 @@ export default function App({ onLogout }) {
       )}
       </>
       )}
-      </main>
-      <BottomNav screen={screen} go={go} />
+      </div>
       {me && <StatusBar autos={autos} schedule={schedule} dryRun={dryRun} />}
-    </div>
+      </SidebarInset>
+      <BottomNav screen={screen} go={go} />
+    </SidebarProvider>
   );
 }
