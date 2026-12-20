@@ -188,7 +188,8 @@ function Schedule({ reels, repostIds, onRan }) {
 }
 
 // Resubir un reel propio como reel de prueba y ver cuánto suman las resubidas.
-export default function Reposts() {
+// part: 'repost' (resubir, resubida diaria e historial), 'metrics' (cuánto suman) o nada (todo, como antes).
+export default function Reposts({ part }) {
   const [reels, setReels] = useState([]);
   const [data, setData] = useState(null);
   const [metrics, setMetrics] = useState(null);
@@ -283,13 +284,16 @@ export default function Reposts() {
   const rules = data?.rules;
   const current = data?.current;
 
+  const showRepost = part !== 'metrics';
+  const showMetrics = part !== 'repost';
+
   return (
     <>
-      <section>
+      {showRepost && <section>
         <h2>Resubir como reel de prueba</h2>
         <p className="muted">
           El reel se sube de nuevo como <strong>reel de prueba</strong>: Instagram lo muestra primero solo a personas que <strong>no te siguen</strong>,
-          así tus seguidores no ven contenido repetido. Lo que logre cada resubida (vistas, alcance, me gusta) lo ves sumado abajo.
+          así tus seguidores no ven contenido repetido. Lo que logre cada resubida (vistas, alcance, me gusta) lo ves sumado en Medir › Publicaciones.
         </p>
         {rules && (
           <ul className="rules muted">
@@ -365,11 +369,11 @@ export default function Reposts() {
           {data && (data.publicUrl ? ' (configurada).' : ' (no está configurada).')}
           {' '}Los reels con música de la biblioteca de Instagram pueden no traer el audio.
         </p>
-      </section>
+      </section>}
 
-      <Schedule reels={reels} repostIds={repostIds} onRan={() => refresh().catch(() => {})} />
+      {showRepost && <Schedule reels={reels} repostIds={repostIds} onRan={() => refresh().catch(() => {})} />}
 
-      <section>
+      {showMetrics && <section>
         <h2>Métricas: cuánto suman las resubidas</h2>
         <div className="actions">
           <button onClick={loadMetrics} disabled={loadingMetrics}>{loadingMetrics ? 'Cargando…' : 'Actualizar métricas'}</button>
@@ -397,9 +401,9 @@ export default function Reposts() {
             <p className="muted">Las métricas se guardan 10 minutos; Meta puede tardar en actualizarlas.</p>
           </>
         )}
-      </section>
+      </section>}
 
-      {data?.entries.length > 0 && (
+      {showRepost && data?.entries.length > 0 && (
         <section>
           <h2>Historial de resubidas</h2>
           <ul className="results">

@@ -5,9 +5,12 @@ import Downloads from './Downloads.jsx';
 import AccountMetrics from './AccountMetrics.jsx';
 import Compare from './Compare.jsx';
 import Stories from './Stories.jsx';
-import Brand from './Brand.jsx';
 import Publish from './Publish.jsx';
-import { Spinner, Welcome, StatusBar } from './Flash.jsx';
+import Home from './Home.jsx';
+import Settings from './Settings.jsx';
+import { Sidebar, BottomNav, SubNav } from './Nav.jsx';
+import { SCREENS, groupOf, screenFromHash, hashFor } from './nav.js';
+import { Spinner, StatusBar } from './Flash.jsx';
 import { matchesKeywords } from '../../server/src/keywords.js';
 
 const DEFAULTS = {
@@ -327,7 +330,8 @@ export default function App({ onLogout }) {
   const [loading, setLoading] = useState(false);
   const [reloading, setReloading] = useState(false);
   const [saveState, setSaveState] = useState('');
-  const [tab, setTab] = useState('dms');
+  const [screen, setScreen] = useState(() => screenFromHash(window.location.hash));
+  const [mini, setMini] = useState(() => { try { return localStorage.getItem('nav-mini') === '1'; } catch { return false; } });
   const [view, setView] = useState('home'); // 'home': tus reels · 'reel': el reel abierto
   const [picking, setPicking] = useState(false); // selector de publicaciones en el inicio
   const [mediaState, setMediaState] = useState('');
@@ -335,13 +339,12 @@ export default function App({ onLogout }) {
   const [booting, setBooting] = useState(true);
   const [schedule, setSchedule] = useState(null); // resubida automática diaria, para la barra de estado // listado de publicaciones: '' sin pedir, 'loading', 'ready'
   const timer = useRef(null);
-  const menu = useRef(null);
 
-  // Cierra el menú «Registro» al hacer clic fuera de él.
+  // La pantalla sigue a la dirección (#/publicar), así funcionan Atrás y recargar.
   useEffect(() => {
-    const close = (e) => { if (menu.current?.open && !menu.current.contains(e.target)) menu.current.open = false; };
-    document.addEventListener('click', close);
-    return () => document.removeEventListener('click', close);
+    const onHash = () => setScreen(screenFromHash(window.location.hash));
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
   }, []);
   const settingsReady = useRef(false);
 
@@ -392,8 +395,8 @@ export default function App({ onLogout }) {
     return () => clearInterval(timer.current);
   }, []);
 
-  // La barra de estado muestra la próxima resubida; se relee al cambiar de pestaña (ahí se edita).
-  useEffect(() => { api.repostSchedule().then(setSchedule).catch(() => {}); }, [tab]);
+  // La barra de estado y el Inicio muestran la próxima resubida; se relee al cambiar de pantalla (se edita en Resubir reels).
+  useEffect(() => { api.repostSchedule().then(setSchedule).catch(() => {}); }, [screen]);
 
   // Guarda la configuración del reel abierto poco después de cada cambio tuyo.
   useEffect(() => {
@@ -707,48 +710,46 @@ export default function App({ onLogout }) {
   const activeAutos = autos.filter((a) => a.status === 'running');
   const liveAutos = activeAutos.filter((a) => !a.dryRun);
   const sample = chosen[0]?.username;
+  const group = groupOf(screen);
+
+  // Ir a otra pantalla. «Comentarios y DMs» desde el menú vuelve a la lista de reels si ya estabas ahí.
+  function go(id, { pick = false } = {}) {
+    if (id === 'dms' && screen === 'dms') setView('home');
+    setScreen(id);
+    if (window.location.hash !== hashFor(id)) window.history.pushState(null, '', hashFor(id));
+    window.scrollTo(0, 0);
+    if (pick) choosePost();
+  }
+
+  function toggleMini() {
+    setMini((m) => {
+      try { localStorage.setItem('nav-mini', m ? '0' : '1'); } catch {}
+      return !m;
+    });
+  }
 
   return (
-    <main>
-      <header className="topbar">
+    <div className={`shell${mini ? ' nav-mini' : ''}`}>
+      <Sidebar
+        screen={screen} go={go} mini={mini} onToggle={toggleMini}
+        active={activeAutos.length} live={liveAutos.length} stopping={stopping} onStopAll={stopAll}
+      />
+      <main className="shell-main">
+      <header className="page-head">
         <div>
-          <Brand small />
-          {me && (
-            <p className="muted">
-              @{me.username}
-              {saveState && <span className={`save ${saveState}`}> · {{ saving: 'guardando…', saved: 'configuración guardada', error: 'no se pudo guardar la configuración' }[saveState]}</span>}
-            </p>
+          {group && <p className="page-crumb">{group.label}</p>}
+          <h1>{SCREENS[screen]}</h1>
+          {screen === 'dms' && view === 'reel' && saveState && (
+            <p className={`save ${saveState}`}>{{ saving: 'guardando…', saved: 'configuración guardada', error: 'no se pudo guardar la configuración' }[saveState]}</p>
           )}
         </div>
-        {me && (
-          <div className="actions">
-            <span className={`auto-pill ${activeAutos.length ? (liveAutos.length ? 'live' : 'on') : ''}`}>
-              <span className="dot" />
-              {activeAutos.length
-                ? `${activeAutos.length} automático${activeAutos.length > 1 ? 's' : ''} activo${activeAutos.length > 1 ? 's' : ''}${liveAutos.length ? '' : ' (prueba)'}`
-                : 'Automático apagado'}
-              {activeAutos.length
-                ? <button className={liveAutos.length ? 'danger' : ''} onClick={stopAll} disabled={Boolean(stopping)}>{stopping === 'all' ? 'Deteniendo…' : activeAutos.length > 1 ? 'Detener todos' : 'Detener'}</button>
-                : <button onClick={() => { setTab('dms'); setView('home'); }}>Ver reels</button>}
-            </span>
-            <details className="menu" ref={menu}>
-              <summary>Registro</summary>
-              <div className="menu-items" onClick={() => { menu.current.open = false; }}>
-                <button onClick={exportLog}>Exportar envíos (CSV)</button>
-                <button onClick={backupLog}>Descargar respaldo</button>
-                <label className="button file">
-                  Importar respaldo
-                  <input type="file" accept="application/json,.json" onChange={(e) => { importLog(e.target.files[0]); e.target.value = ''; }} />
-                </label>
-              </div>
-            </details>
-            {onLogout && <button onClick={onLogout}>Salir</button>}
-          </div>
-        )}
+        {screen === 'dms' && <button className="primary" onClick={choosePost} disabled={running}>+ Configurar reel</button>}
       </header>
+      <SubNav screen={screen} go={go} />
+
       {status?.mock && <p className="banner">Modo simulación: no se llama a Meta ni se envía nada.</p>}
-      {/* En el inicio sobra: la lista de reels ya muestra cada automático activo con su botón Detener. */}
-      {liveAutos.length > 0 && !(tab === 'dms' && view === 'home') && (
+      {/* En el Inicio y en la lista de reels sobra: ahí ya está cada automático activo con su botón Detener. */}
+      {liveAutos.length > 0 && screen !== 'inicio' && !(screen === 'dms' && view === 'home') && (
         <div className="banner banner-action live">
           <span>
             Envío automático ACTIVO (envía de verdad) en {liveAutos.length === 1
@@ -774,30 +775,29 @@ export default function App({ onLogout }) {
         </div>
       )}
 
-      {/* Fuera de la pestaña para que las pestañas no salten al cambiar entre ellas. */}
-      {me && view === 'home' && <Welcome me={me} active={activeAutos.length} live={liveAutos.length} />}
+      {screen === 'inicio' && (booting
+        ? <Spinner />
+        : <Home me={me} autos={autos} mediaById={mediaById} schedule={schedule} stopping={stopping} onStopAll={stopAll} go={go} />)}
+      {screen === 'historias' && <Stories part="replies" />}
+      {screen === 'publicar' && <Publish me={me} part="new" />}
+      {screen === 'programadas' && <Publish me={me} part="scheduled" />}
+      {screen === 'resubir' && <Reposts part="repost" />}
+      {screen === 'descargas' && <Downloads part="pages" />}
+      {screen === 'cuenta' && <AccountMetrics />}
+      {screen === 'publicaciones' && (
+        <>
+          <p className="muted">Lo que lograron tus resubidas y tus historias.</p>
+          <Reposts part="metrics" />
+          <Stories part="metrics" />
+        </>
+      )}
+      {screen === 'comparar' && <Compare />}
+      {screen === 'fans' && <Downloads part="fans" />}
+      {screen === 'ajustes' && (
+        <Settings me={me} status={status} onExport={exportLog} onBackup={backupLog} onImport={importLog} onLogout={onLogout} />
+      )}
 
-      <div className="tabs-row">
-        <nav className="tabs" aria-label="Secciones">
-          <button className={tab === 'dms' ? 'active' : ''} onClick={() => setTab('dms')}>DMs a comentarios</button>
-          <button className={tab === 'publish' ? 'active' : ''} onClick={() => setTab('publish')}>Publicar</button>
-          <button className={tab === 'reposts' ? 'active' : ''} onClick={() => setTab('reposts')}>Resubir como reel de prueba</button>
-          <button className={tab === 'downloads' ? 'active' : ''} onClick={() => setTab('downloads')}>Descargas y fans</button>
-          <button className={tab === 'account' ? 'active' : ''} onClick={() => setTab('account')}>Métricas de la cuenta</button>
-          <button className={tab === 'compare' ? 'active' : ''} onClick={() => setTab('compare')}>Comparar cuentas</button>
-          <button className={tab === 'stories' ? 'active' : ''} onClick={() => setTab('stories')}>Historias</button>
-        </nav>
-        <button className="primary" onClick={() => { setTab('dms'); choosePost(); }} disabled={running}>+ Configurar reel</button>
-      </div>
-
-      {tab === 'publish' && <Publish me={me} />}
-      {tab === 'reposts' && <Reposts />}
-      {tab === 'downloads' && <Downloads />}
-      {tab === 'account' && <AccountMetrics />}
-      {tab === 'compare' && <Compare />}
-      {tab === 'stories' && <Stories />}
-
-      {tab === 'dms' && (
+      {screen === 'dms' && (
       <>
       {picking && (
         <Drawer title="Elegir una publicación" onClose={() => setPicking(false)}>
@@ -811,6 +811,13 @@ export default function App({ onLogout }) {
       {view === 'home' && (
         <>
           {booting && <Spinner />}
+          {!booting && !Object.keys(reels).length && !autos.length && (
+            <section>
+              <h2>Todavía no configuras ningún reel</h2>
+              <p className="muted">Elige un reel, escribe el mensaje y FlashReply le manda un DM a cada persona que comenta.</p>
+              <button className="primary" onClick={choosePost} disabled={running}>+ Configurar reel</button>
+            </section>
+          )}
           <ReelsPanel
             ids={[...new Set([...activeAutos.map((a) => a.mediaId), ...Object.keys(reels), ...autos.map((a) => a.mediaId)])]}
             reels={reels}
@@ -1105,7 +1112,9 @@ export default function App({ onLogout }) {
       )}
       </>
       )}
+      </main>
+      <BottomNav screen={screen} go={go} />
       {me && <StatusBar autos={autos} schedule={schedule} dryRun={dryRun} />}
-    </main>
+    </div>
   );
 }

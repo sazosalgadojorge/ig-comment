@@ -135,7 +135,7 @@ function Outcome({ post, tz }) {
   if (post.status === 'publishing' || Date.parse(post.scheduledAt) <= Date.now() + 60 * 1000) {
     return <p className="pub-ok" role="status">Publicando…{post.step ? ` ${post.step}.` : ''}</p>;
   }
-  return <p className="pub-ok" role="status">Listo, quedó programada para el {fmtWhen(post.scheduledAt, tz)}. La ves abajo y puedes cancelarla hasta esa hora.</p>;
+  return <p className="pub-ok" role="status">Listo, quedó programada para el {fmtWhen(post.scheduledAt, tz)}. La ves en Crear › Programadas y puedes cancelarla hasta esa hora.</p>;
 }
 
 function Composer({ me, info, onCreated }) {
@@ -469,7 +469,8 @@ function PostRow({ p, tz, onAction, busy }) {
   );
 }
 
-export default function Publish({ me }) {
+// part: 'new' (solo el formulario), 'scheduled' (programadas e historial) o nada (todo, como antes).
+export default function Publish({ me, part, onCreated }) {
   const [info, setInfo] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -508,9 +509,9 @@ export default function Publish({ me }) {
 
   return (
     <>
-      <Composer me={me} info={info} onCreated={load} />
+      {part !== 'scheduled' && <Composer me={me} info={info} onCreated={() => { load(); onCreated?.(); }} />}
 
-      <section>
+      {part !== 'new' && <section>
         <div className="section-head">
           <h2>Programadas {info.scheduled.length > 0 && <span className="muted">({info.scheduled.length})</span>}</h2>
           <span className="muted small">Hora de {info.timeZone === 'America/Santiago' ? 'Chile' : info.timeZone}</span>
@@ -519,9 +520,9 @@ export default function Publish({ me }) {
         {info.scheduled.length === 0
           ? <p className="muted">No tienes publicaciones programadas.</p>
           : <ul className="pub-list">{info.scheduled.map((p) => <PostRow key={p.id} p={p} tz={info.timeZone} onAction={onAction} busy={busy} />)}</ul>}
-      </section>
+      </section>}
 
-      {info.history.length > 0 && (
+      {part !== 'new' && info.history.length > 0 && (
         <section>
           <h2>Historial</h2>
           <ul className="pub-list">{history.map((p) => <PostRow key={p.id} p={p} tz={info.timeZone} onAction={onAction} busy={busy} />)}</ul>
