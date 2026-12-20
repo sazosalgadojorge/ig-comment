@@ -137,3 +137,29 @@ test('un bloque sin suficientes datos se explica en español', async () => {
   const r = await buildAccountInsights({ days: 7, now: NOW, account, get });
   assert.match(r.errors.online.message, /suficientes datos/);
 });
+
+test('alcance: si Meta rechaza el desglose por seguidores, muestra el total y la razón real', async () => {
+  const { get, calls } = fakeGet((q) => {
+    if (q.metric === 'reach' && q.breakdown) throw Object.assign(new Error('(#10) Application does not have permission for this action'), { status: 403, code: 10 });
+    if (q.metric === 'reach') return { data: [{ total_value: { value: 4200 } }] };
+    return tv(10, [['FOLLOWER', 6], ['NON_FOLLOWER', 4]]);
+  });
+  const r = await buildAccountInsights({ days: 28, now: NOW, account, get });
+  assert.equal(r.reach.total, 4200);
+  assert.equal(r.reach.nonFollowers, null);
+  assert.equal(r.reach.splitError.permission, true);
+  assert.match(r.reach.splitError.meta, /#10/);
+  assert.equal(r.errors.reach, undefined);
+  assert.equal(r.views.nonFollowers, 4);
+  assert.ok(calls.some((c) => c.q.metric === 'reach' && !c.q.breakdown));
+});
+
+test('alcance: un token vencido no se disfraza de falta de desglose', async () => {
+  const { get } = fakeGet((q) => {
+    if (q.metric === 'reach') throw Object.assign(new Error('Invalid OAuth access token'), { status: 400, code: 190 });
+    return { data: [] };
+  });
+  const r = await buildAccountInsights({ days: 7, now: NOW, account, get });
+  assert.equal(r.reach, null);
+  assert.match(r.errors.reach.message, /venció/);
+});

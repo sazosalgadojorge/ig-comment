@@ -20,7 +20,8 @@ export function friendlyMessage(e) {
   if (Number(e?.code) === 4 || Number(e?.code) === 17 || Number(e?.code) === 80002) return 'Meta limitó las consultas por un rato. Prueba «Actualizar» en unos minutos.';
   return msg;
 }
-const sectionError = (e) => ({ message: friendlyMessage(e), permission: isPermissionError(e) });
+// `meta` guarda el texto original de Meta, para que la pantalla diga la razón real y no solo «falta el permiso».
+const sectionError = (e) => ({ message: friendlyMessage(e), permission: isPermissionError(e), meta: e?.message || null, code: e?.code ?? null });
 
 // Resultados de un `total_value` con desglose: { FOLLOWER: 800, NON_FOLLOWER: 434 }.
 export function breakdownValues(res) {
@@ -119,7 +120,17 @@ export async function buildAccountInsights({ days = 28, now = Date.now(), accoun
   });
 
   const [reach, views, follows, followerCount, online, ...demo] = await Promise.all([
-    run('reach', async () => splitByFollow(await ins({ ...window, metric: 'reach', metric_type: 'total_value', breakdown: 'follow_type' }))),
+    // Meta a veces rechaza el desglose `follow_type` del alcance (incluso con el permiso de métricas, con un
+    // error de «permiso») aunque acepte el alcance total. Entonces se pide el total y se dice por qué falta el desglose.
+    run('reach', async () => {
+      try {
+        return splitByFollow(await ins({ ...window, metric: 'reach', metric_type: 'total_value', breakdown: 'follow_type' }));
+      } catch (e) {
+        if (!(e.status >= 400 && e.status < 500) || Number(e.code) === 190) throw e;
+        const total = totalValue(await ins({ ...window, metric: 'reach', metric_type: 'total_value' }));
+        return { total, followers: null, nonFollowers: null, other: null, splitError: sectionError(e) };
+      }
+    }),
     run('views', async () => splitByFollow(await ins({ ...window, metric: 'views', metric_type: 'total_value', breakdown: 'follower_type' }))),
     run('follows', async () => {
       const by = breakdownValues(await ins({ ...window, metric: 'follows_and_unfollows', metric_type: 'total_value', breakdown: 'follow_type' }));
