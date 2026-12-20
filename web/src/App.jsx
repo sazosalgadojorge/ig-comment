@@ -3,6 +3,7 @@ import { api } from './api.js';
 import Reposts from './Reposts.jsx';
 import AccountMetrics from './AccountMetrics.jsx';
 import Compare from './Compare.jsx';
+import Stories from './Stories.jsx';
 import Brand from './Brand.jsx';
 import Publish from './Publish.jsx';
 import { Spinner, Welcome, StatusBar } from './Flash.jsx';
@@ -782,6 +783,7 @@ export default function App({ onLogout }) {
           <button className={tab === 'reposts' ? 'active' : ''} onClick={() => setTab('reposts')}>Resubir como reel de prueba</button>
           <button className={tab === 'account' ? 'active' : ''} onClick={() => setTab('account')}>Métricas de la cuenta</button>
           <button className={tab === 'compare' ? 'active' : ''} onClick={() => setTab('compare')}>Comparar cuentas</button>
+          <button className={tab === 'stories' ? 'active' : ''} onClick={() => setTab('stories')}>Historias</button>
         </nav>
         <button className="primary" onClick={() => { setTab('dms'); choosePost(); }} disabled={running}>+ Configurar reel</button>
       </div>
@@ -790,6 +792,7 @@ export default function App({ onLogout }) {
       {tab === 'reposts' && <Reposts />}
       {tab === 'account' && <AccountMetrics />}
       {tab === 'compare' && <Compare />}
+      {tab === 'stories' && <Stories />}
 
       {tab === 'dms' && (
       <>

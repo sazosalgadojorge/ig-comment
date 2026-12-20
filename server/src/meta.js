@@ -324,3 +324,100 @@ export async function createContainer(igUserId, params) {
   }
   return request(apiUrl(`${igUserId}/media`), { method: 'POST', body });
 }
+
+// ---------- Historias (server/src/storyReplies.js y storyInsights.js) ----------
+
+// DM a una persona por su IGSID (el `sender.id` del aviso de Meta). Solo funciona dentro de la ventana
+// de 24 h desde que esa persona te escribió, te mencionó o respondió tu historia.
+// Requiere instagram_business_manage_messages (o instagram_manage_messages con token EAA).
+export async function sendDirectMessage(igUserId, recipientId, text) {
+  if (isMock()) {
+    if (String(recipientId).endsWith('13')) throw Object.assign(new Error('Error simulado de Meta'), { status: 400 });
+    return { recipient_id: recipientId, message_id: `mock_dm_${recipientId}_${Date.now()}` };
+  }
+  return request(apiUrl(`${igUserId}/messages`), { method: 'POST', body: { recipient: { id: String(recipientId) }, message: { text } } });
+}
+
+// Nombre de usuario de quien te escribió (solo para la variable {username} del mensaje).
+export async function getSenderUsername(igsid) {
+  if (isMock()) return `fan_${String(igsid).slice(-4)}`;
+  const r = await request(apiUrl(String(igsid), { fields: 'username' }));
+  return r.username || '';
+}
+
+// Historias activas (las últimas 24 h). Meta no devuelve historias vencidas.
+export async function listStories() {
+  if (isMock()) {
+    const hour = 3600 * 1000;
+    return [1, 5, 20].map((h) => ({
+      id: `mock_story_${h}`, media_type: h === 5 ? 'VIDEO' : 'IMAGE', media_product_type: 'STORY',
+      permalink: `https://www.instagram.com/stories/cuenta_demo/${h}/`, timestamp: new Date(Date.now() - h * hour).toISOString(),
+    }));
+  }
+  return getAll(`${IG_ID || 'me'}/stories`, { fields: 'id,media_type,media_product_type,permalink,timestamp,thumbnail_url,media_url' }, 4);
+}
+
+// Métricas de una historia. `navigation` va aparte porque lleva desglose (tocar para seguir, volver,
+// salir, deslizar a la siguiente) y el desglose no se puede pedir junto con las demás.
+export const STORY_METRICS = ['reach', 'views', 'replies', 'shares', 'follows', 'profile_visits', 'total_interactions'];
+const NAV_KEYS = { tap_forward: 'tapForward', tap_back: 'tapBack', tap_exit: 'tapExit', swipe_forward: 'swipeForward' };
+
+// Error #10 de Meta: menos de 5 personas la vieron y no muestra métricas.
+export const tooFewViewers = (e) => e?.code === 10 || /not enough viewers/i.test(e?.message || '');
+
+export function parseNavigation(res) {
+  const out = {};
+  for (const m of res?.data || []) {
+    for (const b of m.total_value?.breakdowns || []) {
+      for (const r of b.results || []) {
+        const key = NAV_KEYS[String(r.dimension_values?.[0] || '').toLowerCase()];
+        if (key) out[key] = r.value ?? 0;
+      }
+    }
+    if (m.total_value?.value != null) out.total = m.total_value.value;
+  }
+  return out;
+}
+
+export async function getStoryInsights(storyId) {
+  if (isMock()) {
+    const h = mockHash(storyId);
+    const reach = 150 + (h % 600);
+    return {
+      metrics: { reach, views: reach + (h % 200), replies: h % 9, shares: h % 7, follows: h % 4, profile_visits: h % 30, total_interactions: h % 25 },
+      navigation: { tapForward: 40 + (h % 120), tapBack: h % 20, tapExit: 10 + (h % 60), swipeForward: h % 40 },
+    };
+  }
+  const parse = (res) => Object.fromEntries((res.data || []).map((m) => [m.name, m.values?.[0]?.value ?? m.total_value?.value ?? null]));
+  let metrics = {};
+  try {
+    metrics = parse(await request(apiUrl(`${storyId}/insights`, { metric: STORY_METRICS.join(',') })));
+  } catch (e) {
+    if (e.status !== 400 || tooFewViewers(e)) throw e;
+    // Una métrica que Meta ya no acepta hace fallar todas: se piden de a una y se guardan las que existan.
+    for (const metric of STORY_METRICS) {
+      try {
+        Object.assign(metrics, parse(await request(apiUrl(`${storyId}/insights`, { metric }))));
+      } catch (err) {
+        if (err.status !== 400 || tooFewViewers(err)) throw err;
+      }
+    }
+    if (!Object.keys(metrics).length) throw e;
+  }
+  let navigation = {};
+  try {
+    navigation = parseNavigation(await request(apiUrl(`${storyId}/insights`, { metric: 'navigation', breakdown: 'story_navigation_action_type' })));
+  } catch (e) {
+    if (e.status !== 400) throw e; // sin desglose de navegación quedan igual las demás métricas
+  }
+  return { metrics, navigation };
+}
+
+// Activa los avisos de mensajes (menciones y respuestas a historias) para tu cuenta.
+// Con token de Instagram (IGAA) es una llamada; con token EAA se activan desde la página de Facebook.
+export const canSubscribeWebhooks = () => !IG_ID;
+export async function subscribeMessagesWebhook() {
+  if (isMock()) return { success: true };
+  if (IG_ID) throw Object.assign(new Error('Con token EAA los avisos se activan en la página de Facebook conectada (ver README).'), { status: 400 });
+  return request(apiUrl('me/subscribed_apps', { subscribed_fields: 'messages' }), { method: 'POST' });
+}
