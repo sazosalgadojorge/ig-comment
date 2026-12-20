@@ -70,7 +70,7 @@ Pestaña «Descargas y fans». Reemplaza a Hypeddit con páginas propias para re
 
 Pestaña **Métricas de la cuenta** (solo lee, nada se publica). Para los últimos 7, 14 o 28 días muestra:
 
-- **Alcance y vistas de quienes no te siguen**: qué parte de tu alcance (`reach`, desglose `follow_type`) y de tus vistas (`views`, desglose `follower_type`) viene de cuentas que no te siguen.
+- **Alcance y vistas de quienes no te siguen**: qué parte de tu alcance (`reach`, desglose `follow_type`) y de tus vistas (`views`, desglose `follow_type`) viene de cuentas que no te siguen.
 - **Seguidores en el período**: cuántos te siguieron y cuántos dejaron de seguirte (`follows_and_unfollows`).
 - **Seguidores nuevos por día** (`follower_count`): Meta da como mucho los últimos 30 días, sin el día de hoy.
 - **Mejor hora para publicar** (`online_followers`): seguidores conectados por hora, en la hora de quien mira la pantalla, con las 3 mejores marcadas.
@@ -78,7 +78,7 @@ Pestaña **Métricas de la cuenta** (solo lee, nada se publica). Para los últim
 
 `follower_count` y `online_followers` solo existen para cuentas con 100 seguidores o más. Cada bloque se pide por separado: si Meta rechaza uno, los demás se muestran igual y la pantalla dice cuál faltó. Se guarda 10 minutos en memoria; «Actualizar» vuelve a pedirlo.
 
-Requiere el permiso de métricas: `instagram_business_manage_insights` (token `IGAA`) o `instagram_manage_insights` + `pages_read_engagement` (token `EAA`). Sin él, la pestaña explica cómo agregarlo.
+Requiere el permiso de métricas: `instagram_business_manage_insights` (token `IGAA`) o `instagram_manage_insights` + `pages_read_engagement` (token `EAA`); con token `EAA`, si la página de Facebook se maneja desde Business Manager, Meta pide además `ads_read` (si no, responde `#10` en alcance, mejor hora y demografía). Sin él, la pestaña explica cómo agregarlo.
 
 ## Comparar cuentas
 

@@ -117,8 +117,9 @@ test('sin permiso de métricas: lo marca para mostrar qué hacer', async () => {
   assert.equal(r.missingPermission, true);
   assert.equal(r.reach, null);
   assert.ok(r.errors.reach.permission);
-  // Con error de permiso la demografía no reintenta.
-  assert.ok(!calls.some((c) => c.q.timeframe));
+  // La demografía reintenta una vez con timeframe y sigue marcando el permiso.
+  assert.equal(calls.filter((c) => c.q.timeframe).length, 3);
+  assert.ok(r.errors.demographics_country.permission);
 });
 
 test('mensajes de Meta en palabras simples', async () => {
@@ -162,4 +163,10 @@ test('alcance: un token vencido no se disfraza de falta de desglose', async () =
   const r = await buildAccountInsights({ days: 7, now: NOW, account, get });
   assert.equal(r.reach, null);
   assert.match(r.errors.reach.message, /venció/);
+});
+
+test('vistas: se separan con follow_type, el desglose que acepta Meta', async () => {
+  const { get, calls } = fakeGet(() => ({ data: [] }));
+  await buildAccountInsights({ days: 28, now: NOW, account, get });
+  assert.equal(calls.find((c) => c.q.metric === 'views').q.breakdown, 'follow_type');
 });
