@@ -2,7 +2,7 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
-import { getMe, listMedia, listMediaPage, listComments, isMock } from './meta.js';
+import { getMe, listMedia, listMediaPage, listComments, isMock, tokenSetup } from './meta.js';
 import { getLog, record, remove, isDone, importEntries } from './store.js';
 import { createJob, getJob, cancelJob } from './jobs.js';
 import { annotateComments, parseKeywords, isReplied } from './comments.js';
@@ -113,6 +113,17 @@ app.use('/api', (req, res, next) => {
 });
 
 const hasToken = () => isMock() || Boolean(process.env.IG_ACCESS_TOKEN);
+
+// Al arrancar: dice en el registro qué token hay y si Meta lo acepta. Si no, el servidor sigue arriba
+// (la app muestra el error) y el registro explica qué revisar, en vez de solo el error de Meta.
+function checkToken() {
+  const t = tokenSetup();
+  console.log(`Token de ${t.kind === 'instagram' ? 'Instagram Login' : 'Facebook'}: se usa ${t.host} con ${t.path}.`);
+  for (const n of t.notes) console.warn(n);
+  getMe()
+    .then((me) => console.log(`Token OK: conectado como @${me.username}.`))
+    .catch((e) => console.error(`El token no funciona (${e.message}). El servidor sigue funcionando, pero nada que hable con Instagram va a andar hasta corregirlo. Revisa IG_ACCESS_TOKEN${t.kind === 'facebook' ? ' e IG_USER_ID' : ''} en Railway.`));
+}
 const wrap = (fn) => (req, res) =>
   fn(req, res).catch((e) => res.status(e.status && e.status < 600 ? e.status : 500).json({ error: e.message }));
 
@@ -377,6 +388,7 @@ if (!local && !process.env.SESSION_SECRET) {
 }
 app.listen(port, host, () => {
   console.log(`Servidor en http://${host}:${port}${isMock() ? ' (datos simulados)' : ''}${authRequired() ? ' · con contraseña' : ''}`);
+  if (hasToken() && !isMock()) checkToken();
   if (hasToken()) {
     startScheduler();
     startPublishScheduler();

@@ -68,7 +68,7 @@ export async function resumeAutomation(attempt = 1) {
   } catch (e) {
     // Meta caído o limitando justo al arrancar: el archivo queda intacto y se reintenta.
     if (attempt >= RESUME_ATTEMPTS) throw e;
-    console.error(`No se pudo reactivar el envío automático (intento ${attempt}): ${e.message}. Reintento en 2 min.`);
+    console.error(`No se pudo reactivar el envío automático (intento ${attempt} de ${RESUME_ATTEMPTS}): ${e.message}. Reintento en 2 min. El servidor sigue funcionando.`);
     setTimeout(() => resumeAutomation(attempt + 1).catch((err) => console.error(`No se pudo reactivar el envío automático: ${err.message}`)), RESUME_RETRY_MS);
     return [];
   }

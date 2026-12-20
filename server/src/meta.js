@@ -3,8 +3,24 @@
 
 // Con IG_USER_ID (token de Facebook / usuario del sistema) se usa graph.facebook.com;
 // sin él, el flujo clásico de Instagram Login usa graph.instagram.com y /me.
-const IG_ID = process.env.IG_USER_ID || '';
+// Un token de Instagram Login (empieza con IGAA) solo sirve en graph.instagram.com con /me: si quedó un
+// IG_USER_ID de un token de Facebook anterior, se ignora, porque con él todas las llamadas fallan
+// («Unsupported get request… does not exist… missing permissions» o «Invalid OAuth access token»).
+const TOKEN = () => (process.env.IG_ACCESS_TOKEN || '').trim();
+export const isInstagramLoginToken = (token = TOKEN()) => /^IG/.test(token);
+const IG_ID = isInstagramLoginToken() ? '' : (process.env.IG_USER_ID || '').trim();
 const BASE = process.env.META_BASE_URL || (IG_ID ? 'https://graph.facebook.com' : 'https://graph.instagram.com');
+
+// Para el registro al arrancar: qué tipo de token hay y a dónde se llama (nunca el token).
+export function tokenSetup(env = process.env) {
+  const token = (env.IG_ACCESS_TOKEN || '').trim();
+  const igLogin = isInstagramLoginToken(token);
+  const userId = (env.IG_USER_ID || '').trim();
+  const notes = [];
+  if (igLogin && userId) notes.push('IG_USER_ID se ignora porque el token es de Instagram Login (IGAA…). Puedes borrar IG_USER_ID en Railway.');
+  if (token && !igLogin && !userId) notes.push('El token no es de Instagram Login (IGAA…) y falta IG_USER_ID: con un token de Facebook (EAA…) hay que poner IG_USER_ID.');
+  return { kind: !token ? 'none' : igLogin ? 'instagram' : 'facebook', host: new URL(BASE).host, path: IG_ID ? 'IG_USER_ID' : '/me', notes };
+}
 const VER = process.env.IG_API_VERSION || 'v23.0';
 
 export const isMock = () => process.env.MOCK_META === '1';
@@ -14,7 +30,7 @@ async function request(url, { method = 'GET', body } = {}) {
   const res = await fetch(url, {
     method,
     headers: {
-      Authorization: `Bearer ${process.env.IG_ACCESS_TOKEN}`,
+      Authorization: `Bearer ${TOKEN()}`, // sin espacios ni saltos de línea pegados por error
       ...(body ? { 'Content-Type': 'application/json' } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
