@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import Reposts from './Reposts.jsx';
+import Downloads from './Downloads.jsx';
 import AccountMetrics from './AccountMetrics.jsx';
 import Compare from './Compare.jsx';
 import Stories from './Stories.jsx';
@@ -781,6 +782,7 @@ export default function App({ onLogout }) {
           <button className={tab === 'dms' ? 'active' : ''} onClick={() => setTab('dms')}>DMs a comentarios</button>
           <button className={tab === 'publish' ? 'active' : ''} onClick={() => setTab('publish')}>Publicar</button>
           <button className={tab === 'reposts' ? 'active' : ''} onClick={() => setTab('reposts')}>Resubir como reel de prueba</button>
+          <button className={tab === 'downloads' ? 'active' : ''} onClick={() => setTab('downloads')}>Descargas y fans</button>
           <button className={tab === 'account' ? 'active' : ''} onClick={() => setTab('account')}>Métricas de la cuenta</button>
           <button className={tab === 'compare' ? 'active' : ''} onClick={() => setTab('compare')}>Comparar cuentas</button>
           <button className={tab === 'stories' ? 'active' : ''} onClick={() => setTab('stories')}>Historias</button>
@@ -790,6 +792,7 @@ export default function App({ onLogout }) {
 
       {tab === 'publish' && <Publish me={me} />}
       {tab === 'reposts' && <Reposts />}
+      {tab === 'downloads' && <Downloads />}
       {tab === 'account' && <AccountMetrics />}
       {tab === 'compare' && <Compare />}
       {tab === 'stories' && <Stories />}

@@ -12,6 +12,7 @@ import { getSettings, saveReel, removeReel, setLastMedia, saveSnapshots, sanitiz
 import { getRules, getReposts, getCurrent, startRepost, getRepostMetrics, publicVideoPath } from './reposts.js';
 import { listPosts, createPost, cancelPost, retryPost, saveUpload, deleteUpload, mediaFilePath, startPublishScheduler } from './publish.js';
 import { getSchedule, saveSchedule, runScheduleNow, startScheduler } from './repostSchedule.js';
+import { mountGates } from './gateRoutes.js';
 import { getCompare, addAccount, removeAccount } from './compare.js';
 import { getAccountInsights, friendlyMessage } from './accountInsights.js';
 import { getStoryReplies, saveConfig as saveStoryConfig, handleWebhook, verifySignature, webhookSecrets, startStoryReplies } from './storyReplies.js';
@@ -47,6 +48,9 @@ app.use((req, res, next) => {
 });
 
 app.get('/healthz', (req, res) => res.json({ ok: true }));
+
+// Páginas de descarga públicas (/d/:slug) y su administración (/api/gates, /api/fans; con sesión).
+mountGates(app);
 
 // ---------- Avisos de Meta (webhook): menciones y respuestas a tus historias ----------
 // Meta verifica la URL una vez con un GET y luego manda cada aviso firmado por POST.
