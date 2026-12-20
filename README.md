@@ -78,7 +78,7 @@ Pestaña **Métricas de la cuenta** (solo lee, nada se publica). Para los últim
 
 `follower_count` y `online_followers` solo existen para cuentas con 100 seguidores o más. Cada bloque se pide por separado: si Meta rechaza uno, los demás se muestran igual y la pantalla dice cuál faltó. Se guarda 10 minutos en memoria; «Actualizar» vuelve a pedirlo.
 
-Requiere el permiso de métricas: `instagram_business_manage_insights` (token `IGAA`) o `instagram_manage_insights` + `pages_read_engagement` (token `EAA`); con token `EAA`, si la página de Facebook se maneja desde Business Manager, Meta pide además `ads_read` (si no, responde `#10` en alcance, mejor hora y demografía). Sin él, la pestaña explica cómo agregarlo.
+Requiere el permiso de métricas: `instagram_business_manage_insights` (token `IGAA`) o `instagram_manage_insights` + `pages_read_engagement` (token `EAA`). Si Meta responde `#10` en algún bloque, la pestaña revisa el token (permisos concedidos, app con la que se generó y tareas en la página de Facebook conectada) y muestra la causa más probable. Sin él, la pestaña explica cómo agregarlo.
 
 ## Comparar cuentas
 

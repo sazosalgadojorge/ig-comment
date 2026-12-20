@@ -39,9 +39,32 @@ function SectionError({ error }) {
   // El mensaje de Meta tal cual, para saber la razón real (un error de «permiso» de Meta no siempre es por el token).
   const meta = error.meta && (error.permission || error.meta !== error.message) ? ` (Meta: ${error.meta})` : '';
   const why = error.permission
-    ? 'Meta no autoriza esta métrica con tu token. Si manejas la página de Facebook de la cuenta desde Business Manager (Meta Business Suite), Meta pide además el permiso ads_read'
+    ? 'Meta no autoriza esta métrica para tu token. Arriba, en «Por qué Meta rechaza algunas métricas», está lo que se pudo revisar'
     : error.message;
   return <p className="muted small">Meta no dio este dato: {why}{meta}.</p>;
+}
+
+// Lo que se ve del token cuando Meta responde con error 10: la causa más probable y los datos para revisarla.
+function Diagnosis({ diagnosis }) {
+  if (!diagnosis) return null;
+  const { facts, hints } = diagnosis;
+  const page = facts.pages?.find((p) => p.igId && p.igId === facts.igUserId);
+  return (
+    <div className="banner">
+      <p><strong>Por qué Meta rechaza algunas métricas</strong></p>
+      <ul className="rules">{hints.map((h) => <li key={h.kind}>{h.text}</li>)}</ul>
+      <details>
+        <summary>Lo que se revisó del token</summary>
+        <ul className="rules small">
+          <li>App con la que se generó: {facts.app?.name || 'no se pudo leer'}</li>
+          <li>Permisos concedidos: {facts.permissions ? facts.permissions.filter((p) => p.status === 'granted').map((p) => p.permission).join(', ') || 'ninguno' : 'no se pudieron leer'}</li>
+          <li>Página conectada a la cuenta: {page ? `${page.name} (tareas: ${page.tasks.join(', ') || 'ninguna'})` : facts.pages ? 'el token no la ve' : 'no se pudo leer'}</li>
+          <li>Páginas que ve el token: {facts.pages ? facts.pages.map((p) => p.name).join(', ') || 'ninguna' : 'no se pudieron leer'}</li>
+          <li>API: {facts.host} {facts.version}</li>
+        </ul>
+      </details>
+    </div>
+  );
 }
 
 function Bars({ rows, highlight = () => false, total }) {
@@ -110,6 +133,8 @@ export function MetricsView({ data }) {
       <p className="muted small">
         Si el alcance a quienes no te siguen es bajo, Instagram casi no te está mostrando a gente nueva y es difícil ganar seguidores.
       </p>
+
+      <Diagnosis diagnosis={data.diagnosis} />
 
       <div className="stat-grid">
         <div className="stat">
