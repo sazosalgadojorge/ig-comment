@@ -170,3 +170,34 @@ test('vistas: se separan con follow_type, el desglose que acepta Meta', async ()
   await buildAccountInsights({ days: 28, now: NOW, account, get });
   assert.equal(calls.find((c) => c.q.metric === 'views').q.breakdown, 'follow_type');
 });
+
+test('error 10: junta lo que se ve del token y dice la causa más probable', async () => {
+  const { diagnosisHints } = await import('../src/accountInsights.js');
+  const perms = (list) => list.map((permission) => ({ permission, status: 'granted' }));
+  const base = { igUserId: '1784', app: { name: 'Graph API Explorer' }, permissions: perms(['instagram_basic', 'instagram_manage_insights', 'pages_read_engagement']) };
+  // Sin la página conectada a la cuenta.
+  assert.equal(diagnosisHints({ ...base, pages: [{ name: 'Otra', tasks: ['ANALYZE'], igId: '999' }] })[0].kind, 'page');
+  // Con la página pero sin la tarea de ver estadísticas.
+  const tasks = diagnosisHints({ ...base, pages: [{ name: 'Doble S', tasks: ['MODERATE'], igId: '1784' }] });
+  assert.equal(tasks[0].kind, 'tasks');
+  assert.match(tasks[0].text, /Doble S/);
+  // Falta un permiso.
+  assert.equal(diagnosisHints({ ...base, permissions: perms(['instagram_basic']), pages: [{ name: 'Doble S', tasks: ['ANALYZE'], igId: '1784' }] })[0].kind, 'permission');
+  // Todo bien: menciona la app de Graph API Explorer.
+  const ok = diagnosisHints({ ...base, pages: [{ name: 'Doble S', tasks: ['ANALYZE', 'MODERATE'], igId: '1784' }] });
+  assert.equal(ok[0].kind, 'unknown');
+  assert.match(ok[0].text, /Graph API Explorer/);
+});
+
+test('error 10: solo entonces se revisa el token', async () => {
+  let asked = 0;
+  const tokenFacts = async () => { asked++; return { igUserId: '1784', app: null, permissions: [], pages: [] }; };
+  const fail10 = fakeGet((q) => { if (q.metric === 'online_followers') throw Object.assign(new Error('(#10) Application does not have permission for this action'), { status: 403, code: 10 }); return { data: [] }; });
+  const r = await buildAccountInsights({ days: 7, now: NOW, account, get: fail10.get, tokenFacts });
+  assert.equal(asked, 1);
+  assert.ok(r.diagnosis.hints.length >= 1);
+  const fine = fakeGet(() => ({ data: [] }));
+  const r2 = await buildAccountInsights({ days: 7, now: NOW, account, get: fine.get, tokenFacts });
+  assert.equal(asked, 1);
+  assert.equal(r2.diagnosis, null);
+});

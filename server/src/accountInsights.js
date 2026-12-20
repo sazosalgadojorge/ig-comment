@@ -1,7 +1,7 @@
 // Métricas de la cuenta (no de un reel): alcance a quienes no te siguen, seguidores nuevos por día,
 // a qué hora están conectados tus seguidores y de dónde son, qué edad y qué género tienen.
 // Solo lee. Cada bloque se pide por separado: si Meta rechaza uno, los demás se muestran igual.
-import { getAccountInfo, getUserInsights, isMock, memo } from './meta.js';
+import { getAccountInfo, getTokenFacts, getUserInsights, isMock, memo } from './meta.js';
 
 export const PERIODS = [7, 14, 28];
 const DAY_S = 24 * 3600;
@@ -22,6 +22,37 @@ export function friendlyMessage(e) {
 }
 // `meta` guarda el texto original de Meta, para que la pantalla diga la razón real y no solo «falta el permiso».
 const sectionError = (e) => ({ message: friendlyMessage(e), permission: isPermissionError(e), meta: e?.message || null, code: e?.code ?? null });
+
+// Qué explica un error 10 (Meta: «Application does not have permission for this action») según lo que se ve del
+// token. Meta lo devuelve cuando falta un permiso, cuando el usuario no tiene la tarea de analizar en la página de
+// Facebook conectada a la cuenta de Instagram, o cuando el token no ve esa página. Va de lo más seguro a lo menos.
+export const INSIGHTS_PERMISSIONS = ['instagram_basic', 'instagram_manage_insights', 'pages_read_engagement'];
+export function diagnosisHints(facts) {
+  const hints = [];
+  if (!facts) return hints;
+  const granted = new Set((facts.permissions || []).filter((p) => p.status === 'granted').map((p) => p.permission));
+  if (facts.permissions) {
+    const missing = INSIGHTS_PERMISSIONS.filter((p) => !granted.has(p));
+    if (missing.length) hints.push({ kind: 'permission', text: `Al token le falta: ${missing.join(', ')}.` });
+  }
+  if (facts.pages) {
+    const page = facts.pages.find((p) => p.igId && p.igId === facts.igUserId);
+    if (!page) {
+      hints.push({ kind: 'page', text: facts.pages.length
+        ? 'El token no ve la página de Facebook conectada a esta cuenta de Instagram (IG_USER_ID). Meta entrega alcance, horarios y audiencia solo si quien genera el token tiene acceso a esa página.'
+        : 'El token no ve ninguna página de Facebook. Meta entrega alcance, horarios y audiencia solo a través de la página conectada a la cuenta de Instagram: al generar el token, elige esa página.' });
+    } else if (!page.tasks.some((t) => ['ANALYZE', 'MANAGE'].includes(t))) {
+      hints.push({ kind: 'tasks', text: `En la página «${page.name}» tu usuario no tiene la tarea de ver estadísticas (ANALYZE); tiene: ${page.tasks.join(', ') || 'ninguna'}. Meta la pide para estas métricas.` });
+    }
+  }
+  if (!hints.length) {
+    const explorer = /explorer/i.test(facts.app?.name || '');
+    hints.push({ kind: 'unknown', text: explorer
+      ? 'Los permisos y la página se ven bien. El token se generó con la app «Graph API Explorer» de Meta, no con tu app; Meta puede restringirle algunas métricas. Generarlo desde tu propia app es lo próximo que probaría.'
+      : 'Los permisos y la página se ven bien, y Meta igual rechaza estas métricas. No se ve la causa desde aquí.' });
+  }
+  return hints;
+}
 
 // Resultados de un `total_value` con desglose: { FOLLOWER: 800, NON_FOLLOWER: 434 }.
 export function breakdownValues(res) {
@@ -91,7 +122,7 @@ export function ranked(res) {
 const DEMOGRAPHICS = ['country', 'age', 'gender'];
 
 // Arma todas las métricas con `get(path, query)` (inyectable para pruebas).
-export async function buildAccountInsights({ days = 28, now = Date.now(), account, get }) {
+export async function buildAccountInsights({ days = 28, now = Date.now(), account, get, tokenFacts = async () => null }) {
   const until = Math.floor(now / 1000);
   const since = until - days * DAY_S + 60; // un minuto de margen: Meta rechaza un inicio de más de 30 días
   const igId = account.user_id;
@@ -142,6 +173,9 @@ export async function buildAccountInsights({ days = 28, now = Date.now(), accoun
   ]);
 
   const failed = Object.values(errors);
+  // Con un error 10 de Meta en algún bloque, se junta lo que se puede revisar del token para decir por qué.
+  const denied = [...failed, reach?.splitError].some((e) => Number(e?.code) === 10);
+  const facts = denied ? await tokenFacts().catch(() => null) : null;
   return {
     account: { username: account.username, followers: account.followers_count ?? null, posts: account.media_count ?? null },
     range,
@@ -155,6 +189,7 @@ export async function buildAccountInsights({ days = 28, now = Date.now(), accoun
     // Todos los bloques fallaron por permisos: el token no tiene el permiso de métricas.
     missingPermission: failed.length === 5 + DEMOGRAPHICS.length && failed.every((e) => e.permission),
     tokenType: process.env.IG_USER_ID ? 'facebook' : 'instagram',
+    diagnosis: facts ? { facts, hints: diagnosisHints(facts) } : null,
     fetchedAt: new Date(now).toISOString(),
   };
 }
@@ -192,6 +227,6 @@ export function getAccountInsights({ days = 28, fresh = false } = {}) {
   return cache(String(d), async () => {
     const account = await getAccountInfo();
     const get = isMock() ? async (path, query) => mockGet(path, query) : (path, query) => getUserInsights(path.split('/')[0], query);
-    return buildAccountInsights({ days: d, account, get });
+    return buildAccountInsights({ days: d, account, get, tokenFacts: getTokenFacts });
   }, { fresh });
 }

@@ -133,6 +133,27 @@ export function getMe() {
   return meOnce;
 }
 
+// Para explicar un error 10 de Meta en las métricas: qué permisos tiene el token, con qué app se generó y qué
+// páginas de Facebook ve (con las tareas del usuario en cada una y la cuenta de Instagram conectada). Solo lee.
+export async function getTokenFacts() {
+  if (isMock() || isInstagramLoginToken()) return null;
+  const safe = (p) => p.then((v) => v, (e) => ({ error: e.message }));
+  const [permissions, app, pages] = await Promise.all([
+    safe(request(apiUrl('me/permissions'))),
+    safe(request(apiUrl('app', { fields: 'id,name' }))),
+    safe(getAll('me/accounts', { fields: 'name,tasks,instagram_business_account{id,username}', limit: '50' }, 4)),
+  ]);
+  return {
+    host: new URL(BASE).host,
+    version: VER,
+    igUserId: IG_ID,
+    app: app?.error ? null : { id: app.id, name: app.name },
+    permissions: permissions?.error ? null : (permissions.data || []).map((p) => ({ permission: p.permission, status: p.status })),
+    pages: Array.isArray(pages) ? pages.map((p) => ({ name: p.name, tasks: p.tasks || [], igId: p.instagram_business_account?.id || null, igUsername: p.instagram_business_account?.username || null })) : null,
+    errors: [permissions, app, pages].filter((x) => x?.error).map((x) => x.error),
+  };
+}
+
 // Datos básicos de la cuenta para la pestaña de métricas (seguidores y publicaciones de hoy).
 export function getAccountInfo() {
   if (isMock()) return Promise.resolve({ user_id: '1784000000000000', username: 'cuenta_demo', followers_count: 15120, media_count: 412 });
