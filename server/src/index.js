@@ -11,6 +11,8 @@ import { getAutomations, startAutomation, stopAutomation, stopAllAutomations, re
 import { getSettings, saveReel, removeReel, setLastMedia, saveSnapshots, sanitizeMedia, validMediaId } from './settings.js';
 import { getRules, getReposts, getCurrent, startRepost, getRepostMetrics, publicVideoPath } from './reposts.js';
 import { getSchedule, saveSchedule, runScheduleNow, startScheduler } from './repostSchedule.js';
+import { getCompare, addAccount, removeAccount } from './compare.js';
+import { getAccountInsights, friendlyMessage } from './accountInsights.js';
 import { getStoryReplies, saveConfig as saveStoryConfig, handleWebhook, verifySignature, webhookSecrets, startStoryReplies } from './storyReplies.js';
 import { getStoryInsightsView, setCapture, captureNow, startStoryInsights } from './storyInsights.js';
 import { subscribeMessagesWebhook, canSubscribeWebhooks } from './meta.js';
@@ -283,6 +285,18 @@ app.get('/api/reposts/schedule', wrap(async (req, res) => res.json(await getSche
 app.put('/api/reposts/schedule', wrap(async (req, res) => res.json(await saveSchedule(req.body))));
 app.post('/api/reposts/schedule/run', wrap(async (req, res) => res.json(await runScheduleNow())));
 
+// ---------- Comparar con otras cuentas (Business Discovery, server/src/compare.js) ----------
+app.get('/api/compare', wrap(async (req, res) => res.json(await getCompare({ fresh: req.query.fresh === '1' }))));
+app.post('/api/compare/accounts', wrap(async (req, res) => res.json(await addAccount(req.body?.username))));
+app.delete('/api/compare/accounts/:username', wrap(async (req, res) => res.json(await removeAccount(req.params.username))));
+// Métricas de la cuenta (server/src/accountInsights.js). ?days=7|14|28 · ?fresh=1 salta la caché de 10 min.
+app.get('/api/account-insights', wrap(async (req, res) => {
+  try {
+    res.json(await getAccountInsights({ days: req.query.days, fresh: req.query.fresh === '1' }));
+  } catch (e) {
+    throw Object.assign(new Error(friendlyMessage(e)), { status: e.status });
+  }
+}));
 // ---------- Historias: respuestas automáticas y métricas ----------
 const webhookInfo = () => {
   const base = (process.env.PUBLIC_URL || '').trim().replace(/\/$/, '');
