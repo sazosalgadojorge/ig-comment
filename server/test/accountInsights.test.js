@@ -201,3 +201,13 @@ test('error 10: solo entonces se revisa el token', async () => {
   assert.equal(asked, 1);
   assert.equal(r2.diagnosis, null);
 });
+
+test('error 10 sin página: ofrece el token de Unified login, que no necesita página', async () => {
+  const { diagnosisHints } = await import('../src/accountInsights.js');
+  const facts = { igUserId: '1784', app: { name: 'Graph API Explorer' }, pages: [],
+    permissions: ['instagram_basic', 'instagram_manage_insights', 'pages_read_engagement'].map((permission) => ({ permission, status: 'granted' })) };
+  const [hint] = diagnosisHints(facts);
+  assert.equal(hint.kind, 'page');
+  assert.match(hint.text, /Unified login/);
+  assert.match(hint.text, /no necesita página/);
+});
