@@ -221,3 +221,13 @@ test('visitas al perfil: total del período, y si Meta la rechaza solo falta ese
   assert.ok(r2.errors.profileViews);
   assert.equal(r2.missingPermission, false);
 });
+
+test('error 10 sin página: ofrece el token de Unified login, que no necesita página', async () => {
+  const { diagnosisHints } = await import('../src/accountInsights.js');
+  const facts = { igUserId: '1784', app: { name: 'Graph API Explorer' }, pages: [],
+    permissions: ['instagram_basic', 'instagram_manage_insights', 'pages_read_engagement'].map((permission) => ({ permission, status: 'granted' })) };
+  const [hint] = diagnosisHints(facts);
+  assert.equal(hint.kind, 'page');
+  assert.match(hint.text, /Unified login/);
+  assert.match(hint.text, /no necesita página/);
+});

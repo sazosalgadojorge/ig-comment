@@ -38,9 +38,13 @@ export function diagnosisHints(facts) {
   if (facts.pages) {
     const page = facts.pages.find((p) => p.igId && p.igId === facts.igUserId);
     if (!page) {
-      hints.push({ kind: 'page', text: facts.pages.length
-        ? 'El token no ve la página de Facebook conectada a esta cuenta de Instagram (IG_USER_ID). Meta entrega alcance, horarios y audiencia solo si quien genera el token tiene acceso a esa página.'
-        : 'El token no ve ninguna página de Facebook. Meta entrega alcance, horarios y audiencia solo a través de la página conectada a la cuenta de Instagram: al generar el token, elige esa página.' });
+      // Un token de usuario (p. ej. del Explorador de la API) llega a la cuenta por la página de Facebook. Sin página,
+      // el camino es el token de «API setup with Unified login» de la propia app, que no necesita página.
+      hints.push({ kind: 'page', text: (facts.pages.length
+        ? 'El token no ve una página de Facebook conectada a esta cuenta de Instagram (IG_USER_ID).'
+        : 'El token no ve ninguna página de Facebook.')
+        + ' Con un token de tu perfil personal (como el del Explorador de la API), Meta pide esa página para alcance, horarios y audiencia.'
+        + ' Si no quieres crear una página, genera el token en tu app, en «API setup with Unified login», con el permiso instagram_manage_insights: ese token no necesita página.' });
     } else if (!page.tasks.some((t) => ['ANALYZE', 'MANAGE'].includes(t))) {
       hints.push({ kind: 'tasks', text: `En la página «${page.name}» tu usuario no tiene la tarea de ver estadísticas (ANALYZE); tiene: ${page.tasks.join(', ') || 'ninguna'}. Meta la pide para estas métricas.` });
     }
