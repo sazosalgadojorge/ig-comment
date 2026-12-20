@@ -82,6 +82,18 @@ El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gi
 - `data/settings.json` guarda lo que escribes en la página (mensajes, botón, filtro, intervalo y la última publicación), así no hay que rellenar todo al reiniciar. El Modo prueba siempre empieza activado y el envío automático no se reactiva solo.
 - Envía solo a personas que comentaron pidiendo el enlace. Meta pide opt-in para escribir por mensajes.
 
+## Publicar y programar
+
+Pestaña **Publicar**. Sube un **reel**, una **foto**, un **carrusel** (2 a 10 fotos o videos) o una **historia**, escribe la descripción y elige **Publicar ahora** o **Programar** (día y hora de Chile, `REPOST_TZ`). Abajo están las programadas, con «Cancelar», y el historial con el enlace a Instagram; si una falla se puede reintentar o descartar. «Revisar sin publicar» revisa todo y el cupo de Meta sin publicar nada.
+
+- **Instagram no tiene agenda por API**: el servidor guarda la publicación en `data/publish.json` (en el volumen) y la publica él mismo a la hora. Sigue programada después de reiniciar o desplegar. Si el servidor estuvo apagado más de 12 h después de la hora, no la publica solo: queda como «No salió a su hora» para que decidas.
+- **Reinicios a mitad**: si se reinicia antes de pedirle a Meta que publique, se reintenta sola; si fue justo después, queda como fallida con el aviso de revisar en Instagram, para no publicarla dos veces.
+- **Archivos**: Meta descarga cada foto o video desde una URL pública. Los que subes quedan en `data/publish-media/` y se ofrecen en `PUBLIC_URL/publish-media/<nombre aleatorio>` hasta publicarse o cancelarse; después se borran (los que nadie usó, a las 24 h). **Sin `PUBLIC_URL` solo se puede publicar con enlaces https.**
+- **Lo que pide Meta** (la pantalla avisa antes de subir): fotos JPG de hasta 8 MB, entre 4:5 y 1.91:1 (PNG y WebP se convierten a JPG en el navegador; HEIC hay que exportarlo como JPG); reels de 3 s a 15 min y hasta 300 MB; historias de video hasta 60 s y 100 MB; carrusel recortado a la proporción del primero; descripción de hasta 2.200 caracteres y 30 hashtags.
+- **Lo que la API no permite**: historias con texto, stickers, música, enlaces o encuestas; filtros; música de la biblioteca de Instagram en reels; etiquetas de productos. Eso hay que hacerlo desde la app.
+- Cupo de Meta: 100 publicaciones por API cada 24 h (un carrusel cuenta como una; las resubidas también cuentan). Si está lleno, la publicación espera y se reintenta cada hora.
+- Requiere el permiso de publicar contenido: `instagram_business_content_publish` (o `instagram_content_publish` con token `EAA`), el mismo de la resubida.
+
 ## API del servidor
 
 | Método | Ruta | Descripción |
@@ -106,6 +118,11 @@ El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gi
 | GET | `/api/reposts/metrics` | Métricas del original y de cada resubida |
 | GET/PUT | `/api/reposts/schedule` | Resubida automática diaria `{enabled, time, dryRun, graduation, queue, hooks}` |
 | POST | `/api/reposts/schedule/run` | Revisar y resubir ahora, con las mismas reglas |
+| GET | `/api/publish` | Publicaciones programadas e historial |
+| POST | `/api/publish/media` | Sube una foto o video (el archivo tal cual en el cuerpo) |
+| POST | `/api/publish` | Publica o programa `{kind, items, caption, shareToFeed, thumbOffsetSec, when, scheduledLocal, dryRun}` |
+| POST | `/api/publish/:id/cancel` | Cancela una programada o descarta una fallida |
+| POST | `/api/publish/:id/retry` | Reintenta una fallida |
 
 ## Pruebas
 

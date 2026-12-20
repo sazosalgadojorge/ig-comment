@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import Reposts from './Reposts.jsx';
 import Brand from './Brand.jsx';
+import Publish from './Publish.jsx';
 import { Spinner, Welcome, StatusBar } from './Flash.jsx';
 import { matchesKeywords } from '../../server/src/keywords.js';
 
@@ -775,11 +776,13 @@ export default function App({ onLogout }) {
       <div className="tabs-row">
         <nav className="tabs" aria-label="Secciones">
           <button className={tab === 'dms' ? 'active' : ''} onClick={() => setTab('dms')}>DMs a comentarios</button>
+          <button className={tab === 'publish' ? 'active' : ''} onClick={() => setTab('publish')}>Publicar</button>
           <button className={tab === 'reposts' ? 'active' : ''} onClick={() => setTab('reposts')}>Resubir como reel de prueba</button>
         </nav>
         <button className="primary" onClick={() => { setTab('dms'); choosePost(); }} disabled={running}>+ Configurar reel</button>
       </div>
 
+      {tab === 'publish' && <Publish me={me} />}
       {tab === 'reposts' && <Reposts />}
 
       {tab === 'dms' && (

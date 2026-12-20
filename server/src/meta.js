@@ -232,7 +232,8 @@ export async function createReelContainer(igUserId, { videoUrl, caption, thumbOf
 export async function getContainerStatus(containerId) {
   if (isMock()) {
     const c = mockContainers.get(containerId);
-    return { status_code: c && Date.now() - c.at > 3000 ? 'FINISHED' : 'IN_PROGRESS' };
+    if (c?.error) return { status_code: 'ERROR', status: c.error };
+    return { status_code: c && Date.now() - c.at > (c.readyMs ?? 3000) ? 'FINISHED' : 'IN_PROGRESS' };
   }
   return request(apiUrl(containerId, { fields: 'status_code,status' }));
 }
@@ -242,8 +243,9 @@ export async function publishContainer(igUserId, containerId) {
   if (isMock()) {
     const c = mockContainers.get(containerId);
     const id = `mock_reel_${Date.now()}`;
+    const [mediaType, product] = MOCK_PUBLISHED[c?.mediaType] || ['VIDEO', 'REELS'];
     mockMedia.set(id, {
-      id, caption: c?.caption || '', media_type: 'VIDEO', media_product_type: 'REELS', comments_count: 0,
+      id, caption: c?.caption || '', media_type: mediaType, media_product_type: product, comments_count: 0,
       permalink: `https://www.instagram.com/reel/${id}/`, timestamp: new Date().toISOString(), media_url: 'https://example.com/mock.mp4',
     });
     return { id };
@@ -283,4 +285,28 @@ export async function getInsights(mediaId) {
     if (!Object.keys(out).length) throw e;
     return out;
   }
+}
+
+// ---------- Publicar fotos, carruseles, historias y reels (pestaña «Publicar», server/src/publish.js) ----------
+// Lo que la simulación guarda al publicar cada tipo de contenedor.
+const MOCK_PUBLISHED = { STORIES: ['IMAGE', 'STORY'], CAROUSEL: ['CAROUSEL_ALBUM', 'FEED'], IMAGE: ['IMAGE', 'FEED'], REELS: ['VIDEO', 'REELS'] };
+let mockSeq = 0;
+
+// Crea un contenedor con los parámetros tal cual los pide Meta (POST /{ig-user-id}/media); se omiten los vacíos.
+// En simulación, un enlace que contenga «mock-error» queda con estado ERROR, para probar los fallos.
+export async function createContainer(igUserId, params) {
+  const body = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== ''));
+  if (isMock()) {
+    const id = `mock_container_${Date.now()}_${++mockSeq}`;
+    const url = body.image_url || body.video_url || '';
+    mockContainers.set(id, {
+      at: Date.now(),
+      caption: body.caption,
+      mediaType: body.media_type || (body.image_url ? 'IMAGE' : 'VIDEO'),
+      readyMs: Number(process.env.MOCK_PROCESSING_MS ?? 1500),
+      error: /mock-error/.test(url) ? 'Simulado: Meta no pudo descargar el archivo' : '',
+    });
+    return { id };
+  }
+  return request(apiUrl(`${igUserId}/media`), { method: 'POST', body });
 }

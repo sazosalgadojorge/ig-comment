@@ -10,6 +10,7 @@ import { parseMessages } from './messages.js';
 import { getAutomations, startAutomation, stopAutomation, stopAllAutomations, resumeAutomation } from './automation.js';
 import { getSettings, saveReel, removeReel, setLastMedia, saveSnapshots, sanitizeMedia, validMediaId } from './settings.js';
 import { getRules, getReposts, getCurrent, startRepost, getRepostMetrics, publicVideoPath } from './reposts.js';
+import { listPosts, createPost, cancelPost, retryPost, saveUpload, deleteUpload, mediaFilePath, startPublishScheduler } from './publish.js';
 import { getSchedule, saveSchedule, runScheduleNow, startScheduler } from './repostSchedule.js';
 import { authRequired, isAuthenticated, checkPassword, createSessionToken, createSessionCookie, clearSessionCookie } from './auth.js';
 
@@ -46,6 +47,17 @@ app.get('/repost-video/:name', (req, res) => {
   const file = publicVideoPath(req.params.name);
   if (!file) return res.sendStatus(404);
   res.sendFile(file, { headers: { 'Content-Type': 'video/mp4', 'Cache-Control': 'no-store' } });
+});
+
+// Fotos y videos subidos en la pestaña «Publicar»: Meta los descarga de aquí al publicar.
+// Nombre aleatorio de 32 caracteres, imposible de adivinar; se borran al publicarse o cancelarse.
+const PUBLISH_TYPES = { jpg: 'image/jpeg', mp4: 'video/mp4', mov: 'video/quicktime' };
+app.get('/publish-media/:name', (req, res) => {
+  const file = mediaFilePath(req.params.name);
+  if (!file) return res.sendStatus(404);
+  res.sendFile(file, { headers: { 'Content-Type': PUBLISH_TYPES[req.params.name.split('.').pop()], 'Cache-Control': 'no-store' } }, (e) => {
+    if (e && !res.headersSent) res.sendStatus(404);
+  });
 });
 
 // ---------- Sesión ----------
@@ -251,6 +263,15 @@ app.post('/api/reposts', wrap(async (req, res) => {
 
 app.get('/api/reposts/metrics', wrap(async (req, res) => res.json(await getRepostMetrics())));
 
+// ---------- Publicar y programar (server/src/publish.js) ----------
+app.get('/api/publish', wrap(async (req, res) => res.json(await listPosts())));
+// El archivo llega tal cual en el cuerpo (sin formulario), para no cargarlo entero en memoria.
+app.post('/api/publish/media', wrap(async (req, res) => res.json(await saveUpload(req))));
+app.delete('/api/publish/media/:name', wrap(async (req, res) => res.json(await deleteUpload(req.params.name))));
+app.post('/api/publish', wrap(async (req, res) => res.json(await createPost(req.body, { dryRun: req.body?.dryRun !== false }))));
+app.post('/api/publish/:id/cancel', wrap(async (req, res) => res.json(await cancelPost(req.params.id))));
+app.post('/api/publish/:id/retry', wrap(async (req, res) => res.json(await retryPost(req.params.id))));
+
 // Resubida automática diaria (server/src/repostSchedule.js).
 app.get('/api/reposts/schedule', wrap(async (req, res) => res.json(await getSchedule())));
 app.put('/api/reposts/schedule', wrap(async (req, res) => res.json(await saveSchedule(req.body))));
@@ -283,7 +304,10 @@ if (!local && !process.env.SESSION_SECRET) {
 }
 app.listen(port, host, () => {
   console.log(`Servidor en http://${host}:${port}${isMock() ? ' (datos simulados)' : ''}${authRequired() ? ' · con contraseña' : ''}`);
-  if (hasToken()) startScheduler();
+  if (hasToken()) {
+    startScheduler();
+    startPublishScheduler();
+  }
   if (/^(1|true|si|sí|yes)$/i.test((process.env.RESUME_AUTOMATION || '').trim())) {
     resumeAutomation().catch((e) => console.error(`No se pudo reactivar el envío automático: ${e.message}`));
   }
