@@ -92,6 +92,37 @@ Para no tocar el token del resto de la app, ponlo aparte en `COMPARE_ACCESS_TOKE
 
 Mientras la app de Meta esté en modo desarrollo, esto funciona para las personas con rol en la app (tú como administrador). Cuando el token de 60 días venza, repite los pasos 3 y 4.
 
+## Historias
+
+Pestaña «Historias». Dos partes, las dos apagadas hasta que las enciendas:
+
+### Respuesta automática por DM
+
+Le manda un DM a quien **te menciona en su historia** o **responde una historia tuya**. Cada tipo se enciende por separado, con variantes de mensaje (`{username}` se cambia por su usuario) y, para las respuestas, una palabra clave opcional.
+
+- Empieza en **Modo prueba**: registra qué habría enviado, sin enviar.
+- Meta solo deja escribirle a esa persona **dentro de las 24 h** siguientes; los avisos más viejos se saltan.
+- **Un DM por persona**: un aviso repetido de Meta se procesa una vez, y a la misma persona no se le vuelve a escribir hasta que pasen los días elegidos (1 a 30, por defecto 7), aunque te mencione otra vez.
+- Máximo `STORY_MAX_PER_HOUR` DMs por hora (por defecto 30) y la misma pausa entre mensajes que el resto (`SEND_DELAY_MS`). Si Meta limita, espera 15 min y reintenta mientras siga dentro de las 24 h.
+- La lista «Últimos avisos» muestra cada mención o respuesta que llegó y qué se hizo (enviado, en prueba, sin enviar y por qué, fallido).
+- Queda en `data/story-replies.json`. Los avisos que estaban en cola al reiniciar se retoman.
+
+Funciona con **avisos de Meta (webhook)**, no revisando la bandeja. Para activarlo:
+
+1. Variables en Railway: `PUBLIC_URL` (ya la tienes si resubes reels), `IG_WEBHOOK_VERIFY_TOKEN` (una cadena que inventas) y `IG_APP_SECRET` (en tu app de Meta: **Instagram → Configuración de la API con inicio de sesión de Instagram → Secreto de la app de Instagram**; si la firma no calza, prueba con el secreto de **Configuración → Básica** en `META_APP_SECRET`).
+2. En tu app de Meta: **Instagram → Webhooks** (o *Webhooks → Instagram*): URL de devolución `https://<tu-servicio>.up.railway.app/webhooks/instagram`, el mismo token de verificación, y suscribe el campo **`messages`**.
+3. La app de Meta tiene que estar en modo **Live** para que Meta mande avisos.
+4. Token `IGAA`: botón «Activar avisos en mi cuenta» en la pestaña (llama a `POST /me/subscribed_apps?subscribed_fields=messages`). Token `EAA`: se activa suscribiendo la página de Facebook conectada a la app.
+5. En la app de Instagram activa **«Permitir acceso a los mensajes»** (en los controles de mensajes, *Herramientas conectadas*; el lugar exacto cambia según la versión). Sin eso Meta no entrega los mensajes a la API.
+
+Permisos: los de mensajes que ya usas (`instagram_business_manage_messages`, o `instagram_manage_messages` con `EAA`). Las menciones solo llegan si la cuenta que te menciona es pública o te sigue.
+
+### Métricas de historias
+
+Meta entrega las métricas de una historia **solo mientras está activa (24 h)**. Con «Guardar métricas cada hora» encendido, el servidor pide tus historias activas cada hora y guarda: alcance, vistas, respuestas, compartidas, visitas al perfil, seguidores, y cuántos **salieron**, pasaron a la **siguiente** o **volvieron** (con el % sobre el alcance). Así quedan después de que la historia vence. Con menos de 5 vistas Meta no muestra métricas. Queda en `data/story-insights.json`.
+
+Requiere el permiso de métricas: `instagram_business_manage_insights` (o `instagram_manage_insights` + `pages_read_engagement` con `EAA`).
+
 ## Uso rápido (sin token, datos simulados)
 
 ```bash
@@ -147,6 +178,12 @@ El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gi
 | GET | `/api/compare` | Tu cuenta y las de la lista con sus números, el historial y si el token sirve (`?fresh=1` salta la caché de 30 min) |
 | POST | `/api/compare/accounts` | Agrega `{username}` (también acepta `@usuario` o un enlace); la revisa en Meta antes de guardarla |
 | DELETE | `/api/compare/accounts/:username` | Quita la cuenta y su historial |
+| GET | `/api/stories` | Historias: configuración, últimos avisos, métricas guardadas y estado del webhook |
+| PUT | `/api/stories/replies` | Guarda la respuesta automática `{enabled, dryRun, cooldownDays, mention, reply}` |
+| POST | `/api/stories/subscribe` | Suscribe tu cuenta a los avisos de mensajes (token `IGAA`) |
+| PUT | `/api/stories/insights` | Enciende o apaga la captura de métricas `{enabled}` |
+| POST | `/api/stories/insights/run` | Captura las métricas ahora |
+| GET / POST | `/webhooks/instagram` | Verificación y avisos de Meta (firmados con `X-Hub-Signature-256`) |
 
 ## Pruebas
 
@@ -175,7 +212,9 @@ Así el envío automático sigue aunque apagues la Mac.
    | `IG_API_VERSION` | `v23.0` |
    | `SEND_DELAY_MS` | `3000` |
    | `RESUME_AUTOMATION` | `1` (reactiva el automático tras cada despliegue o reinicio) |
-   | `PUBLIC_URL` | la URL del servicio, p. ej. `https://<tu-servicio>.up.railway.app` (respaldo para resubir reels) |
+   | `PUBLIC_URL` | la URL del servicio, p. ej. `https://<tu-servicio>.up.railway.app` (respaldo para resubir reels y avisos de historias) |
+   | `IG_WEBHOOK_VERIFY_TOKEN` | una cadena que inventas, la misma que pones en el webhook de tu app de Meta (historias) |
+   | `IG_APP_SECRET` | el secreto de la app de Instagram, para verificar los avisos de Meta (historias) |
 
 4. **Settings → Networking → Generate Domain** para obtener la URL. Entra con `APP_PASSWORD`.
 5. **Pasa el registro de la Mac**: en la app local, «Descargar respaldo»; en la de Railway, «Importar respaldo». Solo agrega lo que falta, nunca pisa ni borra. Sin esto, quienes ya recibieron mensaje volverían a aparecer como enviables.
