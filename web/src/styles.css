@@ -500,3 +500,9 @@ fieldset.field { border: 1px solid var(--border); border-radius: var(--radius-sm
 @media (max-width: 640px) {
   .stat-grid, .demo-grid { grid-template-columns: 1fr; }
 }
+/* ---------- Comparar cuentas ---------- */
+.spark { color: var(--accent); vertical-align: middle; }
+.metrics th button.link { font: inherit; color: inherit; padding: 0; }
+.compare-add input { flex: 1 1 220px; width: auto; }
+.metrics tr.own td { background: var(--surface-2); font-weight: 600; }
+@media (max-width: 640px) { .metrics .opt { display: none; } }

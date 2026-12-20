@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import Reposts from './Reposts.jsx';
 import AccountMetrics from './AccountMetrics.jsx';
+import Compare from './Compare.jsx';
 import Brand from './Brand.jsx';
 import { Spinner, Welcome, StatusBar } from './Flash.jsx';
 import { matchesKeywords } from '../../server/src/keywords.js';
@@ -778,12 +779,14 @@ export default function App({ onLogout }) {
           <button className={tab === 'dms' ? 'active' : ''} onClick={() => setTab('dms')}>DMs a comentarios</button>
           <button className={tab === 'reposts' ? 'active' : ''} onClick={() => setTab('reposts')}>Resubir como reel de prueba</button>
           <button className={tab === 'account' ? 'active' : ''} onClick={() => setTab('account')}>Métricas de la cuenta</button>
+          <button className={tab === 'compare' ? 'active' : ''} onClick={() => setTab('compare')}>Comparar cuentas</button>
         </nav>
         <button className="primary" onClick={() => { setTab('dms'); choosePost(); }} disabled={running}>+ Configurar reel</button>
       </div>
 
       {tab === 'reposts' && <Reposts />}
       {tab === 'account' && <AccountMetrics />}
+      {tab === 'compare' && <Compare />}
 
       {tab === 'dms' && (
       <>
