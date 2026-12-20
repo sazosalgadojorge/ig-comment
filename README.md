@@ -151,6 +151,8 @@ Abre http://localhost:5180. Nada se envía ni se llama a Meta.
 3. Copia `.env.example` a `.env` y pon el token en `IG_ACCESS_TOKEN`.
    - Si el token empieza con `EAA` (Facebook / usuario del sistema, caso de apps con login unificado), pon también `IG_USER_ID` con el ID de la cuenta de Instagram. Se obtiene con `GET https://graph.facebook.com/v23.0/me/assigned_instagram_accounts`. Permisos: `instagram_basic`, `instagram_manage_comments`, `instagram_manage_messages` (y `instagram_manage_insights` + `pages_read_engagement` para las métricas de la cuenta).
    - Si empieza con `IGAA`, deja `IG_USER_ID` vacío.
+   - El panel «Instagram API setup with Unified login» (caso de uso de Instagram) entrega un token `EAA`: va con `IG_USER_ID` y usa los permisos `instagram_*` de Facebook (para las métricas, `instagram_manage_insights`, no `instagram_business_manage_insights`). Al arrancar, el registro dice si el token funciona y qué permiso le falta.
+   - Si el token empieza con `IGAA`, la app ignora `IG_USER_ID` aunque esté puesto.
 4. `npm install && npm run dev` y abre http://localhost:5180.
 
 El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gitignore`).
