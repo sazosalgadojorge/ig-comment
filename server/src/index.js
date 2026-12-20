@@ -2,7 +2,7 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
-import { getMe, listMedia, listMediaPage, listComments, isMock, tokenSetup } from './meta.js';
+import { getMe, listMedia, listMediaPage, listComments, isMock, tokenSetup, missingPermissions, NEEDED_PERMISSIONS } from './meta.js';
 import { getLog, record, remove, isDone, importEntries } from './store.js';
 import { createJob, getJob, cancelJob } from './jobs.js';
 import { annotateComments, parseKeywords, isReplied } from './comments.js';
@@ -121,7 +121,12 @@ function checkToken() {
   console.log(`Token de ${t.kind === 'instagram' ? 'Instagram Login' : 'Facebook'}: se usa ${t.host} con ${t.path}.`);
   for (const n of t.notes) console.warn(n);
   getMe()
-    .then((me) => console.log(`Token OK: conectado como @${me.username}.`))
+    .then((me) => {
+      console.log(`Token OK: conectado como @${me.username}.`);
+      return missingPermissions().then((missing) => {
+        if (missing?.length) console.warn(`Al token le faltan permisos: ${missing.map((p) => `${p} (${NEEDED_PERMISSIONS[p]})`).join(', ')}. Agrégalos al caso de uso de Instagram en tu app de Meta y genera el token de nuevo.`);
+      }, () => {}); // si Meta no deja consultar los permisos, no se avisa nada
+    })
     .catch((e) => console.error(`El token no funciona (${e.message}). El servidor sigue funcionando, pero nada que hable con Instagram va a andar hasta corregirlo. Revisa IG_ACCESS_TOKEN${t.kind === 'facebook' ? ' e IG_USER_ID' : ''} en Railway.`));
 }
 const wrap = (fn) => (req, res) =>

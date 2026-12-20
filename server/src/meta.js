@@ -11,6 +11,23 @@ export const isInstagramLoginToken = (token = TOKEN()) => /^IG/.test(token);
 const IG_ID = isInstagramLoginToken() ? '' : (process.env.IG_USER_ID || '').trim();
 const BASE = process.env.META_BASE_URL || (IG_ID ? 'https://graph.facebook.com' : 'https://graph.instagram.com');
 
+// Permisos que tiene el token, para avisar al arrancar cuál falta (GET /me/permissions; solo token de Facebook/EAA).
+// Con el login unificado (token EAA del panel «Instagram API setup with Unified login») las métricas piden
+// instagram_manage_insights; instagram_business_manage_insights es de Instagram Login (IGAA) y ahí no sirve.
+export const NEEDED_PERMISSIONS = {
+  instagram_basic: 'leer la cuenta y las publicaciones',
+  instagram_manage_comments: 'leer y responder comentarios',
+  instagram_manage_messages: 'mandar DMs',
+  instagram_content_publish: 'publicar y resubir',
+  instagram_manage_insights: 'ver métricas',
+};
+export async function missingPermissions() {
+  if (isMock() || isInstagramLoginToken()) return null;
+  const res = await request(apiUrl('me/permissions'));
+  const granted = new Set((res.data || []).filter((p) => p.status === 'granted').map((p) => p.permission));
+  return Object.keys(NEEDED_PERMISSIONS).filter((p) => !granted.has(p));
+}
+
 // Para el registro al arrancar: qué tipo de token hay y a dónde se llama (nunca el token).
 export function tokenSetup(env = process.env) {
   const token = (env.IG_ACCESS_TOKEN || '').trim();
