@@ -11,6 +11,7 @@ import { getAutomations, startAutomation, stopAutomation, stopAllAutomations, re
 import { getSettings, saveReel, removeReel, setLastMedia, saveSnapshots, sanitizeMedia, validMediaId } from './settings.js';
 import { getRules, getReposts, getCurrent, startRepost, getRepostMetrics, publicVideoPath } from './reposts.js';
 import { getSchedule, saveSchedule, runScheduleNow, startScheduler } from './repostSchedule.js';
+import { getCompare, addAccount, removeAccount } from './compare.js';
 import { authRequired, isAuthenticated, checkPassword, createSessionToken, createSessionCookie, clearSessionCookie } from './auth.js';
 
 const app = express();
@@ -255,6 +256,11 @@ app.get('/api/reposts/metrics', wrap(async (req, res) => res.json(await getRepos
 app.get('/api/reposts/schedule', wrap(async (req, res) => res.json(await getSchedule())));
 app.put('/api/reposts/schedule', wrap(async (req, res) => res.json(await saveSchedule(req.body))));
 app.post('/api/reposts/schedule/run', wrap(async (req, res) => res.json(await runScheduleNow())));
+
+// ---------- Comparar con otras cuentas (Business Discovery, server/src/compare.js) ----------
+app.get('/api/compare', wrap(async (req, res) => res.json(await getCompare({ fresh: req.query.fresh === '1' }))));
+app.post('/api/compare/accounts', wrap(async (req, res) => res.json(await addAccount(req.body?.username))));
+app.delete('/api/compare/accounts/:username', wrap(async (req, res) => res.json(await removeAccount(req.params.username))));
 
 // En producción local, sirve el frontend compilado.
 const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');

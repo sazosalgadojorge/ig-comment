@@ -54,6 +54,30 @@ En la misma pestaña. Armas una **cola** de reels y una lista de **ganchos** (pr
 - Si el cupo de 24 h o las 4 h entre resubidas no dejan, espera y reintenta ese mismo día; si Meta falla, reintenta cada hora (hasta 3 veces). Los reels que no se pueden (menos de 7 días, recién resubidos, sin ganchos nuevos, sin video) se saltan y se muestra por qué.
 - Queda en `data/repost-schedule.json` y sigue activa después de reiniciar el servidor (hasta que la apagues).
 
+## Comparar cuentas
+
+Pestaña **Comparar cuentas**: tus números públicos al lado de otras cuentas que agregues por usuario (otros DJs o productores).
+
+- **Qué muestra:** seguidores, publicaciones en los últimos 30 días, y vistas (reels), me gusta y comentarios promedio de sus últimas 25 publicaciones, más la interacción ((me gusta + comentarios) ÷ seguidores). Se puede ordenar por cualquier columna.
+- **Historial:** cada vez que se abre la pestaña se guarda una foto del día de cada cuenta en `data/compare.json` (una por día, hasta un año). De ahí salen las columnas «7 días» y «30 días» (cambio de seguidores) y la tendencia, así que se llenan con el uso.
+- **Qué no muestra:** alcance, audiencia, de dónde son los seguidores ni nada privado de otras cuentas. Meta no lo entrega.
+- **Límites de Meta:** solo cuentas profesionales (Business o Creator); las personales y las con restricción de edad no aparecen. Si una cuenta oculta los me gusta, su interacción queda en blanco. Cada cuenta se consulta como máximo cada 30 minutos («Actualizar números» lo fuerza), porque estas consultas cuentan contra el límite por hora de tu cuenta. Hasta 20 cuentas.
+
+### Token para comparar (Business Discovery)
+
+Usa [Business Discovery](https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/business_discovery), que Meta solo ofrece en la API con **inicio de sesión de Facebook**: necesita un token que empiece con `EAA` y el ID de tu cuenta de Instagram. Con un token `IGAA` (Instagram Login) la pestaña lo avisa y deja armar la lista igual.
+
+Para no tocar el token del resto de la app, ponlo aparte en `COMPARE_ACCESS_TOKEN` y `COMPARE_IG_USER_ID`. Si no están, se usan `IG_ACCESS_TOKEN` e `IG_USER_ID`.
+
+1. Tu Instagram tiene que ser profesional y estar **vinculado a una página de Facebook** que administres (Instagram → Configuración → Centro de cuentas, o en la página de Facebook → Configuración → Cuentas vinculadas).
+2. En [Meta for Developers](https://developers.facebook.com/), en tu app, agrega el producto o caso de uso de **Instagram con inicio de sesión de Facebook** (Facebook Login for Business).
+3. Abre el [Explorador de la API Graph](https://developers.facebook.com/tools/explorer/), elige tu app y en «Permisos» marca `instagram_basic`, `instagram_manage_insights`, `pages_read_engagement` y `pages_show_list`. Si tu rol en la página viene de un Business Manager, agrega también `ads_read`. Toca **Generate Access Token** y acepta con el usuario de Facebook que administra la página.
+4. Ese token dura alrededor de una hora. Pégalo en el [Depurador de tokens](https://developers.facebook.com/tools/debug/accesstoken/) y toca **Extend Access Token** para uno de unos 60 días (o crea un token de usuario del sistema en el Business Manager, que no vence).
+5. Saca el ID de Instagram en el Explorador: `GET me/accounts` (da el id de tu página) y luego `GET {id-de-la-página}?fields=instagram_business_account`. El número de `instagram_business_account.id` es el ID.
+6. En Railway → Variables pon `COMPARE_ACCESS_TOKEN` (el `EAA…` largo) y `COMPARE_IG_USER_ID` (el ID). Railway redespliega solo.
+
+Mientras la app de Meta esté en modo desarrollo, esto funciona para las personas con rol en la app (tú como administrador). Cuando el token de 60 días venza, repite los pasos 3 y 4.
+
 ## Uso rápido (sin token, datos simulados)
 
 ```bash
@@ -106,6 +130,9 @@ El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gi
 | GET | `/api/reposts/metrics` | Métricas del original y de cada resubida |
 | GET/PUT | `/api/reposts/schedule` | Resubida automática diaria `{enabled, time, dryRun, graduation, queue, hooks}` |
 | POST | `/api/reposts/schedule/run` | Revisar y resubir ahora, con las mismas reglas |
+| GET | `/api/compare` | Tu cuenta y las de la lista con sus números, el historial y si el token sirve (`?fresh=1` salta la caché de 30 min) |
+| POST | `/api/compare/accounts` | Agrega `{username}` (también acepta `@usuario` o un enlace); la revisa en Meta antes de guardarla |
+| DELETE | `/api/compare/accounts/:username` | Quita la cuenta y su historial |
 
 ## Pruebas
 
@@ -129,6 +156,8 @@ Así el envío automático sigue aunque apagues la Mac.
    | `SESSION_SECRET` | una cadena aleatoria larga (si falta, las sesiones se pierden en cada reinicio) |
    | `IG_ACCESS_TOKEN` | el token (mismo que en `.env`) |
    | `IG_USER_ID` | el ID de la cuenta de Instagram |
+   | `COMPARE_ACCESS_TOKEN` | opcional: token de Facebook (`EAA…`) solo para «Comparar cuentas» |
+   | `COMPARE_IG_USER_ID` | opcional: el ID de tu cuenta de Instagram para ese token |
    | `IG_API_VERSION` | `v23.0` |
    | `SEND_DELAY_MS` | `3000` |
    | `RESUME_AUTOMATION` | `1` (reactiva el automático tras cada despliegue o reinicio) |

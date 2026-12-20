@@ -72,4 +72,7 @@ export const api = {
   repostSchedule: () => call('/reposts/schedule'),
   saveRepostSchedule: (body) => call('/reposts/schedule', { method: 'PUT', body }),
   runRepostSchedule: () => call('/reposts/schedule/run', { method: 'POST' }),
+  compare: ({ fresh = false } = {}) => call(`/compare${fresh ? '?fresh=1' : ''}`),
+  addCompareAccount: (username) => call('/compare/accounts', { method: 'POST', body: { username } }),
+  removeCompareAccount: (username) => call(`/compare/accounts/${encodeURIComponent(username)}`, { method: 'DELETE' }),
 };

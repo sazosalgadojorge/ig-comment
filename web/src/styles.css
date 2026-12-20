@@ -475,3 +475,10 @@ fieldset.field { border: 1px solid var(--border); border-radius: var(--radius-sm
 .statusbar .live { animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .statusbar .live { animation: none; } }
+
+/* ---------- Comparar cuentas ---------- */
+.spark { color: var(--accent); vertical-align: middle; }
+.metrics th button.link { font: inherit; color: inherit; padding: 0; }
+.compare-add input { flex: 1 1 220px; width: auto; }
+.metrics tr.own td { background: var(--surface-2); font-weight: 600; }
+@media (max-width: 640px) { .metrics .opt { display: none; } }
