@@ -12,6 +12,8 @@ import { getSettings, saveReel, removeReel, setLastMedia, saveSnapshots, sanitiz
 import { getRules, getReposts, getCurrent, startRepost, getRepostMetrics, publicVideoPath } from './reposts.js';
 import { listPosts, createPost, cancelPost, retryPost, saveUpload, deleteUpload, mediaFilePath, startPublishScheduler } from './publish.js';
 import { getSchedule, saveSchedule, runScheduleNow, startScheduler } from './repostSchedule.js';
+import { getCompare, addAccount, removeAccount } from './compare.js';
+import { getAccountInsights, friendlyMessage } from './accountInsights.js';
 import { authRequired, isAuthenticated, checkPassword, createSessionToken, createSessionCookie, clearSessionCookie } from './auth.js';
 
 const app = express();
@@ -276,6 +278,19 @@ app.post('/api/publish/:id/retry', wrap(async (req, res) => res.json(await retry
 app.get('/api/reposts/schedule', wrap(async (req, res) => res.json(await getSchedule())));
 app.put('/api/reposts/schedule', wrap(async (req, res) => res.json(await saveSchedule(req.body))));
 app.post('/api/reposts/schedule/run', wrap(async (req, res) => res.json(await runScheduleNow())));
+
+// ---------- Comparar con otras cuentas (Business Discovery, server/src/compare.js) ----------
+app.get('/api/compare', wrap(async (req, res) => res.json(await getCompare({ fresh: req.query.fresh === '1' }))));
+app.post('/api/compare/accounts', wrap(async (req, res) => res.json(await addAccount(req.body?.username))));
+app.delete('/api/compare/accounts/:username', wrap(async (req, res) => res.json(await removeAccount(req.params.username))));
+// Métricas de la cuenta (server/src/accountInsights.js). ?days=7|14|28 · ?fresh=1 salta la caché de 10 min.
+app.get('/api/account-insights', wrap(async (req, res) => {
+  try {
+    res.json(await getAccountInsights({ days: req.query.days, fresh: req.query.fresh === '1' }));
+  } catch (e) {
+    throw Object.assign(new Error(friendlyMessage(e)), { status: e.status });
+  }
+}));
 
 // En producción local, sirve el frontend compilado.
 const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
