@@ -108,13 +108,13 @@ export async function buildAccountInsights({ days = 28, now = Date.now(), accoun
   const ins = (query) => get(`${igId}/insights`, query);
   const window = { period: 'day', since: String(since), until: String(until) };
 
-  // Demografía: con algunas versiones de la API hace falta `timeframe`; si Meta lo pide, se reintenta con él.
+  // Demografía: con algunas versiones de la API hace falta `timeframe`; si Meta rechaza la consulta, se reintenta con él.
   const demographic = (breakdown) => run(`demographics_${breakdown}`, async () => {
     const q = { metric: 'follower_demographics', period: 'lifetime', metric_type: 'total_value', breakdown };
     try {
       return ranked(await ins(q));
     } catch (e) {
-      if (e.status !== 400 || isPermissionError(e)) throw e;
+      if (!(e.status >= 400 && e.status < 500) || Number(e.code) === 190) throw e;
       return ranked(await ins({ ...q, timeframe: 'this_month' }));
     }
   });
@@ -131,7 +131,7 @@ export async function buildAccountInsights({ days = 28, now = Date.now(), accoun
         return { total, followers: null, nonFollowers: null, other: null, splitError: sectionError(e) };
       }
     }),
-    run('views', async () => splitByFollow(await ins({ ...window, metric: 'views', metric_type: 'total_value', breakdown: 'follower_type' }))),
+    run('views', async () => splitByFollow(await ins({ ...window, metric: 'views', metric_type: 'total_value', breakdown: 'follow_type' }))),
     run('follows', async () => {
       const by = breakdownValues(await ins({ ...window, metric: 'follows_and_unfollows', metric_type: 'total_value', breakdown: 'follow_type' }));
       return { follows: by.FOLLOWER ?? null, unfollows: by.NON_FOLLOWER ?? null };
@@ -167,7 +167,7 @@ function mockGet(path, q) {
     .toISOString().slice(0, 10) + 'T08:00:00+0000');
   switch (q.metric) {
     case 'reach': return tv(41200, 'follow_type', [['FOLLOWER', 30100], ['NON_FOLLOWER', 11100]]);
-    case 'views': return tv(96700, 'follower_type', [['FOLLOWER', 61500], ['NON_FOLLOWER', 35200]]);
+    case 'views': return tv(96700, 'follow_type', [['FOLLOWER', 61500], ['NON_FOLLOWER', 35200]]);
     case 'follows_and_unfollows': return tv(null, 'follow_type', [['FOLLOWER', 214], ['NON_FOLLOWER', 187]]);
     case 'follower_count': return { data: [{ name: q.metric, values: endTimes().map((t, i) => ({ end_time: t, value: 3 + ((i * 7) % 13) })) }] };
     case 'online_followers': return {

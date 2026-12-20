@@ -39,7 +39,7 @@ function SectionError({ error }) {
   // El mensaje de Meta tal cual, para saber la razón real (un error de «permiso» de Meta no siempre es por el token).
   const meta = error.meta && (error.permission || error.meta !== error.message) ? ` (Meta: ${error.meta})` : '';
   const why = error.permission
-    ? 'Meta rechazó esta consulta con un error de permiso. Como las otras métricas sí llegan, no es el permiso de tu token'
+    ? 'Meta no autoriza esta métrica con tu token. Si manejas la página de Facebook de la cuenta desde Business Manager (Meta Business Suite), Meta pide además el permiso ads_read'
     : error.message;
   return <p className="muted small">Meta no dio este dato: {why}{meta}.</p>;
 }
@@ -65,7 +65,7 @@ function PermissionHelp({ tokenType }) {
       <p><strong>Tu token no tiene el permiso de métricas de Instagram.</strong> Sin él, Meta no entrega estas cifras.</p>
       {tokenType === 'facebook' ? (
         <ol className="rules">
-          <li>En developers.facebook.com, abre tu app y agrega los permisos <code>instagram_manage_insights</code> y <code>pages_read_engagement</code>.</li>
+          <li>En developers.facebook.com, abre tu app y agrega los permisos <code>instagram_manage_insights</code> y <code>pages_read_engagement</code> (y <code>ads_read</code> si manejas la página de Facebook desde Business Manager).</li>
           <li>Genera un token nuevo (o el del usuario del sistema) marcando esos permisos además de los que ya tenías.</li>
           <li>Reemplaza <code>IG_ACCESS_TOKEN</code> en las variables de Railway (o en tu <code>.env</code>) y vuelve a cargar esta pestaña.</li>
         </ol>
