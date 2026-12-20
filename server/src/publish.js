@@ -1,0 +1,468 @@
+// Publicar y programar desde la app: reels, fotos, carruseles e historias (pestaña «Publicar»).
+// Instagram no tiene agenda por API: el servidor guarda cada publicación con su hora y la publica él mismo.
+// Los contenedores de Meta vencen a las 24 h, así que se crean recién al momento de publicar.
+// Registro en data/publish.json (con MOCK_META=1, en data/publish.mock.json, para no mezclar pruebas con lo real).
+// Archivos subidos en data/publish-media/: Meta los descarga desde PUBLIC_URL/publish-media/<nombre aleatorio>.
+import { randomBytes, randomUUID } from 'node:crypto';
+import { promises as fs, createWriteStream } from 'node:fs';
+import { Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import path from 'node:path';
+import { dataDir } from './store.js';
+import { isMock, getMe, getMedia, createContainer, getContainerStatus, publishContainer, getPublishingLimit, clearMediaCache } from './meta.js';
+import { timeZone } from './repostSchedule.js';
+
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+export const KINDS = ['reel', 'image', 'carousel', 'story'];
+export const MAX_CAPTION = 2200;
+export const MAX_HASHTAGS = 30;
+export const MAX_MENTIONS = 20;
+export const MAX_CAROUSEL = 10;
+export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+export const MAX_VIDEO_BYTES = 300 * 1024 * 1024;
+export const MAX_STORY_VIDEO_BYTES = 100 * 1024 * 1024;
+const MAX_AHEAD_DAYS = 60; // hasta cuándo se puede programar
+const LATE_LIMIT = 12 * HOUR; // si el servidor estuvo apagado más que esto después de la hora, no se publica solo
+const RETRY_MS = 15 * MINUTE;
+const MAX_ATTEMPTS = 3;
+const LIMIT_WAIT = HOUR; // cupo de Meta lleno: se vuelve a intentar en 1 h
+const ORPHAN_MS = DAY; // archivos subidos que nadie usó
+const FILE_NAME = /^[a-f0-9]{32}\.(jpg|mp4|mov)$/;
+
+const err = (message, status = 400) => Object.assign(new Error(message), { status });
+
+// ---------- Horas en la zona elegida (REPOST_TZ, por defecto America/Santiago) ----------
+// Diferencia entre la hora local de `tz` y UTC en ese instante, en ms.
+function offsetAt(ts, tz) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(ts)).map((x) => [x.type, x.value]));
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(ts / 1000) * 1000;
+}
+
+// «2026-12-21T19:00» en la zona `tz` → milisegundos UTC (o NaN si no es válido).
+export function zonedToUtc(local, tz = timeZone()) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(String(local || ''));
+  if (!m) return NaN;
+  const wall = Date.UTC(m[1], m[2] - 1, m[3], m[4], m[5]);
+  let ts = wall - offsetAt(wall, tz);
+  ts = wall - offsetAt(ts, tz); // segunda vuelta por si ese día cambia la hora (horario de verano)
+  return ts;
+}
+
+// ---------- Archivos ----------
+const mediaDir = path.join(dataDir, 'publish-media');
+const publicBase = () => (process.env.PUBLIC_URL || '').trim().replace(/\/$/, '');
+
+// Tipo real según los primeros bytes (no se confía en el nombre ni en lo que diga el navegador).
+export function sniff(head) {
+  if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return { type: 'image', ext: 'jpg' };
+  const box = head.subarray(4, 8).toString('latin1');
+  if (box === 'ftyp') {
+    const brand = head.subarray(8, 12).toString('latin1');
+    return { type: 'video', ext: brand === 'qt  ' ? 'mov' : 'mp4' };
+  }
+  if (['moov', 'wide', 'mdat', 'free'].includes(box)) return { type: 'video', ext: 'mov' };
+  if (head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { error: 'Instagram solo acepta fotos JPG. Esta es PNG.' };
+  if (head.subarray(4, 12).toString('latin1').startsWith('ftypheic') || head.subarray(8, 12).toString('latin1') === 'heic') return { error: 'Instagram solo acepta fotos JPG. Esta es HEIC.' };
+  return { error: 'Formato no admitido: sube una foto JPG o un video MP4 o MOV.' };
+}
+
+// Guarda lo que llega (un archivo, sin formulario) en data/publish-media con un nombre imposible de adivinar.
+export async function saveUpload(stream, { maxBytes = MAX_VIDEO_BYTES } = {}) {
+  await fs.mkdir(mediaDir, { recursive: true });
+  const tmp = path.join(mediaDir, `upload-${randomBytes(8).toString('hex')}.part`);
+  let size = 0;
+  let head = Buffer.alloc(0);
+  const counter = new Transform({
+    transform(chunk, enc, cb) {
+      size += chunk.length;
+      if (head.length < 16) head = Buffer.concat([head, chunk]).subarray(0, 16);
+      if (size > maxBytes) return cb(err('El archivo pesa más de 300 MB, el máximo de Instagram para videos.', 413));
+      cb(null, chunk);
+    },
+  });
+  try {
+    await pipeline(stream, counter, createWriteStream(tmp));
+    if (!size) throw err('El archivo llegó vacío.');
+    const kind = sniff(head);
+    if (kind.error) throw err(kind.error, 415);
+    if (kind.type === 'image' && size > MAX_IMAGE_BYTES) throw err('La foto pesa más de 8 MB, el máximo de Instagram.', 413);
+    const file = `${randomBytes(16).toString('hex')}.${kind.ext}`;
+    await fs.rename(tmp, path.join(mediaDir, file));
+    return { file, type: kind.type, size };
+  } catch (e) {
+    await fs.rm(tmp, { force: true }).catch(() => {});
+    throw e;
+  }
+}
+
+// Ruta del archivo para servirlo en /publish-media/<nombre> (Meta lo descarga de ahí), o null.
+export function mediaFilePath(name) {
+  return FILE_NAME.test(String(name)) ? path.join(mediaDir, name) : null;
+}
+
+export async function deleteUpload(name) {
+  const file = mediaFilePath(name);
+  if (!file) throw err('Archivo no válido');
+  const posts = await load();
+  if (posts.some((p) => KEEP_FILES.has(p.status) && p.items.some((i) => i.file === name))) throw err('Ese archivo es parte de una publicación: cancélala primero.', 409);
+  await fs.rm(file, { force: true });
+  return { ok: true };
+}
+
+// ---------- Validación ----------
+const countTags = (text, re) => (String(text).match(re) || []).length;
+
+export function checkCaption(caption, kind) {
+  const text = String(caption || '');
+  if (kind === 'story') return text.trim() ? 'Las historias publicadas por API no llevan texto. Escríbelo en la imagen o el video.' : '';
+  if (text.length > MAX_CAPTION) return `La descripción tiene ${text.length} caracteres (máximo ${MAX_CAPTION}).`;
+  if (countTags(text, /#[^\s#]+/g) > MAX_HASHTAGS) return `Instagram permite hasta ${MAX_HASHTAGS} hashtags.`;
+  if (countTags(text, /(^|[^\w])@[\w.]+/g) > MAX_MENTIONS) return `Instagram permite hasta ${MAX_MENTIONS} menciones (@).`;
+  return '';
+}
+
+// Limpia y revisa lo que manda la pantalla. Devuelve { post } listo para guardar o lanza un error con el motivo.
+export async function validatePost(input, { now = Date.now(), tz = timeZone(), fileInfo = statUpload } = {}) {
+  const v = input && typeof input === 'object' ? input : {};
+  const kind = KINDS.includes(v.kind) ? v.kind : null;
+  if (!kind) throw err('Elige qué quieres publicar: reel, foto, carrusel o historia.');
+  const raw = Array.isArray(v.items) ? v.items : [];
+  if (!raw.length) throw err('Agrega la foto o el video.');
+  if (raw.length > MAX_CAROUSEL) throw err(`Un carrusel lleva como máximo ${MAX_CAROUSEL} fotos o videos.`);
+
+  const items = [];
+  for (const [i, it] of raw.entries()) {
+    const n = raw.length > 1 ? ` ${i + 1}` : '';
+    if (it?.file) {
+      if (!mediaFilePath(it.file)) throw err(`El archivo${n} no es válido.`);
+      const info = await fileInfo(it.file);
+      if (!info) throw err(`El archivo${n} ya no está en el servidor: vuelve a subirlo.`);
+      items.push({ type: info.type, file: it.file, size: info.size });
+    } else if (it?.url) {
+      let url;
+      try {
+        url = new URL(String(it.url).trim());
+      } catch {
+        throw err(`El enlace${n} no es válido.`);
+      }
+      if (url.protocol !== 'https:') throw err(`El enlace${n} tiene que empezar con https:// (Meta lo descarga desde ahí).`);
+      if (!['image', 'video'].includes(it.type)) throw err(`Indica si el enlace${n} es foto o video.`);
+      items.push({ type: it.type, url: url.href.slice(0, 2000) });
+    } else {
+      throw err(`Falta el archivo o el enlace${n}.`);
+    }
+  }
+
+  const videos = items.filter((x) => x.type === 'video').length;
+  if (kind === 'reel' && (items.length !== 1 || videos !== 1)) throw err('Un reel es un solo video.');
+  if (kind === 'image' && (items.length !== 1 || videos !== 0)) throw err('Una foto es una sola imagen JPG. Para varias, elige Carrusel.');
+  if (kind === 'story' && items.length !== 1) throw err('Una historia es una sola foto o un solo video.');
+  if (kind === 'carousel' && items.length < 2) throw err('Un carrusel necesita al menos 2 fotos o videos.');
+  for (const it of items) {
+    if (it.type === 'video' && kind === 'story' && it.size > MAX_STORY_VIDEO_BYTES) throw err('Los videos de historia pueden pesar hasta 100 MB.');
+  }
+  if (items.some((x) => x.file) && !publicBase()) {
+    throw err('Para publicar archivos subidos falta PUBLIC_URL (la dirección pública de este servidor): Meta los descarga desde ahí. Otra opción: usa un enlace https.');
+  }
+
+  const caption = kind === 'story' ? '' : String(v.caption || '');
+  const captionError = checkCaption(v.caption, kind);
+  if (captionError) throw err(captionError);
+
+  let scheduledAt = now;
+  if (v.when === 'later') {
+    const ts = zonedToUtc(v.scheduledLocal, tz);
+    if (!Number.isFinite(ts)) throw err('Elige el día y la hora.');
+    if (ts < now + MINUTE) throw err('Esa hora ya pasó. Elige una hora futura.');
+    if (ts > now + MAX_AHEAD_DAYS * DAY) throw err(`Se puede programar hasta ${MAX_AHEAD_DAYS} días adelante.`);
+    scheduledAt = ts;
+  }
+
+  const shareToFeed = kind === 'reel' ? v.shareToFeed !== false : undefined;
+  let thumbOffsetMs;
+  if (kind === 'reel' && v.thumbOffsetSec !== '' && v.thumbOffsetSec != null) {
+    thumbOffsetMs = Math.round(Number(v.thumbOffsetSec) * 1000);
+    if (!(thumbOffsetMs >= 0 && thumbOffsetMs <= 15 * 60 * 1000)) throw err('El segundo de la portada no es válido.');
+  }
+
+  return {
+    post: {
+      kind, items, caption,
+      ...(shareToFeed !== undefined && { shareToFeed }),
+      ...(thumbOffsetMs !== undefined && { thumbOffsetMs }),
+      scheduledAt: new Date(scheduledAt).toISOString(),
+      now: v.when !== 'later',
+    },
+  };
+}
+
+async function statUpload(name) {
+  const file = mediaFilePath(name);
+  if (!file) return null;
+  try {
+    const st = await fs.stat(file);
+    return { type: name.endsWith('.jpg') ? 'image' : 'video', size: st.size };
+  } catch {
+    return null;
+  }
+}
+
+// ---------- Registro ----------
+// Estados: scheduled → publishing → published | failed | missed · canceled.
+// `phase` dice hasta dónde llegó una publicación en curso: si el servidor se reinicia antes de pedirle a Meta
+// que publique (`containers`), se vuelve a intentar; si ya se lo pidió (`publish`), no se repite, para no duplicar.
+const KEEP_FILES = new Set(['scheduled', 'publishing', 'failed', 'missed']);
+const fileName = () => path.join(dataDir, isMock() ? 'publish.mock.json' : 'publish.json');
+let cache = null;
+
+async function load() {
+  if (cache) return cache;
+  try {
+    cache = JSON.parse(await fs.readFile(fileName(), 'utf8'));
+    if (!Array.isArray(cache)) cache = [];
+  } catch {
+    cache = [];
+  }
+  let changed = false;
+  for (const p of cache) {
+    if (p.status !== 'publishing') continue;
+    changed = true;
+    if (p.phase === 'publish') {
+      Object.assign(p, { status: 'failed', step: '', error: 'El servidor se reinició justo cuando se publicaba. Revisa en Instagram si salió antes de reintentar.' });
+    } else {
+      Object.assign(p, { status: 'scheduled', step: '', notBefore: 0 }); // nada se publicó todavía: se reintenta solo
+    }
+  }
+  if (changed) await persist();
+  return cache;
+}
+
+let writes = Promise.resolve();
+function persist() {
+  const write = async () => {
+    await fs.mkdir(dataDir, { recursive: true });
+    const f = fileName();
+    await fs.writeFile(`${f}.tmp`, JSON.stringify(cache, null, 2));
+    await fs.rename(`${f}.tmp`, f);
+  };
+  writes = writes.then(write, write);
+  return writes;
+}
+
+// Solo para las pruebas: olvida lo cargado en memoria, como si el servidor se reiniciara.
+export function _reload() {
+  cache = null;
+}
+
+const view = (p) => ({ ...p });
+
+export async function listPosts() {
+  const posts = await load();
+  const scheduled = posts.filter((p) => p.status === 'scheduled' || p.status === 'publishing')
+    .sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt));
+  const history = posts.filter((p) => !scheduled.includes(p))
+    .sort((a, b) => Date.parse(b.doneAt || b.scheduledAt) - Date.parse(a.doneAt || a.scheduledAt))
+    .slice(0, 50);
+  return { scheduled: scheduled.map(view), history: history.map(view), timeZone: timeZone(), publicUrl: Boolean(publicBase()), mock: isMock() };
+}
+
+// Revisa (dryRun) o guarda una publicación. «Ahora» queda con la hora actual y el programador la toma de inmediato.
+export async function createPost(input, { dryRun = true, now = Date.now() } = {}) {
+  const { post } = await validatePost(input, { now });
+  const limit = await getPublishingLimit((await getMe()).user_id).catch(() => null);
+  if (dryRun) return { dryRun: true, ok: true, post, limit };
+  const posts = await load();
+  const entry = { id: randomUUID(), ...post, status: 'scheduled', createdAt: new Date(now).toISOString(), attempts: 0 };
+  delete entry.now;
+  posts.push(entry);
+  await persist();
+  if (post.now) setImmediate(() => tick().catch(() => {}));
+  return { ok: true, post: view(entry), limit };
+}
+
+async function dropFiles(p) {
+  for (const it of p.items) {
+    if (it.file) await fs.rm(path.join(mediaDir, it.file), { force: true }).catch(() => {});
+  }
+}
+
+// Cancelar una programada, o descartar una fallida (borra sus archivos).
+export async function cancelPost(id) {
+  const posts = await load();
+  const p = posts.find((x) => x.id === id);
+  if (!p) throw err('No existe', 404);
+  if (p.status === 'publishing') throw err('Ya se está publicando: no se puede cancelar.', 409);
+  if (!['scheduled', 'failed', 'missed'].includes(p.status)) throw err('Esa publicación ya terminó.', 409);
+  Object.assign(p, { status: 'canceled', doneAt: new Date().toISOString() });
+  await persist();
+  await dropFiles(p);
+  return view(p);
+}
+
+// Volver a intentar una fallida o atrasada: queda para publicarse ahora.
+export async function retryPost(id) {
+  const posts = await load();
+  const p = posts.find((x) => x.id === id);
+  if (!p) throw err('No existe', 404);
+  if (!['failed', 'missed'].includes(p.status)) throw err('Solo se puede reintentar una que falló o quedó atrasada.', 409);
+  for (const it of p.items) {
+    if (it.file && !(await statUpload(it.file))) throw err('El archivo ya no está en el servidor: crea la publicación de nuevo.', 409);
+  }
+  Object.assign(p, { status: 'scheduled', scheduledAt: new Date().toISOString(), attempts: 0, error: '', notBefore: 0, doneAt: undefined });
+  await persist();
+  setImmediate(() => tick().catch(() => {}));
+  return view(p);
+}
+
+// ---------- Publicar ----------
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const pollMs = () => (isMock() ? 100 : 10 * 1000);
+
+const urlOf = (it) => (it.file ? `${publicBase()}/publish-media/${it.file}` : it.url);
+const source = (it) => (it.type === 'video' ? { video_url: urlOf(it) } : { image_url: urlOf(it) });
+
+// Parámetros de cada contenedor según el tipo (ver «IG User Media» en la documentación de Meta).
+export function containerParams(p) {
+  if (p.kind === 'reel') {
+    return [{ media_type: 'REELS', ...source(p.items[0]), caption: p.caption, share_to_feed: p.shareToFeed !== false, thumb_offset: p.thumbOffsetMs }];
+  }
+  if (p.kind === 'image') return [{ ...source(p.items[0]), caption: p.caption }];
+  if (p.kind === 'story') return [{ media_type: 'STORIES', ...source(p.items[0]) }];
+  // Carrusel: un contenedor por foto o video (is_carousel_item) y uno final con `children`.
+  return p.items.map((it) => ({ ...(it.type === 'video' && { media_type: 'VIDEO' }), ...source(it), is_carousel_item: true }));
+}
+
+async function waitReady(containerId, p, label) {
+  const deadline = Date.now() + 10 * MINUTE;
+  while (Date.now() < deadline) {
+    const s = await getContainerStatus(containerId);
+    if (s.status_code === 'FINISHED') return;
+    if (s.status_code === 'ERROR' || s.status_code === 'EXPIRED') throw Object.assign(new Error(`Meta no pudo procesar ${label}: ${s.status || s.status_code}`), { final: true });
+    p.step = `Meta está procesando ${label}`;
+    await sleep(pollMs());
+  }
+  throw Object.assign(new Error(`Meta tardó más de 10 minutos en procesar ${label}`), { final: true });
+}
+
+function explain(e) {
+  if (e.code === 10 || e.code === 200 || /permission/i.test(e.message || '')) {
+    return `${e.message}. Falta el permiso de publicar contenido (instagram_business_content_publish, o instagram_content_publish con token EAA): vuelve a generar el token con ese permiso.`;
+  }
+  if (e.code === 9004 || /download|fetch|url/i.test(e.message || '')) {
+    return `${e.message}. Meta no pudo descargar el archivo: revisa que PUBLIC_URL sea la dirección pública de este servidor, o que el enlace se abra sin iniciar sesión.`;
+  }
+  return e.message;
+}
+
+// Errores de red, de Meta caído o de límite de uso: vale la pena reintentar.
+const transient = (e) => !e.final && (!e.status || e.status >= 500 || e.status === 429 || [1, 2, 4, 17, 32, 613].includes(e.code));
+
+async function publishOne(p) {
+  const { user_id: igUserId } = await getMe();
+  const limit = await getPublishingLimit(igUserId).catch(() => null);
+  if (limit?.total && limit.used >= limit.total) {
+    Object.assign(p, { status: 'scheduled', step: '', deferred: true, notBefore: Date.now() + LIMIT_WAIT, error: `Meta ya no permite más publicaciones por API hoy (${limit.used}/${limit.total} en 24 h). Se reintenta en 1 h.` });
+    return persist();
+  }
+  Object.assign(p, { status: 'publishing', phase: 'containers', step: 'Enviando a Meta', startedAt: new Date().toISOString(), attempts: (p.attempts || 0) + 1, error: '' });
+  await persist();
+  try {
+    const params = containerParams(p);
+    let containerId;
+    if (p.kind === 'carousel') {
+      const children = [];
+      for (const [i, c] of params.entries()) {
+        p.step = `Enviando a Meta ${i + 1} de ${params.length}`;
+        const { id } = await createContainer(igUserId, c);
+        await waitReady(id, p, `el elemento ${i + 1}`);
+        children.push(id);
+      }
+      ({ id: containerId } = await createContainer(igUserId, { media_type: 'CAROUSEL', children: children.join(','), caption: p.caption }));
+      await waitReady(containerId, p, 'el carrusel');
+    } else {
+      ({ id: containerId } = await createContainer(igUserId, params[0]));
+      await waitReady(containerId, p, p.items[0].type === 'video' ? 'el video' : 'la foto');
+    }
+    Object.assign(p, { phase: 'publish', step: 'Publicando' });
+    await persist();
+    const { id } = await publishContainer(igUserId, containerId);
+    const published = await getMedia(id).catch(() => ({}));
+    clearMediaCache();
+    Object.assign(p, {
+      status: 'published', phase: '', step: '', mediaId: id, permalink: published.permalink || '',
+      thumb: published.thumbnail_url || published.media_url || '', // miniatura de Instagram para el historial (vence en unos días)
+      doneAt: new Date().toISOString(),
+    });
+    await persist();
+    await dropFiles(p);
+  } catch (e) {
+    const message = explain(e);
+    if (p.phase === 'containers' && transient(e) && p.attempts < MAX_ATTEMPTS) {
+      Object.assign(p, { status: 'scheduled', phase: '', step: '', notBefore: Date.now() + RETRY_MS, error: `${message} (intento ${p.attempts} de ${MAX_ATTEMPTS}; se reintenta en 15 min)` });
+    } else {
+      const unsure = p.phase === 'publish' ? ' Revisa en Instagram si salió antes de reintentar.' : '';
+      Object.assign(p, { status: 'failed', phase: '', step: '', error: `${message}${unsure}`, doneAt: new Date().toISOString() });
+    }
+    await persist();
+  }
+}
+
+// Archivos subidos que ninguna publicación usa (p. ej. se subió y no se programó), después de 24 h.
+async function cleanOrphans(posts, now) {
+  let names;
+  try {
+    names = await fs.readdir(mediaDir);
+  } catch {
+    return;
+  }
+  const used = new Set(posts.filter((p) => KEEP_FILES.has(p.status)).flatMap((p) => p.items.map((i) => i.file)).filter(Boolean));
+  for (const name of names) {
+    if (used.has(name)) continue;
+    const file = path.join(mediaDir, name);
+    const st = await fs.stat(file).catch(() => null);
+    if (st && now - st.mtimeMs > ORPHAN_MS) await fs.rm(file, { force: true }).catch(() => {});
+  }
+}
+
+// Una vuelta del programador: publica, de a una, las que ya llegaron a su hora. Si ya hay una vuelta
+// en curso (p. ej. «Publicar ahora» mientras corre la de cada 30 s), se espera a que termine y se da otra.
+let inflight = null;
+let queued = null;
+export function tick(now) {
+  if (!inflight) {
+    inflight = pass(now ?? Date.now()).finally(() => { inflight = null; });
+    return inflight;
+  }
+  queued ||= inflight.catch(() => {}).then(() => {
+    queued = null;
+    return tick(now);
+  });
+  return queued;
+}
+
+async function pass(now) {
+  const posts = await load();
+  for (const p of posts) {
+    if (p.status !== 'scheduled') continue;
+    const at = Date.parse(p.scheduledAt);
+    if (at > now || (p.notBefore || 0) > now) continue;
+    if (now - at > LATE_LIMIT && !p.attempts && !p.deferred) {
+      Object.assign(p, { status: 'missed', error: 'No se publicó a su hora porque el servidor estaba apagado. Reintenta si todavía quieres publicarla.', doneAt: new Date(now).toISOString() });
+      await persist();
+      continue;
+    }
+    await publishOne(p);
+  }
+  await cleanOrphans(posts, now);
+}
+
+export function startPublishScheduler() {
+  const run = () => tick().catch((e) => console.error(`Publicar: ${e.message}`));
+  run();
+  return setInterval(run, 30 * 1000);
+}
