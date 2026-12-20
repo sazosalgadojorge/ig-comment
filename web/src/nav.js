@@ -34,3 +34,17 @@ export function screenFromHash(hash) {
 }
 
 export const hashFor = (screen) => (screen === DEFAULT_SCREEN ? '#/' : `#/${screen}`);
+
+// Grupos del menú lateral que cerraste. Se guardan en el navegador; el de la pantalla actual siempre se ve abierto.
+export function parseClosedGroups(raw) {
+  try {
+    const list = JSON.parse(raw || '[]');
+    return Array.isArray(list) ? list.filter((id) => GROUPS.some((g) => g.id === id)) : [];
+  } catch {
+    return [];
+  }
+}
+
+export const toggleGroup = (closed, id) => (closed.includes(id) ? closed.filter((x) => x !== id) : [...closed, id]);
+
+export const isGroupOpen = (closed, id, screen) => groupOf(screen)?.id === id || !closed.includes(id);
