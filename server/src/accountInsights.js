@@ -12,7 +12,15 @@ export function isPermissionError(e) {
 }
 
 // Error de un bloque para la pantalla: el mensaje de Meta y si es por falta de permiso.
-const sectionError = (e) => ({ message: e?.message || 'Error desconocido', permission: isPermissionError(e) });
+// Los mensajes más comunes de Meta, en palabras simples; el resto se muestra tal cual.
+export function friendlyMessage(e) {
+  const msg = e?.message || 'Error desconocido';
+  if (Number(e?.code) === 3006 || /not enough users/i.test(msg)) return 'Instagram todavía no tiene suficientes datos para mostrar esto.';
+  if (Number(e?.code) === 190) return 'El token de Instagram venció o no es válido: genera uno nuevo y actualiza IG_ACCESS_TOKEN.';
+  if (Number(e?.code) === 4 || Number(e?.code) === 17 || Number(e?.code) === 80002) return 'Meta limitó las consultas por un rato. Prueba «Actualizar» en unos minutos.';
+  return msg;
+}
+const sectionError = (e) => ({ message: friendlyMessage(e), permission: isPermissionError(e) });
 
 // Resultados de un `total_value` con desglose: { FOLLOWER: 800, NON_FOLLOWER: 434 }.
 export function breakdownValues(res) {

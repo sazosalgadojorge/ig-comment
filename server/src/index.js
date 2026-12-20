@@ -11,7 +11,7 @@ import { getAutomations, startAutomation, stopAutomation, stopAllAutomations, re
 import { getSettings, saveReel, removeReel, setLastMedia, saveSnapshots, sanitizeMedia, validMediaId } from './settings.js';
 import { getRules, getReposts, getCurrent, startRepost, getRepostMetrics, publicVideoPath } from './reposts.js';
 import { getSchedule, saveSchedule, runScheduleNow, startScheduler } from './repostSchedule.js';
-import { getAccountInsights } from './accountInsights.js';
+import { getAccountInsights, friendlyMessage } from './accountInsights.js';
 import { authRequired, isAuthenticated, checkPassword, createSessionToken, createSessionCookie, clearSessionCookie } from './auth.js';
 
 const app = express();
@@ -259,7 +259,11 @@ app.post('/api/reposts/schedule/run', wrap(async (req, res) => res.json(await ru
 
 // Métricas de la cuenta (server/src/accountInsights.js). ?days=7|14|28 · ?fresh=1 salta la caché de 10 min.
 app.get('/api/account-insights', wrap(async (req, res) => {
-  res.json(await getAccountInsights({ days: req.query.days, fresh: req.query.fresh === '1' }));
+  try {
+    res.json(await getAccountInsights({ days: req.query.days, fresh: req.query.fresh === '1' }));
+  } catch (e) {
+    throw Object.assign(new Error(friendlyMessage(e)), { status: e.status });
+  }
 }));
 
 // En producción local, sirve el frontend compilado.

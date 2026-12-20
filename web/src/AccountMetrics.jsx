@@ -1,17 +1,15 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
+import { bestHours, countryShares, EUROPE, pct, sum } from './accountMetricsData.js';
 
 // Métricas de la cuenta: si llegas a quienes no te siguen, cuántos seguidores ganas, a qué hora conviene
 // publicar y de dónde es tu audiencia (para ver si los anuncios a España/Europa suman gente).
 
 const PERIODS = [7, 14, 28];
-const EUROPE = new Set(['ES', 'PT', 'FR', 'IT', 'DE', 'GB', 'IE', 'NL', 'BE', 'LU', 'CH', 'AT', 'SE', 'NO', 'DK', 'FI', 'IS', 'PL', 'CZ', 'SK', 'HU', 'RO', 'BG', 'GR', 'HR', 'SI', 'RS', 'BA', 'ME', 'MK', 'AL', 'EE', 'LV', 'LT', 'UA', 'MT', 'CY', 'AD', 'MC']);
 const GENDER = { F: 'Mujeres', M: 'Hombres', U: 'Sin dato' };
 
 const fmt = (n) => (n == null ? '—' : Number(n).toLocaleString());
-const pct = (part, total) => (part == null || !total ? null : Math.round((part / total) * 100));
 const pctText = (part, total) => { const p = pct(part, total); return p == null ? '—' : `${p}%`; };
-const sum = (list) => (list || []).reduce((t, r) => t + (Number(r.value) || 0), 0);
 
 let regionNames = null;
 function countryName(code) {
@@ -33,6 +31,8 @@ const zoneName = () => {
   }
 };
 const hh = (h) => `${String(h).padStart(2, '0')}:00`;
+
+const NoData = () => <p className="muted small">Sin datos todavía (Meta los da a cuentas con 100 seguidores o más).</p>;
 
 function SectionError({ error }) {
   if (!error) return null;
@@ -66,7 +66,7 @@ function PermissionHelp({ tokenType }) {
         </ol>
       ) : (
         <ol className="rules">
-          <li>En developers.facebook.com, abre tu app &gt; Instagram &gt; Configuración de la API con inicio de sesión de Instagram y agrega el permiso <code>instagram_business_manage_insights</code>.</li>
+          <li>En developers.facebook.com, abre tu app, entra al caso de uso de Instagram (API con inicio de sesión de Instagram) y agrega el permiso <code>instagram_business_manage_insights</code>.</li>
           <li>Genera un token nuevo para tu cuenta con ese permiso además de los que ya tenías (comentarios, mensajes y publicar).</li>
           <li>Reemplaza <code>IG_ACCESS_TOKEN</code> en las variables de Railway (o en tu <code>.env</code>) y vuelve a cargar esta pestaña.</li>
         </ol>
@@ -86,15 +86,12 @@ export function MetricsView({ data }) {
   const maxDaily = Math.max(1, ...daily.map((d) => d.value));
 
   // Horas en la zona del navegador, con las 3 de más seguidores conectados.
-  const off = offsetHours();
-  const hours = data.online ? data.online.hoursUtc.map((value, utc) => ({ hour: (utc + off + 24) % 24, value })).sort((a, b) => a.hour - b.hour) : [];
-  const top = [...hours].sort((a, b) => b.value - a.value).slice(0, 3).map((h) => h.hour);
+  const { hours, top } = bestHours(data.online?.hoursUtc, offsetHours());
   const maxHour = Math.max(1, ...hours.map((h) => h.value));
 
   const countries = data.demographics?.country || [];
   const countryTotal = sum(countries);
-  const spain = countries.find((c) => c.key === 'ES')?.value;
-  const europe = sum(countries.filter((c) => EUROPE.has(c.key)));
+  const shares = countryShares(countries);
   const ages = data.demographics?.age || [];
   const genders = data.demographics?.gender || [];
 
@@ -103,6 +100,10 @@ export function MetricsView({ data }) {
       <p className="muted">
         @{data.account.username} · {fmt(data.account.followers)} seguidores hoy · últimos {data.range.days} días
         {' '}· actualizado {new Date(data.fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+      </p>
+
+      <p className="muted small">
+        Si el alcance a quienes no te siguen es bajo, Instagram casi no te está mostrando a gente nueva y es difícil ganar seguidores.
       </p>
 
       <div className="stat-grid">
@@ -147,7 +148,7 @@ export function MetricsView({ data }) {
       {hours.length > 0 ? (
         <>
           <p>
-            Tus seguidores están más conectados a las <strong>{[...top].sort((a, b) => a - b).map(hh).join(', ')}</strong>
+            Tus seguidores están más conectados a las <strong>{top.map(hh).join(', ')}</strong>
             <span className="muted small"> ({zoneName()}, promedio de {data.online.days} días)</span>. Publica un poco antes.
           </p>
           <div className="vbars hours" role="img" aria-label="Seguidores conectados por hora">
@@ -158,31 +159,35 @@ export function MetricsView({ data }) {
           </div>
           <div className="hours-axis muted small"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>
         </>
-      ) : !errors.online && <p className="muted small">Sin datos todavía.</p>}
+      ) : !errors.online && <p className="muted small">Sin datos todavía (Meta solo lo da a cuentas con 100 seguidores o más).</p>}
       <SectionError error={errors.online} />
 
       <h3 className="sub">De dónde son tus seguidores</h3>
-      {countries.length > 0 && (
+      {shares ? (
         <>
           <p>
-            España: <strong>{pctText(spain || 0, countryTotal)}</strong> · Europa: <strong>{pctText(europe, countryTotal)}</strong>
+            España: <strong>{shares.spain}%</strong> · Europa: <strong>{shares.europe}%</strong>
             <span className="muted small"> de los países que muestra Meta (los 45 principales)</span>
           </p>
           <Bars rows={countries.slice(0, 10).map((c) => ({ key: c.key, label: countryName(c.key), value: c.value }))}
             highlight={(k) => EUROPE.has(k)} total={countryTotal} />
         </>
-      )}
+      ) : !errors.demographics_country && <NoData />}
       <SectionError error={errors.demographics_country} />
 
       <div className="demo-grid">
         <div>
           <h3 className="sub">Edad</h3>
-          {ages.length > 0 && <Bars rows={[...ages].sort((a, b) => a.key.localeCompare(b.key)).map((a) => ({ key: a.key, label: a.key, value: a.value }))} total={sum(ages)} />}
+          {ages.length > 0
+            ? <Bars rows={[...ages].sort((a, b) => a.key.localeCompare(b.key)).map((a) => ({ key: a.key, label: a.key, value: a.value }))} total={sum(ages)} />
+            : !errors.demographics_age && <NoData />}
           <SectionError error={errors.demographics_age} />
         </div>
         <div>
           <h3 className="sub">Género</h3>
-          {genders.length > 0 && <Bars rows={genders.map((g) => ({ key: g.key, label: GENDER[g.key] || g.key, value: g.value }))} total={sum(genders)} />}
+          {genders.length > 0
+            ? <Bars rows={genders.map((g) => ({ key: g.key, label: GENDER[g.key] || g.key, value: g.value }))} total={sum(genders)} />
+            : !errors.demographics_gender && <NoData />}
           <SectionError error={errors.demographics_gender} />
         </div>
       </div>
@@ -203,6 +208,8 @@ export default function AccountMetrics() {
       setData(await api.accountInsights(d, fresh));
     } catch (e) {
       setError(e.message);
+      // No dejar a la vista cifras de otro período bajo el botón del período nuevo.
+      setData((prev) => (prev?.range?.days === d ? prev : null));
     } finally {
       setLoading(false);
     }
@@ -228,7 +235,11 @@ export default function AccountMetrics() {
       {!data && loading && <p className="muted">Pidiendo tus métricas a Instagram…</p>}
       {data?.missingPermission && <PermissionHelp tokenType={data.tokenType} />}
 
-      {data && !data.missingPermission && <MetricsView data={data} />}
+      {data && !data.missingPermission && (
+        <div className={loading ? 'is-loading' : ''} aria-busy={loading}>
+          <MetricsView data={data} />
+        </div>
+      )}
     </section>
   );
 }

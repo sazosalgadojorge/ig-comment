@@ -120,3 +120,20 @@ test('sin permiso de métricas: lo marca para mostrar qué hacer', async () => {
   // Con error de permiso la demografía no reintenta.
   assert.ok(!calls.some((c) => c.q.timeframe));
 });
+
+test('mensajes de Meta en palabras simples', async () => {
+  const { friendlyMessage } = await import('../src/accountInsights.js');
+  assert.match(friendlyMessage({ code: 3006, message: '(#3006) Not enough users' }), /suficientes datos/);
+  assert.match(friendlyMessage({ code: 190, message: 'Invalid OAuth access token' }), /token de Instagram venció/);
+  assert.match(friendlyMessage({ code: 4, message: 'Application request limit reached' }), /limitó las consultas/);
+  assert.equal(friendlyMessage({ code: 100, message: 'Otra cosa' }), 'Otra cosa');
+});
+
+test('un bloque sin suficientes datos se explica en español', async () => {
+  const get = async (path, q) => {
+    if (q.metric === 'online_followers') throw Object.assign(new Error('(#3006) Not enough users'), { status: 400, code: 3006 });
+    return { data: [] };
+  };
+  const r = await buildAccountInsights({ days: 7, now: NOW, account, get });
+  assert.match(r.errors.online.message, /suficientes datos/);
+});
