@@ -66,6 +66,43 @@ Pestaña «Descargas y fans». Reemplaza a Hypeddit con páginas propias para re
 - **Fans**: una fila por persona, uniendo a quienes dejaron datos con quienes comentaron tus reels y recibieron DM o respuesta desde FlashReply (sale del registro de envíos). Buscar, filtrar, exportar CSV y borrar los datos de alguien que lo pida. La app no lee tu bandeja de DMs, así que quien solo te escribió por mensaje no aparece. FlashReply no envía correos: la lista es para que la uses donde quieras.
 - «Traer título y carátula» usa el oEmbed público de SoundCloud (sin credenciales). En `MOCK_META=1` devuelve datos de ejemplo.
 - Queda en `data/gates.json` y `data/fans.json` (en Railway, dentro del volumen de `DATA_DIR`). El enlace que muestra la pestaña usa `PUBLIC_URL` si está, o el dominio desde el que abres la app.
+## Métricas de la cuenta
+
+Pestaña **Métricas de la cuenta** (solo lee, nada se publica). Para los últimos 7, 14 o 28 días muestra:
+
+- **Alcance y vistas de quienes no te siguen**: qué parte de tu alcance (`reach`, desglose `follow_type`) y de tus vistas (`views`, desglose `follower_type`) viene de cuentas que no te siguen.
+- **Seguidores en el período**: cuántos te siguieron y cuántos dejaron de seguirte (`follows_and_unfollows`).
+- **Seguidores nuevos por día** (`follower_count`): Meta da como mucho los últimos 30 días, sin el día de hoy.
+- **Mejor hora para publicar** (`online_followers`): seguidores conectados por hora, en la hora de quien mira la pantalla, con las 3 mejores marcadas.
+- **De dónde son tus seguidores** (`follower_demographics` por país, edad y género): % de España y de Europa entre los 45 países principales que entrega Meta.
+
+`follower_count` y `online_followers` solo existen para cuentas con 100 seguidores o más. Cada bloque se pide por separado: si Meta rechaza uno, los demás se muestran igual y la pantalla dice cuál faltó. Se guarda 10 minutos en memoria; «Actualizar» vuelve a pedirlo.
+
+Requiere el permiso de métricas: `instagram_business_manage_insights` (token `IGAA`) o `instagram_manage_insights` + `pages_read_engagement` (token `EAA`). Sin él, la pestaña explica cómo agregarlo.
+
+## Comparar cuentas
+
+Pestaña **Comparar cuentas**: tus números públicos al lado de otras cuentas que agregues por usuario (otros DJs o productores).
+
+- **Qué muestra:** seguidores, publicaciones en los últimos 30 días, y vistas (reels), me gusta y comentarios promedio de sus últimas 25 publicaciones, más la interacción ((me gusta + comentarios) ÷ seguidores). Se puede ordenar por cualquier columna.
+- **Historial:** cada vez que se abre la pestaña se guarda una foto del día de cada cuenta en `data/compare.json` (una por día, hasta un año). De ahí salen las columnas «7 días» y «30 días» (cambio de seguidores) y la tendencia, así que se llenan con el uso.
+- **Qué no muestra:** alcance, audiencia, de dónde son los seguidores ni nada privado de otras cuentas. Meta no lo entrega.
+- **Límites de Meta:** solo cuentas profesionales (Business o Creator); las personales y las con restricción de edad no aparecen. Si una cuenta oculta los me gusta, su interacción queda en blanco. Cada cuenta se consulta como máximo cada 30 minutos («Actualizar números» lo fuerza), porque estas consultas cuentan contra el límite por hora de tu cuenta. Hasta 20 cuentas.
+
+### Token para comparar (Business Discovery)
+
+Usa [Business Discovery](https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/business_discovery), que Meta solo ofrece en la API con **inicio de sesión de Facebook**: necesita un token que empiece con `EAA` y el ID de tu cuenta de Instagram. Con un token `IGAA` (Instagram Login) la pestaña lo avisa y deja armar la lista igual.
+
+Para no tocar el token del resto de la app, ponlo aparte en `COMPARE_ACCESS_TOKEN` y `COMPARE_IG_USER_ID`. Si no están, se usan `IG_ACCESS_TOKEN` e `IG_USER_ID`.
+
+1. Tu Instagram tiene que ser profesional y estar **vinculado a una página de Facebook** que administres (Instagram → Configuración → Centro de cuentas, o en la página de Facebook → Configuración → Cuentas vinculadas).
+2. En [Meta for Developers](https://developers.facebook.com/), en tu app, agrega el producto o caso de uso de **Instagram con inicio de sesión de Facebook** (Facebook Login for Business).
+3. Abre el [Explorador de la API Graph](https://developers.facebook.com/tools/explorer/), elige tu app y en «Permisos» marca `instagram_basic`, `instagram_manage_insights`, `pages_read_engagement` y `pages_show_list`. Si tu rol en la página viene de un Business Manager, agrega también `ads_read`. Toca **Generate Access Token** y acepta con el usuario de Facebook que administra la página.
+4. Ese token dura alrededor de una hora. Pégalo en el [Depurador de tokens](https://developers.facebook.com/tools/debug/accesstoken/) y toca **Extend Access Token** para uno de unos 60 días (o crea un token de usuario del sistema en el Business Manager, que no vence).
+5. Saca el ID de Instagram en el Explorador: `GET me/accounts` (da el id de tu página) y luego `GET {id-de-la-página}?fields=instagram_business_account`. El número de `instagram_business_account.id` es el ID.
+6. En Railway → Variables pon `COMPARE_ACCESS_TOKEN` (el `EAA…` largo) y `COMPARE_IG_USER_ID` (el ID). Railway redespliega solo.
+
+Mientras la app de Meta esté en modo desarrollo, esto funciona para las personas con rol en la app (tú como administrador). Cuando el token de 60 días venza, repite los pasos 3 y 4.
 
 ## Uso rápido (sin token, datos simulados)
 
@@ -79,9 +116,9 @@ Abre http://localhost:5180. Nada se envía ni se llama a Meta.
 ## Uso real
 
 1. Necesitas una cuenta de Instagram **profesional** y una app en [Meta for Developers](https://developers.facebook.com/) con el producto *Instagram API con Instagram Login*.
-2. Genera un token de acceso con los permisos de comentarios y mensajes (`instagram_business_basic`, `instagram_business_manage_comments`, `instagram_business_manage_messages`). Verifica los nombres exactos en la documentación de Meta, pueden cambiar.
+2. Genera un token de acceso con los permisos de comentarios y mensajes (`instagram_business_basic`, `instagram_business_manage_comments`, `instagram_business_manage_messages`), más `instagram_business_manage_insights` si quieres ver las métricas de la cuenta. Verifica los nombres exactos en la documentación de Meta, pueden cambiar.
 3. Copia `.env.example` a `.env` y pon el token en `IG_ACCESS_TOKEN`.
-   - Si el token empieza con `EAA` (Facebook / usuario del sistema, caso de apps con login unificado), pon también `IG_USER_ID` con el ID de la cuenta de Instagram. Se obtiene con `GET https://graph.facebook.com/v23.0/me/assigned_instagram_accounts`. Permisos: `instagram_basic`, `instagram_manage_comments`, `instagram_manage_messages`.
+   - Si el token empieza con `EAA` (Facebook / usuario del sistema, caso de apps con login unificado), pon también `IG_USER_ID` con el ID de la cuenta de Instagram. Se obtiene con `GET https://graph.facebook.com/v23.0/me/assigned_instagram_accounts`. Permisos: `instagram_basic`, `instagram_manage_comments`, `instagram_manage_messages` (y `instagram_manage_insights` + `pages_read_engagement` para las métricas de la cuenta).
    - Si empieza con `IGAA`, deja `IG_USER_ID` vacío.
 4. `npm install && npm run dev` y abre http://localhost:5180.
 
@@ -127,6 +164,9 @@ El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gi
 | GET | `/d/:slug` | Página pública de descarga (sin contraseña) |
 | POST | `/d/:slug/click/:action` | Cuenta un toque en `comment`, `like`, `repost` o `follow` |
 | GET / POST | `/d/:slug/download` | Cuenta la descarga, guarda los datos si aceptó y redirige al archivo |
+| GET | `/api/compare` | Tu cuenta y las de la lista con sus números, el historial y si el token sirve (`?fresh=1` salta la caché de 30 min) |
+| POST | `/api/compare/accounts` | Agrega `{username}` (también acepta `@usuario` o un enlace); la revisa en Meta antes de guardarla |
+| DELETE | `/api/compare/accounts/:username` | Quita la cuenta y su historial |
 
 ## Pruebas
 
@@ -150,6 +190,8 @@ Así el envío automático sigue aunque apagues la Mac.
    | `SESSION_SECRET` | una cadena aleatoria larga (si falta, las sesiones se pierden en cada reinicio) |
    | `IG_ACCESS_TOKEN` | el token (mismo que en `.env`) |
    | `IG_USER_ID` | el ID de la cuenta de Instagram |
+   | `COMPARE_ACCESS_TOKEN` | opcional: token de Facebook (`EAA…`) solo para «Comparar cuentas» |
+   | `COMPARE_IG_USER_ID` | opcional: el ID de tu cuenta de Instagram para ese token |
    | `IG_API_VERSION` | `v23.0` |
    | `SEND_DELAY_MS` | `3000` |
    | `RESUME_AUTOMATION` | `1` (reactiva el automático tras cada despliegue o reinicio) |

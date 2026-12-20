@@ -100,6 +100,20 @@ export function getMe() {
   return meOnce;
 }
 
+// Datos básicos de la cuenta para la pestaña de métricas (seguidores y publicaciones de hoy).
+export function getAccountInfo() {
+  if (isMock()) return Promise.resolve({ user_id: '1784000000000000', username: 'cuenta_demo', followers_count: 15120, media_count: 412 });
+  return IG_ID
+    ? request(apiUrl(IG_ID, { fields: 'id,username,followers_count,media_count' })).then(({ id, ...rest }) => ({ user_id: id, ...rest }))
+    : request(apiUrl('me', { fields: 'user_id,username,followers_count,media_count' }));
+}
+
+// Métricas de la cuenta (GET {ig-user-id}/insights). Requiere instagram_business_manage_insights
+// (token IGAA) o instagram_manage_insights + pages_read_engagement (token EAA).
+export function getUserInsights(igUserId, query) {
+  return request(apiUrl(`${igUserId}/insights`, query));
+}
+
 // Caché corta por cantidad de páginas (1 = últimas 25; para resubir se piden más, hasta 100).
 const mediaCache = new Map();
 export const clearMediaCache = () => mediaCache.clear();
