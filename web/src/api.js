@@ -76,4 +76,10 @@ export const api = {
   addCompareAccount: (username) => call('/compare/accounts', { method: 'POST', body: { username } }),
   removeCompareAccount: (username) => call(`/compare/accounts/${encodeURIComponent(username)}`, { method: 'DELETE' }),
   accountInsights: (days = 28, fresh = false) => call(`/account-insights?days=${days}${fresh ? '&fresh=1' : ''}`),
+  stories: () => call('/stories'),
+  saveStoryReplies: (body) => call('/stories/replies', { method: 'PUT', body }),
+  subscribeStories: () => call('/stories/subscribe', { method: 'POST' }),
+  setStoryInsights: (enabled) => call('/stories/insights', { method: 'PUT', body: { enabled } }),
+  runStoryInsights: () => call('/stories/insights/run', { method: 'POST' }),
+  simulateStory: (kind, sameSender = false) => call('/stories/simulate', { method: 'POST', body: { kind, sameSender } }),
 };

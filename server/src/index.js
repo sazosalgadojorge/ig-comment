@@ -14,11 +14,15 @@ import { getSchedule, saveSchedule, runScheduleNow, startScheduler } from './rep
 import { mountGates } from './gateRoutes.js';
 import { getCompare, addAccount, removeAccount } from './compare.js';
 import { getAccountInsights, friendlyMessage } from './accountInsights.js';
+import { getStoryReplies, saveConfig as saveStoryConfig, handleWebhook, verifySignature, webhookSecrets, startStoryReplies } from './storyReplies.js';
+import { getStoryInsightsView, setCapture, captureNow, startStoryInsights } from './storyInsights.js';
+import { subscribeMessagesWebhook, canSubscribeWebhooks } from './meta.js';
 import { authRequired, isAuthenticated, checkPassword, createSessionToken, createSessionCookie, clearSessionCookie } from './auth.js';
 
 const app = express();
 app.set('trust proxy', 1); // detrás del proxy de Railway: req.secure y req.ip correctos
-app.use(express.json({ limit: '1mb' }));
+// Los avisos de Meta se verifican con la firma del cuerpo tal cual llegó: se guarda una copia.
+app.use(express.json({ limit: '1mb', verify: (req, res, buf) => { if (req.url.startsWith('/webhooks/')) req.rawBody = buf; } }));
 app.use((req, res, next) => {
   res.set({ 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' });
   next();
@@ -46,6 +50,29 @@ app.get('/healthz', (req, res) => res.json({ ok: true }));
 
 // Páginas de descarga públicas (/d/:slug) y su administración (/api/gates, /api/fans; con sesión).
 mountGates(app);
+
+// ---------- Avisos de Meta (webhook): menciones y respuestas a tus historias ----------
+// Meta verifica la URL una vez con un GET y luego manda cada aviso firmado por POST.
+app.get('/webhooks/instagram', (req, res) => {
+  const expected = (process.env.IG_WEBHOOK_VERIFY_TOKEN || '').trim();
+  if (expected && req.query['hub.mode'] === 'subscribe' && req.query['hub.verify_token'] === expected) {
+    return res.type('text/plain').send(String(req.query['hub.challenge'] ?? ''));
+  }
+  res.sendStatus(403);
+});
+
+let warnedNoSecret = false;
+app.post('/webhooks/instagram', (req, res) => {
+  const secrets = webhookSecrets();
+  if (!secrets.length) {
+    if (!warnedNoSecret) console.error('Llegó un aviso de Meta pero falta IG_APP_SECRET: se ignora (no se puede verificar la firma).');
+    warnedNoSecret = true;
+    return res.sendStatus(503);
+  }
+  if (!verifySignature(req.rawBody, req.get('x-hub-signature-256'), secrets)) return res.sendStatus(403);
+  res.sendStatus(200); // Meta espera respuesta rápida; el DM sale en segundo plano
+  handleWebhook(req.body).catch((e) => console.error(`Aviso de Meta: ${e.message}`));
+});
 
 // Copia temporal de un video para que Meta la descargue al resubir (solo existe mientras se publica).
 app.get('/repost-video/:name', (req, res) => {
@@ -274,6 +301,37 @@ app.get('/api/account-insights', wrap(async (req, res) => {
     throw Object.assign(new Error(friendlyMessage(e)), { status: e.status });
   }
 }));
+// ---------- Historias: respuestas automáticas y métricas ----------
+const webhookInfo = () => {
+  const base = (process.env.PUBLIC_URL || '').trim().replace(/\/$/, '');
+  return {
+    url: base ? `${base}/webhooks/instagram` : null,
+    verifyToken: Boolean((process.env.IG_WEBHOOK_VERIFY_TOKEN || '').trim()),
+    secret: webhookSecrets().length > 0,
+    canSubscribe: canSubscribeWebhooks(),
+  };
+};
+app.get('/api/stories', wrap(async (req, res) => {
+  res.json({ replies: await getStoryReplies(), insights: await getStoryInsightsView(), webhook: webhookInfo(), mock: isMock() });
+}));
+// Solo con datos simulados: un aviso falso, para probar la pantalla sin Meta.
+app.post('/api/stories/simulate', wrap(async (req, res) => {
+  if (!isMock()) return res.status(404).json({ error: 'Solo con datos simulados' });
+  const kind = req.body?.kind === 'reply' ? 'reply' : 'mention';
+  const n = Date.now();
+  const message = kind === 'reply' ? { mid: `sim_${n}`, text: 'Temazo 🔥', reply_to: { story: { id: 'mock_story_1', url: 'https://example.com' } } } : { mid: `sim_${n}`, attachments: [{ type: 'story_mention', payload: { url: 'https://example.com' } }] };
+  const sender = req.body?.sameSender ? '17840000000000001' : `1784${String(n).slice(-11)}`;
+  await handleWebhook({ object: 'instagram', entry: [{ id: '1784000000000000', time: n, messaging: [{ sender: { id: sender }, recipient: { id: '1784000000000000' }, timestamp: n, message }] }] });
+  await new Promise((r) => setTimeout(r, 300));
+  res.json(await getStoryReplies());
+}));
+app.put('/api/stories/replies', wrap(async (req, res) => res.json(await saveStoryConfig(req.body))));
+app.post('/api/stories/subscribe', wrap(async (req, res) => {
+  await subscribeMessagesWebhook();
+  res.json({ ok: true });
+}));
+app.put('/api/stories/insights', wrap(async (req, res) => res.json(await setCapture(req.body?.enabled === true))));
+app.post('/api/stories/insights/run', wrap(async (req, res) => res.json(await captureNow())));
 
 // En producción local, sirve el frontend compilado.
 const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
@@ -302,7 +360,11 @@ if (!local && !process.env.SESSION_SECRET) {
 }
 app.listen(port, host, () => {
   console.log(`Servidor en http://${host}:${port}${isMock() ? ' (datos simulados)' : ''}${authRequired() ? ' · con contraseña' : ''}`);
-  if (hasToken()) startScheduler();
+  if (hasToken()) {
+    startScheduler();
+    startStoryReplies().catch((e) => console.error(`Historias: ${e.message}`));
+    startStoryInsights().catch((e) => console.error(`Métricas de historias: ${e.message}`));
+  }
   if (/^(1|true|si|sí|yes)$/i.test((process.env.RESUME_AUTOMATION || '').trim())) {
     resumeAutomation().catch((e) => console.error(`No se pudo reactivar el envío automático: ${e.message}`));
   }
