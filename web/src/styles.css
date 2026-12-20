@@ -476,6 +476,30 @@ fieldset.field { border: 1px solid var(--border); border-radius: var(--radius-sm
 @keyframes pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .statusbar .live { animation: none; } }
 
+/* ---------- Métricas de la cuenta ---------- */
+.sub { margin: 22px 0 8px; font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.stat-grid { display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 12px 0; }
+.stat { display: grid; gap: 2px; align-content: start; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.stat-label { font-size: .85rem; color: var(--muted); }
+.stat-value { font: 500 1.7rem/1.2 var(--serif); }
+.vbars { display: flex; align-items: flex-end; gap: 3px; height: 110px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.vbar { flex: 1; min-width: 3px; background: var(--accent-soft); border-radius: 3px 3px 0 0; }
+.vbars:not(.hours) .vbar { background: var(--accent); opacity: .75; }
+.vbar.hl { background: var(--accent); }
+.hours-axis { display: flex; justify-content: space-between; margin-top: 4px; font-family: var(--mono); }
+.hbars { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 6px; }
+.hbars li { display: grid; grid-template-columns: minmax(80px, 140px) 1fr 48px; gap: 8px; align-items: center; font-size: .88rem; }
+.hbar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hbar-track { height: 10px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.hbar-fill { display: block; height: 100%; border-radius: 999px; background: var(--border-strong); }
+.hbars li.hl .hbar-fill { background: var(--accent); }
+.hbars li.hl .hbar-label { font-weight: 600; }
+.hbar-value { text-align: right; font-family: var(--mono); font-size: .8rem; }
+.is-loading { opacity: .45; transition: opacity .15s; pointer-events: none; }
+.demo-grid { display: grid; gap: 18px; grid-template-columns: 1fr 1fr; }
+@media (max-width: 640px) {
+  .stat-grid, .demo-grid { grid-template-columns: 1fr; }
+}
 /* ---------- Comparar cuentas ---------- */
 .spark { color: var(--accent); vertical-align: middle; }
 .metrics th button.link { font: inherit; color: inherit; padding: 0; }

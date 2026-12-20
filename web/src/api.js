@@ -75,4 +75,5 @@ export const api = {
   compare: ({ fresh = false } = {}) => call(`/compare${fresh ? '?fresh=1' : ''}`),
   addCompareAccount: (username) => call('/compare/accounts', { method: 'POST', body: { username } }),
   removeCompareAccount: (username) => call(`/compare/accounts/${encodeURIComponent(username)}`, { method: 'DELETE' }),
+  accountInsights: (days = 28, fresh = false) => call(`/account-insights?days=${days}${fresh ? '&fresh=1' : ''}`),
 };

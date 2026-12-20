@@ -54,6 +54,20 @@ En la misma pestaña. Armas una **cola** de reels y una lista de **ganchos** (pr
 - Si el cupo de 24 h o las 4 h entre resubidas no dejan, espera y reintenta ese mismo día; si Meta falla, reintenta cada hora (hasta 3 veces). Los reels que no se pueden (menos de 7 días, recién resubidos, sin ganchos nuevos, sin video) se saltan y se muestra por qué.
 - Queda en `data/repost-schedule.json` y sigue activa después de reiniciar el servidor (hasta que la apagues).
 
+## Métricas de la cuenta
+
+Pestaña **Métricas de la cuenta** (solo lee, nada se publica). Para los últimos 7, 14 o 28 días muestra:
+
+- **Alcance y vistas de quienes no te siguen**: qué parte de tu alcance (`reach`, desglose `follow_type`) y de tus vistas (`views`, desglose `follower_type`) viene de cuentas que no te siguen.
+- **Seguidores en el período**: cuántos te siguieron y cuántos dejaron de seguirte (`follows_and_unfollows`).
+- **Seguidores nuevos por día** (`follower_count`): Meta da como mucho los últimos 30 días, sin el día de hoy.
+- **Mejor hora para publicar** (`online_followers`): seguidores conectados por hora, en la hora de quien mira la pantalla, con las 3 mejores marcadas.
+- **De dónde son tus seguidores** (`follower_demographics` por país, edad y género): % de España y de Europa entre los 45 países principales que entrega Meta.
+
+`follower_count` y `online_followers` solo existen para cuentas con 100 seguidores o más. Cada bloque se pide por separado: si Meta rechaza uno, los demás se muestran igual y la pantalla dice cuál faltó. Se guarda 10 minutos en memoria; «Actualizar» vuelve a pedirlo.
+
+Requiere el permiso de métricas: `instagram_business_manage_insights` (token `IGAA`) o `instagram_manage_insights` + `pages_read_engagement` (token `EAA`). Sin él, la pestaña explica cómo agregarlo.
+
 ## Comparar cuentas
 
 Pestaña **Comparar cuentas**: tus números públicos al lado de otras cuentas que agregues por usuario (otros DJs o productores).
@@ -90,9 +104,9 @@ Abre http://localhost:5180. Nada se envía ni se llama a Meta.
 ## Uso real
 
 1. Necesitas una cuenta de Instagram **profesional** y una app en [Meta for Developers](https://developers.facebook.com/) con el producto *Instagram API con Instagram Login*.
-2. Genera un token de acceso con los permisos de comentarios y mensajes (`instagram_business_basic`, `instagram_business_manage_comments`, `instagram_business_manage_messages`). Verifica los nombres exactos en la documentación de Meta, pueden cambiar.
+2. Genera un token de acceso con los permisos de comentarios y mensajes (`instagram_business_basic`, `instagram_business_manage_comments`, `instagram_business_manage_messages`), más `instagram_business_manage_insights` si quieres ver las métricas de la cuenta. Verifica los nombres exactos en la documentación de Meta, pueden cambiar.
 3. Copia `.env.example` a `.env` y pon el token en `IG_ACCESS_TOKEN`.
-   - Si el token empieza con `EAA` (Facebook / usuario del sistema, caso de apps con login unificado), pon también `IG_USER_ID` con el ID de la cuenta de Instagram. Se obtiene con `GET https://graph.facebook.com/v23.0/me/assigned_instagram_accounts`. Permisos: `instagram_basic`, `instagram_manage_comments`, `instagram_manage_messages`.
+   - Si el token empieza con `EAA` (Facebook / usuario del sistema, caso de apps con login unificado), pon también `IG_USER_ID` con el ID de la cuenta de Instagram. Se obtiene con `GET https://graph.facebook.com/v23.0/me/assigned_instagram_accounts`. Permisos: `instagram_basic`, `instagram_manage_comments`, `instagram_manage_messages` (y `instagram_manage_insights` + `pages_read_engagement` para las métricas de la cuenta).
    - Si empieza con `IGAA`, deja `IG_USER_ID` vacío.
 4. `npm install && npm run dev` y abre http://localhost:5180.
 
