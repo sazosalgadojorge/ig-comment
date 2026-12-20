@@ -72,4 +72,10 @@ export const api = {
   repostSchedule: () => call('/reposts/schedule'),
   saveRepostSchedule: (body) => call('/reposts/schedule', { method: 'PUT', body }),
   runRepostSchedule: () => call('/reposts/schedule/run', { method: 'POST' }),
+  stories: () => call('/stories'),
+  saveStoryReplies: (body) => call('/stories/replies', { method: 'PUT', body }),
+  subscribeStories: () => call('/stories/subscribe', { method: 'POST' }),
+  setStoryInsights: (enabled) => call('/stories/insights', { method: 'PUT', body: { enabled } }),
+  runStoryInsights: () => call('/stories/insights/run', { method: 'POST' }),
+  simulateStory: (kind, sameSender = false) => call('/stories/simulate', { method: 'POST', body: { kind, sameSender } }),
 };

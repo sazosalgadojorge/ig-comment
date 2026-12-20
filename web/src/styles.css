@@ -475,3 +475,21 @@ fieldset.field { border: 1px solid var(--border); border-radius: var(--radius-sm
 .statusbar .live { animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .statusbar .live { animation: none; } }
+
+/* ---------- Historias ---------- */
+.setup { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 14px; margin: 12px 0; background: var(--surface-2); }
+.setup summary { cursor: pointer; font-weight: 600; font-size: .92rem; }
+.checklist { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 8px; }
+.checklist li { display: grid; grid-template-columns: 18px 1fr; gap: 8px; align-items: start; font-size: .9rem; }
+.checklist li .mono { overflow-wrap: anywhere; }
+.checklist li.ok > span { color: var(--success); }
+.checklist li.todo > span { color: var(--muted); }
+.story-cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); margin: 12px 0; }
+.story-card { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 14px; margin: 0; min-width: 0; }
+.story-card legend { padding: 0 4px; font-weight: 600; font-size: .92rem; }
+.story-card .variant textarea { flex: 1; min-width: 0; }
+.story-events { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; }
+.story-events li { border-bottom: 1px solid var(--border); padding-bottom: 8px; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.story-event-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: .9rem; }
+.story-event-head .kind.sent { color: var(--success); }
+.story-event-head .kind.failed { color: var(--danger); }
