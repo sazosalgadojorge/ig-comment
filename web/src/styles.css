@@ -549,7 +549,11 @@ fieldset.field { border: 1px solid var(--border); border-radius: var(--radius-sm
 .nav-item.active, .nav-subitem.active { background: var(--accent-soft); color: var(--link); }
 .nav-group { margin-top: 8px; }
 .nav-group-head { color: var(--text); font-weight: 600; }
-.nav-group-head.open { color: var(--link); }
+.nav-group-head.current { color: var(--link); }
+.nav-chevron { margin-left: auto; color: var(--muted); transition: transform .15s; }
+.nav-group.closed .nav-chevron { transform: rotate(-90deg); }
+.nav-group.closed .nav-sub { display: none; }
+@media (prefers-reduced-motion: reduce) { .nav-chevron { transition: none; } }
 .nav-subitem { min-height: 38px; padding-left: 44px; justify-content: space-between; font-size: .88rem; }
 .nav-badge { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--accent); color: var(--accent-text); font-size: .72rem; font-weight: 700; text-align: center; }
 .sidebar-spacer { flex: 1; min-height: 16px; }
