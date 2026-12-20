@@ -72,4 +72,5 @@ export const api = {
   repostSchedule: () => call('/reposts/schedule'),
   saveRepostSchedule: (body) => call('/reposts/schedule', { method: 'PUT', body }),
   runRepostSchedule: () => call('/reposts/schedule/run', { method: 'POST' }),
+  accountInsights: (days = 28, fresh = false) => call(`/account-insights?days=${days}${fresh ? '&fresh=1' : ''}`),
 };

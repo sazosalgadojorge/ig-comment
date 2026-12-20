@@ -1,0 +1,178 @@
+// Métricas de la cuenta (no de un reel): alcance a quienes no te siguen, seguidores nuevos por día,
+// a qué hora están conectados tus seguidores y de dónde son, qué edad y qué género tienen.
+// Solo lee. Cada bloque se pide por separado: si Meta rechaza uno, los demás se muestran igual.
+import { getAccountInfo, getUserInsights, isMock, memo } from './meta.js';
+
+export const PERIODS = [7, 14, 28];
+const DAY_S = 24 * 3600;
+
+// Meta responde 10, 200 o 3 cuando el token no tiene el permiso de métricas.
+export function isPermissionError(e) {
+  return [10, 200, 3].includes(Number(e?.code)) || /permission|permiso/i.test(e?.message || '');
+}
+
+// Error de un bloque para la pantalla: el mensaje de Meta y si es por falta de permiso.
+const sectionError = (e) => ({ message: e?.message || 'Error desconocido', permission: isPermissionError(e) });
+
+// Resultados de un `total_value` con desglose: { FOLLOWER: 800, NON_FOLLOWER: 434 }.
+export function breakdownValues(res) {
+  const out = {};
+  for (const b of res?.data?.[0]?.total_value?.breakdowns || []) {
+    for (const r of b.results || []) {
+      const key = (r.dimension_values || []).join(' · ');
+      out[key] = (out[key] || 0) + (Number(r.value) || 0);
+    }
+  }
+  return out;
+}
+
+const totalValue = (res) => {
+  const v = res?.data?.[0]?.total_value?.value;
+  return v == null ? null : Number(v);
+};
+
+// Seguidores vs no seguidores. Meta usa FOLLOWER / NON_FOLLOWER (a veces también UNKNOWN).
+export function splitByFollow(res) {
+  const by = breakdownValues(res);
+  const followers = by.FOLLOWER ?? null;
+  const nonFollowers = by.NON_FOLLOWER ?? null;
+  const parts = Object.values(by).reduce((a, b) => a + b, 0);
+  const total = totalValue(res) ?? (Object.keys(by).length ? parts : null);
+  return { total, followers, nonFollowers, other: Object.keys(by).length ? Math.max(0, parts - (followers || 0) - (nonFollowers || 0)) : null };
+}
+
+// Seguidores nuevos por día: [{ date: '2026-12-01', value: 12 }]. `end_time` marca el fin del día (la medianoche
+// de la zona de Meta, p. ej. 08:00 UTC); 12 h antes cae siempre dentro del día que se midió.
+export function dailySeries(res) {
+  return (res?.data?.[0]?.values || [])
+    .map((v) => ({ date: new Date(Date.parse(v.end_time) - 12 * 3600 * 1000).toISOString().slice(0, 10), value: Number(v.value) || 0 }))
+    .filter((d) => d.date && !Number.isNaN(Date.parse(d.date)));
+}
+
+// Seguidores conectados por hora. Meta da, por cada día, un objeto { "0": n, …, "23": n } con las horas de su
+// zona (el día empieza a la hora UTC de `end_time`). Se devuelve el promedio por hora UTC (índice 0 = 00:00 UTC),
+// para que el navegador lo pase a la hora de quien mira.
+export function onlineByUtcHour(res) {
+  const sums = Array(24).fill(0);
+  const counts = Array(24).fill(0);
+  let days = 0;
+  for (const v of res?.data?.[0]?.values || []) {
+    if (!v?.value || typeof v.value !== 'object' || !Object.keys(v.value).length) continue;
+    const startUtc = Number.isNaN(Date.parse(v.end_time)) ? 0 : new Date(v.end_time).getUTCHours();
+    days++;
+    for (const [h, n] of Object.entries(v.value)) {
+      const hour = Number(h);
+      if (!Number.isInteger(hour) || hour < 0 || hour > 23) continue;
+      const utc = (hour + startUtc) % 24;
+      sums[utc] += Number(n) || 0;
+      counts[utc]++;
+    }
+  }
+  if (!days) return null;
+  return { days, hoursUtc: sums.map((s, i) => (counts[i] ? Math.round(s / counts[i]) : 0)) };
+}
+
+// Desglose demográfico ordenado de mayor a menor: [{ key: 'CL', value: 5000 }].
+export function ranked(res) {
+  return Object.entries(breakdownValues(res))
+    .map(([key, value]) => ({ key, value }))
+    .sort((a, b) => b.value - a.value);
+}
+
+const DEMOGRAPHICS = ['country', 'age', 'gender'];
+
+// Arma todas las métricas con `get(path, query)` (inyectable para pruebas).
+export async function buildAccountInsights({ days = 28, now = Date.now(), account, get }) {
+  const until = Math.floor(now / 1000);
+  const since = until - days * DAY_S + 60; // un minuto de margen: Meta rechaza un inicio de más de 30 días
+  const igId = account.user_id;
+  const range = { since: new Date(since * 1000).toISOString(), until: new Date(until * 1000).toISOString(), days };
+  const errors = {};
+  const run = async (name, fn) => {
+    try {
+      return await fn();
+    } catch (e) {
+      errors[name] = sectionError(e);
+      return null;
+    }
+  };
+  const ins = (query) => get(`${igId}/insights`, query);
+  const window = { period: 'day', since: String(since), until: String(until) };
+
+  // Demografía: con algunas versiones de la API hace falta `timeframe`; si Meta lo pide, se reintenta con él.
+  const demographic = (breakdown) => run(`demographics_${breakdown}`, async () => {
+    const q = { metric: 'follower_demographics', period: 'lifetime', metric_type: 'total_value', breakdown };
+    try {
+      return ranked(await ins(q));
+    } catch (e) {
+      if (e.status !== 400 || isPermissionError(e)) throw e;
+      return ranked(await ins({ ...q, timeframe: 'this_month' }));
+    }
+  });
+
+  const [reach, views, follows, followerCount, online, ...demo] = await Promise.all([
+    run('reach', async () => splitByFollow(await ins({ ...window, metric: 'reach', metric_type: 'total_value', breakdown: 'follow_type' }))),
+    run('views', async () => splitByFollow(await ins({ ...window, metric: 'views', metric_type: 'total_value', breakdown: 'follower_type' }))),
+    run('follows', async () => {
+      const by = breakdownValues(await ins({ ...window, metric: 'follows_and_unfollows', metric_type: 'total_value', breakdown: 'follow_type' }));
+      return { follows: by.FOLLOWER ?? null, unfollows: by.NON_FOLLOWER ?? null };
+    }),
+    run('followerCount', async () => dailySeries(await ins({ ...window, metric: 'follower_count' }))),
+    run('online', async () => onlineByUtcHour(await ins({ metric: 'online_followers', period: 'lifetime', since: String(since), until: String(until) }))),
+    ...DEMOGRAPHICS.map(demographic),
+  ]);
+
+  const failed = Object.values(errors);
+  return {
+    account: { username: account.username, followers: account.followers_count ?? null, posts: account.media_count ?? null },
+    range,
+    reach,
+    views,
+    follows,
+    followerCount,
+    online,
+    demographics: Object.fromEntries(DEMOGRAPHICS.map((k, i) => [k, demo[i]])),
+    errors,
+    // Todos los bloques fallaron por permisos: el token no tiene el permiso de métricas.
+    missingPermission: failed.length === 5 + DEMOGRAPHICS.length && failed.every((e) => e.permission),
+    tokenType: process.env.IG_USER_ID ? 'facebook' : 'instagram',
+    fetchedAt: new Date(now).toISOString(),
+  };
+}
+
+// ---------- Simulación (MOCK_META=1) ----------
+function mockGet(path, q) {
+  const tv = (value, key, rows) => ({ data: [{ name: q.metric, total_value: { value, breakdowns: [{ dimension_keys: [key], results: rows.map(([k, v]) => ({ dimension_values: [k], value: v })) }] } }] });
+  const days = Math.round((Number(q.until) - Number(q.since)) / DAY_S) || 28;
+  const endTimes = () => Array.from({ length: Math.min(days, 30) }, (_, i) => new Date((Number(q.until) - (days - i - 1) * DAY_S) * 1000)
+    .toISOString().slice(0, 10) + 'T08:00:00+0000');
+  switch (q.metric) {
+    case 'reach': return tv(41200, 'follow_type', [['FOLLOWER', 30100], ['NON_FOLLOWER', 11100]]);
+    case 'views': return tv(96700, 'follower_type', [['FOLLOWER', 61500], ['NON_FOLLOWER', 35200]]);
+    case 'follows_and_unfollows': return tv(null, 'follow_type', [['FOLLOWER', 214], ['NON_FOLLOWER', 187]]);
+    case 'follower_count': return { data: [{ name: q.metric, values: endTimes().map((t, i) => ({ end_time: t, value: 3 + ((i * 7) % 13) })) }] };
+    case 'online_followers': return {
+      data: [{ name: q.metric, values: endTimes().slice(-7).map((t) => ({
+        end_time: t,
+        value: Object.fromEntries(Array.from({ length: 24 }, (_, h) => [String(h), Math.round(2600 + 2400 * Math.sin(((h - 10) / 24) * 2 * Math.PI))])),
+      })) }],
+    };
+    case 'follower_demographics':
+      if (q.breakdown === 'country') return tv(null, 'country', [['CL', 9100], ['ES', 1800], ['AR', 1100], ['MX', 760], ['PE', 420], ['US', 310], ['CO', 280], ['IT', 140]]);
+      if (q.breakdown === 'age') return tv(null, 'age', [['13-17', 300], ['18-24', 5200], ['25-34', 6100], ['35-44', 2300], ['45-54', 800], ['55-64', 250], ['65+', 80]]);
+      return tv(null, 'gender', [['F', 7300], ['M', 7400], ['U', 420]]);
+    default: throw Object.assign(new Error('Métrica no simulada'), { status: 400 });
+  }
+}
+
+// Caché de 10 minutos: Meta limita las consultas y estas métricas cambian poco. `fresh` la salta.
+const cache = memo(10 * 60 * 1000);
+
+export function getAccountInsights({ days = 28, fresh = false } = {}) {
+  const d = PERIODS.includes(Number(days)) ? Number(days) : 28;
+  return cache(String(d), async () => {
+    const account = await getAccountInfo();
+    const get = isMock() ? async (path, query) => mockGet(path, query) : (path, query) => getUserInsights(path.split('/')[0], query);
+    return buildAccountInsights({ days: d, account, get });
+  }, { fresh });
+}

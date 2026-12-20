@@ -1,0 +1,122 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildAccountInsights, breakdownValues, splitByFollow, dailySeries, onlineByUtcHour, ranked, isPermissionError,
+} from '../src/accountInsights.js';
+
+const tv = (value, rows) => ({ data: [{ total_value: { value, breakdowns: [{ dimension_keys: ['k'], results: rows.map(([k, v]) => ({ dimension_values: [k], value: v })) }] } }] });
+const account = { user_id: '1784', username: 'doble', followers_count: 15100, media_count: 400 };
+const NOW = Date.parse('2026-12-20T15:00:00Z');
+
+test('alcance: separa seguidores y no seguidores', () => {
+  assert.deepEqual(splitByFollow(tv(1000, [['FOLLOWER', 700], ['NON_FOLLOWER', 300]])), { total: 1000, followers: 700, nonFollowers: 300, other: 0 });
+  // Sin total, se suma el desglose; lo que no es FOLLOWER ni NON_FOLLOWER queda en `other`.
+  assert.deepEqual(splitByFollow(tv(null, [['FOLLOWER', 5], ['NON_FOLLOWER', 2], ['UNKNOWN', 1]])), { total: 8, followers: 5, nonFollowers: 2, other: 1 });
+  assert.deepEqual(splitByFollow({ data: [] }), { total: null, followers: null, nonFollowers: null, other: null });
+});
+
+test('desglose: suma resultados repetidos y ordena de mayor a menor', () => {
+  assert.deepEqual(breakdownValues(tv(null, [['CL', 3], ['CL', 2]])), { CL: 5 });
+  assert.deepEqual(ranked(tv(null, [['ES', 10], ['CL', 50], ['AR', 20]])).map((r) => r.key), ['CL', 'AR', 'ES']);
+});
+
+test('seguidores por día: la fecha es el día que termina en end_time', () => {
+  const res = { data: [{ values: [{ end_time: '2026-12-02T08:00:00+0000', value: 4 }, { end_time: '2026-12-03T08:00:00+0000', value: '7' }] }] };
+  assert.deepEqual(dailySeries(res), [{ date: '2026-12-01', value: 4 }, { date: '2026-12-02', value: 7 }]);
+});
+
+test('seguidores conectados: promedio por hora pasado a UTC', () => {
+  // Día que empieza a las 08:00 UTC: la hora 0 de Meta es la 8 UTC.
+  const value = Object.fromEntries(Array.from({ length: 24 }, (_, h) => [String(h), h === 0 ? 100 : 10]));
+  const res = { data: [{ values: [
+    { end_time: '2026-12-02T08:00:00+0000', value },
+    { end_time: '2026-12-03T08:00:00+0000', value: { ...value, 0: 200 } },
+    { end_time: '2026-12-04T08:00:00+0000', value: {} }, // días sin datos no cuentan
+  ] }] };
+  const out = onlineByUtcHour(res);
+  assert.equal(out.days, 2);
+  assert.equal(out.hoursUtc[8], 150);
+  assert.equal(out.hoursUtc[9], 10);
+  assert.equal(onlineByUtcHour({ data: [] }), null);
+});
+
+test('permiso: reconoce los códigos de Meta', () => {
+  assert.ok(isPermissionError({ code: 10, message: '(#10) Application does not have permission for this action' }));
+  assert.ok(isPermissionError({ code: 200, message: 'x' }));
+  assert.ok(!isPermissionError({ code: 100, message: 'Invalid parameter' }));
+});
+
+function fakeGet(handler) {
+  const calls = [];
+  const get = async (path, q) => {
+    calls.push({ path, q });
+    return handler(q);
+  };
+  return { get, calls };
+}
+
+test('arma todos los bloques con las consultas que pide Meta', async () => {
+  const { get, calls } = fakeGet((q) => {
+    if (q.metric === 'reach') return tv(1000, [['FOLLOWER', 600], ['NON_FOLLOWER', 400]]);
+    if (q.metric === 'views') return tv(5000, [['FOLLOWER', 3000], ['NON_FOLLOWER', 2000]]);
+    if (q.metric === 'follows_and_unfollows') return tv(null, [['FOLLOWER', 30], ['NON_FOLLOWER', 12]]);
+    if (q.metric === 'follower_count') return { data: [{ values: [{ end_time: '2026-12-19T08:00:00+0000', value: 5 }] }] };
+    if (q.metric === 'online_followers') return { data: [{ values: [{ end_time: '2026-12-19T08:00:00+0000', value: { 0: 1 } }] }] };
+    if (q.metric === 'follower_demographics') return tv(null, [[{ country: 'CL', age: '25-34', gender: 'F' }[q.breakdown], 9]]);
+    throw new Error('inesperado');
+  });
+  const r = await buildAccountInsights({ days: 28, now: NOW, account, get });
+  assert.deepEqual(r.reach, { total: 1000, followers: 600, nonFollowers: 400, other: 0 });
+  assert.equal(r.views.nonFollowers, 2000);
+  assert.deepEqual(r.follows, { follows: 30, unfollows: 12 });
+  assert.deepEqual(r.followerCount, [{ date: '2026-12-18', value: 5 }]);
+  assert.equal(r.online.hoursUtc[8], 1);
+  assert.deepEqual(r.demographics.country, [{ key: 'CL', value: 9 }]);
+  assert.deepEqual(r.demographics.gender, [{ key: 'F', value: 9 }]);
+  assert.equal(r.account.followers, 15100);
+  assert.deepEqual(r.errors, {});
+  assert.equal(r.missingPermission, false);
+  // Todas a la cuenta, y el período dentro de los 30 días que acepta Meta.
+  assert.ok(calls.every((c) => c.path === '1784/insights'));
+  const reach = calls.find((c) => c.q.metric === 'reach').q;
+  assert.equal(reach.breakdown, 'follow_type');
+  assert.equal(reach.metric_type, 'total_value');
+  assert.ok(Number(reach.until) - Number(reach.since) < 28 * 86400);
+});
+
+test('un bloque que falla no tapa a los demás', async () => {
+  const { get } = fakeGet((q) => {
+    if (q.metric === 'online_followers') throw Object.assign(new Error('Not enough users'), { status: 400, code: 3006 });
+    if (q.metric === 'follower_count') return { data: [] };
+    return tv(10, [['FOLLOWER', 10]]);
+  });
+  const r = await buildAccountInsights({ days: 7, now: NOW, account, get });
+  assert.equal(r.online, null);
+  assert.equal(r.errors.online.permission, false);
+  assert.equal(r.reach.followers, 10);
+  assert.deepEqual(r.followerCount, []);
+  assert.equal(r.missingPermission, false);
+});
+
+test('demografía: si Meta pide timeframe, reintenta con this_month', async () => {
+  const { get, calls } = fakeGet((q) => {
+    if (q.metric === 'follower_demographics' && !q.timeframe) throw Object.assign(new Error('timeframe is required'), { status: 400, code: 100 });
+    if (q.metric === 'follower_demographics') return tv(null, [['ES', 3]]);
+    return { data: [] };
+  });
+  const r = await buildAccountInsights({ days: 7, now: NOW, account, get });
+  assert.deepEqual(r.demographics.country, [{ key: 'ES', value: 3 }]);
+  assert.ok(calls.some((c) => c.q.timeframe === 'this_month'));
+});
+
+test('sin permiso de métricas: lo marca para mostrar qué hacer', async () => {
+  const { get, calls } = fakeGet(() => {
+    throw Object.assign(new Error('(#10) Application does not have permission for this action'), { status: 403, code: 10 });
+  });
+  const r = await buildAccountInsights({ days: 28, now: NOW, account, get });
+  assert.equal(r.missingPermission, true);
+  assert.equal(r.reach, null);
+  assert.ok(r.errors.reach.permission);
+  // Con error de permiso la demografía no reintenta.
+  assert.ok(!calls.some((c) => c.q.timeframe));
+});
