@@ -369,8 +369,10 @@ function Fans() {
   );
 }
 
-export default function Downloads() {
-  const [view, setView] = useState('pages');
+// part: 'pages' o 'fans' muestra solo esa parte (la navegación lateral ya las separa); sin part, con pestañas como antes.
+export default function Downloads({ part }) {
+  const [tabView, setView] = useState('pages');
+  const view = part || tabView;
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(null); // null · {} (nueva) · gate
@@ -408,10 +410,10 @@ export default function Downloads() {
 
   return (
     <div className="downloads">
-      <nav className="tabs dl-subtabs" aria-label="Descargas y fans">
+      {!part && <nav className="tabs dl-subtabs" aria-label="Descargas y fans">
         <button className={view === 'pages' ? 'active' : ''} onClick={() => setView('pages')}>Páginas de descarga</button>
         <button className={view === 'fans' ? 'active' : ''} onClick={() => setView('fans')}>Fans</button>
-      </nav>
+      </nav>}
 
       {view === 'fans' && <Fans />}
 

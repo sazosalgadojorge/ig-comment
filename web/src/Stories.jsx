@@ -32,7 +32,10 @@ function Variants({ list, onChange, placeholder, disabled }) {
   );
 }
 
-function Setup({ webhook, lastWebhookAt, onSubscribed }) {
+// Lo mínimo para que lleguen los avisos de Meta: URL pública, token de verificación y secreto de la app.
+export const webhookReady = (webhook) => Boolean(webhook?.url && webhook.verifyToken && webhook.secret);
+
+export function Setup({ webhook, lastWebhookAt, onSubscribed }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const items = [
@@ -135,7 +138,8 @@ function Replies({ data, webhook, mock, onChange, onReload }) {
         y a la misma persona no se le vuelve a escribir hasta que pasen los días que elijas. Máximo {data.limit} DMs por hora.
       </p>
 
-      <Setup webhook={webhook} lastWebhookAt={data.lastWebhookAt} />
+      {/* Ya conectado, la configuración vive en Ajustes; aquí solo aparece si falta algo. */}
+      {!webhookReady(webhook) && <Setup webhook={webhook} lastWebhookAt={data.lastWebhookAt} />}
 
       {error && <p className="error">{error}</p>}
 
@@ -310,7 +314,8 @@ function Insights({ data, onChange }) {
   );
 }
 
-export default function Stories() {
+// part: 'replies' (respuestas automáticas), 'metrics' (métricas) o nada (todo, como antes).
+export default function Stories({ part }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const load = () => api.stories().then(setData).catch((e) => setError(e.message));
@@ -325,8 +330,8 @@ export default function Stories() {
   if (!data) return error ? <section><p className="error">{error}</p></section> : <p className="muted pad">Cargando…</p>;
   return (
     <>
-      <Replies data={data.replies} webhook={data.webhook} mock={data.mock} onReload={load} onChange={(replies) => setData((d) => ({ ...d, replies }))} />
-      <Insights data={data.insights} onChange={(insights) => setData((d) => ({ ...d, insights }))} />
+      {part !== 'metrics' && <Replies data={data.replies} webhook={data.webhook} mock={data.mock} onReload={load} onChange={(replies) => setData((d) => ({ ...d, replies }))} />}
+      {part !== 'replies' && <Insights data={data.insights} onChange={(insights) => setData((d) => ({ ...d, insights }))} />}
     </>
   );
 }

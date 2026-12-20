@@ -62,6 +62,7 @@ test('arma todos los bloques con las consultas que pide Meta', async () => {
     if (q.metric === 'follows_and_unfollows') return tv(null, [['FOLLOWER', 30], ['NON_FOLLOWER', 12]]);
     if (q.metric === 'follower_count') return { data: [{ values: [{ end_time: '2026-12-19T08:00:00+0000', value: 5 }] }] };
     if (q.metric === 'online_followers') return { data: [{ values: [{ end_time: '2026-12-19T08:00:00+0000', value: { 0: 1 } }] }] };
+    if (q.metric === 'profile_views') return { data: [{ total_value: { value: 77 } }] };
     if (q.metric === 'follower_demographics') return tv(null, [[{ country: 'CL', age: '25-34', gender: 'F' }[q.breakdown], 9]]);
     throw new Error('inesperado');
   });
@@ -74,6 +75,7 @@ test('arma todos los bloques con las consultas que pide Meta', async () => {
   assert.deepEqual(r.demographics.country, [{ key: 'CL', value: 9 }]);
   assert.deepEqual(r.demographics.gender, [{ key: 'F', value: 9 }]);
   assert.equal(r.account.followers, 15100);
+  assert.equal(r.profileViews, 77);
   assert.deepEqual(r.errors, {});
   assert.equal(r.missingPermission, false);
   // Todas a la cuenta, y el período dentro de los 30 días que acepta Meta.
@@ -200,4 +202,22 @@ test('error 10: solo entonces se revisa el token', async () => {
   const r2 = await buildAccountInsights({ days: 7, now: NOW, account, get: fine.get, tokenFacts });
   assert.equal(asked, 1);
   assert.equal(r2.diagnosis, null);
+});
+
+test('visitas al perfil: total del período, y si Meta la rechaza solo falta ese número', async () => {
+  const ok = fakeGet((q) => (q.metric === 'profile_views' ? { data: [{ total_value: { value: 321 } }] } : { data: [] }));
+  const r = await buildAccountInsights({ days: 7, now: NOW, account, get: ok.get });
+  assert.equal(r.profileViews, 321);
+  const pv = ok.calls.find((c) => c.q.metric === 'profile_views');
+  assert.equal(pv.q.metric_type, 'total_value');
+  assert.equal(pv.q.period, 'day');
+
+  const bad = fakeGet((q) => {
+    if (q.metric === 'profile_views') throw Object.assign(new Error('(#100) metric not supported'), { status: 400, code: 100 });
+    return { data: [] };
+  });
+  const r2 = await buildAccountInsights({ days: 7, now: NOW, account, get: bad.get });
+  assert.equal(r2.profileViews, null);
+  assert.ok(r2.errors.profileViews);
+  assert.equal(r2.missingPermission, false);
 });

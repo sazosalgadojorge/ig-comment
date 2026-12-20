@@ -150,7 +150,7 @@ export async function buildAccountInsights({ days = 28, now = Date.now(), accoun
     }
   });
 
-  const [reach, views, follows, followerCount, online, ...demo] = await Promise.all([
+  const [reach, views, follows, followerCount, online, profileViews, ...demo] = await Promise.all([
     // Meta a veces rechaza el desglose `follow_type` del alcance (incluso con el permiso de métricas, con un
     // error de «permiso») aunque acepte el alcance total. Entonces se pide el total y se dice por qué falta el desglose.
     run('reach', async () => {
@@ -169,6 +169,8 @@ export async function buildAccountInsights({ days = 28, now = Date.now(), accoun
     }),
     run('followerCount', async () => dailySeries(await ins({ ...window, metric: 'follower_count' }))),
     run('online', async () => onlineByUtcHour(await ins({ metric: 'online_followers', period: 'lifetime', since: String(since), until: String(until) }))),
+    // Visitas al perfil en el período (la franja del Inicio). Si Meta la rechaza, solo falta ese número.
+    run('profileViews', async () => totalValue(await ins({ ...window, metric: 'profile_views', metric_type: 'total_value' }))),
     ...DEMOGRAPHICS.map(demographic),
   ]);
 
@@ -184,10 +186,11 @@ export async function buildAccountInsights({ days = 28, now = Date.now(), accoun
     follows,
     followerCount,
     online,
+    profileViews,
     demographics: Object.fromEntries(DEMOGRAPHICS.map((k, i) => [k, demo[i]])),
     errors,
     // Todos los bloques fallaron por permisos: el token no tiene el permiso de métricas.
-    missingPermission: failed.length === 5 + DEMOGRAPHICS.length && failed.every((e) => e.permission),
+    missingPermission: failed.length === 6 + DEMOGRAPHICS.length && failed.every((e) => e.permission),
     tokenType: process.env.IG_USER_ID ? 'facebook' : 'instagram',
     diagnosis: facts ? { facts, hints: diagnosisHints(facts) } : null,
     fetchedAt: new Date(now).toISOString(),
@@ -204,6 +207,7 @@ function mockGet(path, q) {
     case 'reach': return tv(41200, 'follow_type', [['FOLLOWER', 30100], ['NON_FOLLOWER', 11100]]);
     case 'views': return tv(96700, 'follow_type', [['FOLLOWER', 61500], ['NON_FOLLOWER', 35200]]);
     case 'follows_and_unfollows': return tv(null, 'follow_type', [['FOLLOWER', 214], ['NON_FOLLOWER', 187]]);
+    case 'profile_views': return tv(1050, 'none', []);
     case 'follower_count': return { data: [{ name: q.metric, values: endTimes().map((t, i) => ({ end_time: t, value: 3 + ((i * 7) % 13) })) }] };
     case 'online_followers': return {
       data: [{ name: q.metric, values: endTimes().slice(-7).map((t) => ({
