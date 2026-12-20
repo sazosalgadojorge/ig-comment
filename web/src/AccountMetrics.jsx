@@ -36,7 +36,12 @@ const NoData = () => <p className="muted small">Sin datos todavía (Meta los da 
 
 function SectionError({ error }) {
   if (!error) return null;
-  return <p className="muted small">Meta no dio este dato: {error.permission ? 'falta el permiso de métricas.' : error.message}</p>;
+  // El mensaje de Meta tal cual, para saber la razón real (un error de «permiso» de Meta no siempre es por el token).
+  const meta = error.meta && (error.permission || error.meta !== error.message) ? ` (Meta: ${error.meta})` : '';
+  const why = error.permission
+    ? 'Meta rechazó esta consulta con un error de permiso. Como las otras métricas sí llegan, no es el permiso de tu token'
+    : error.message;
+  return <p className="muted small">Meta no dio este dato: {why}{meta}.</p>;
 }
 
 function Bars({ rows, highlight = () => false, total }) {
@@ -109,8 +114,20 @@ export function MetricsView({ data }) {
       <div className="stat-grid">
         <div className="stat">
           <span className="stat-label">Alcance a quienes no te siguen</span>
-          <span className="stat-value">{pctText(reach?.nonFollowers, reach?.total)}</span>
-          <span className="muted small">{fmt(reach?.nonFollowers)} de {fmt(reach?.total)} cuentas alcanzadas</span>
+          {reach?.splitError ? (
+            <>
+              <span className="stat-value">—</span>
+              <span className="muted small">
+                Alcanzaste {fmt(reach.total)} cuentas, pero Meta no separó cuántas no te siguen. Mira «Vistas de quienes no te siguen».
+              </span>
+              <SectionError error={reach.splitError} />
+            </>
+          ) : (
+            <>
+              <span className="stat-value">{pctText(reach?.nonFollowers, reach?.total)}</span>
+              <span className="muted small">{fmt(reach?.nonFollowers)} de {fmt(reach?.total)} cuentas alcanzadas</span>
+            </>
+          )}
           <SectionError error={errors.reach} />
         </div>
         <div className="stat">
