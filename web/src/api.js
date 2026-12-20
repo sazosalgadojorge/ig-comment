@@ -19,7 +19,7 @@ const setToken = (t) => {
 
 export const apiServer = BASE || null;
 
-async function call(path, options) {
+export async function call(path, options) {
   const token = getToken();
   const res = await fetch(`${BASE}/api${path}`, {
     ...options,

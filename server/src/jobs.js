@@ -113,6 +113,10 @@ async function run(job, { igUserId, mediaId, items, mode, templates, publicRepli
 
 // Con botón: si Meta rechaza la plantilla (400), se manda como texto con el enlace al final.
 // Un intento rechazado no cuenta como el único mensaje permitido, porque no llegó.
+// {username} en el enlace del botón (p. ej. la página de descarga con ?ig={username}) se reemplaza por el usuario.
+export const buttonFor = (button, username) =>
+  button && button.url.includes('{username}') ? { ...button, url: button.url.replaceAll('{username}', encodeURIComponent(username || '')) } : button;
+
 async function sendDm(igUserId, commentId, text, button) {
   if (!button) {
     await sendPrivateReply(igUserId, commentId, text);
@@ -135,7 +139,7 @@ async function deliver(job, { igUserId, mediaId, item, message, reply, button })
   const base = { commentId: item.id, username: item.username };
   const entry = { username: item.username, mediaId, source: job.source, status: 'sent', at: new Date().toISOString() };
   try {
-    entry.format = await sendDm(igUserId, item.id, message, button);
+    entry.format = await sendDm(igUserId, item.id, message, buttonFor(button, item.username));
   } catch (e) {
     // Meta dice que el comentario ya tiene respuesta privada (p. ej. se la diste desde Instagram): cuenta como hecho.
     if (alreadyReplied(e)) {

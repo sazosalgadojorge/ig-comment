@@ -11,6 +11,7 @@ import { getAutomations, startAutomation, stopAutomation, stopAllAutomations, re
 import { getSettings, saveReel, removeReel, setLastMedia, saveSnapshots, sanitizeMedia, validMediaId } from './settings.js';
 import { getRules, getReposts, getCurrent, startRepost, getRepostMetrics, publicVideoPath } from './reposts.js';
 import { getSchedule, saveSchedule, runScheduleNow, startScheduler } from './repostSchedule.js';
+import { mountGates } from './gateRoutes.js';
 import { authRequired, isAuthenticated, checkPassword, createSessionToken, createSessionCookie, clearSessionCookie } from './auth.js';
 
 const app = express();
@@ -40,6 +41,9 @@ app.use((req, res, next) => {
 });
 
 app.get('/healthz', (req, res) => res.json({ ok: true }));
+
+// Páginas de descarga públicas (/d/:slug) y su administración (/api/gates, /api/fans; con sesión).
+mountGates(app);
 
 // Copia temporal de un video para que Meta la descargue al resubir (solo existe mientras se publica).
 app.get('/repost-video/:name', (req, res) => {
