@@ -1,4 +1,5 @@
 // De shadcn/ui (https://ui.shadcn.com, licencia MIT), estilo new-york-v4. Copiado tal cual salvo los imports y los textos, en español.
+import * as React from "react";
 import { cn } from "@/lib/utils";
 import { XIcon } from "lucide-react";
 import { Dialog as SheetPrimitive } from "radix-ui";
@@ -20,11 +21,13 @@ function SheetPortal({
 }) {
   return <SheetPrimitive.Portal data-slot="sheet-portal" {...props} />;
 }
-function SheetOverlay({
+// Con forwardRef: el portal de Radix le pasa una ref y React 18 (no el 19 de shadcn) la pide así.
+const SheetOverlay = React.forwardRef(function SheetOverlay({
   className,
   ...props
-}) {
+}, ref) {
   return <SheetPrimitive.Overlay
+    ref={ref}
     data-slot="sheet-overlay"
     className={cn(
       "fixed inset-0 z-50 bg-black/50 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0",
@@ -32,7 +35,7 @@ function SheetOverlay({
     )}
     {...props}
   />;
-}
+});
 function SheetContent({
   className,
   children,
