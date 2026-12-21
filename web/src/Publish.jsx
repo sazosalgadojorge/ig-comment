@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, apiServer, uploadFile } from './api.js';
-import './publish.css';
+import { Button } from '@/components/ui/button';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Panel } from '@/components/panel';
 
 // Publicar y programar reels, fotos, carruseles e historias (server/src/publish.js).
 
@@ -300,17 +304,19 @@ function Composer({ me, info, onCreated }) {
   };
 
   return (
-    <section className="pub-composer">
+    <Panel className="pub-composer">
       <div className="section-head">
         <h2>Nueva publicación</h2>
         <span className="muted">Se publica en {me?.username ? `@${me.username}` : 'tu cuenta'}</span>
       </div>
 
-      <div className="seg" role="tablist" aria-label="Qué vas a publicar">
-        {Object.entries(KINDS).map(([key, v]) => (
-          <button key={key} role="tab" aria-selected={kind === key} className={kind === key ? 'active' : ''} onClick={() => changeKind(key)}>{v.label}</button>
-        ))}
-      </div>
+      <Tabs value={kind} onValueChange={changeKind} className="my-1">
+        <TabsList aria-label="Qué vas a publicar" className="w-full sm:w-fit">
+          {Object.entries(KINDS).map(([key, v]) => (
+            <TabsTrigger key={key} value={key} className="sm:px-4">{v.label}</TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
       <p className="muted">{k.hint}</p>
       {kind === 'story' && (
         <p className="banner">Por la API de Instagram las historias salen sin texto, stickers, música ni enlaces. Si quieres texto, ponlo en la imagen o el video antes de subirlo.</p>
@@ -343,9 +349,23 @@ function Composer({ me, info, onCreated }) {
                   {it.duration > 0 && <span className="muted">{Math.round(it.duration)} s</span>}
                 </div>
                 <div className="pub-item-actions">
-                  {kind === 'carousel' && <button title="Mover antes" aria-label="Mover antes" onClick={() => move(i, -1)} disabled={i === 0}>←</button>}
-                  {kind === 'carousel' && <button title="Mover después" aria-label="Mover después" onClick={() => move(i, 1)} disabled={i === items.length - 1}>→</button>}
-                  <button title="Quitar" aria-label={`Quitar ${it.name}`} onClick={() => removeItem(it)}>✕</button>
+                  {kind === 'carousel' && <Button
+                    variant="outline"
+                    title="Mover antes"
+                    aria-label="Mover antes"
+                    onClick={() => move(i, -1)}
+                    disabled={i === 0}>←</Button>}
+                  {kind === 'carousel' && <Button
+                    variant="outline"
+                    title="Mover después"
+                    aria-label="Mover después"
+                    onClick={() => move(i, 1)}
+                    disabled={i === items.length - 1}>→</Button>}
+                  <Button
+                    variant="outline"
+                    title="Quitar"
+                    aria-label={`Quitar ${it.name}`}
+                    onClick={() => removeItem(it)}>✕</Button>
                 </div>
               </li>
             ))}
@@ -357,18 +377,21 @@ function Composer({ me, info, onCreated }) {
             <input ref={fileInput} type="file" accept={k.accept} multiple={Boolean(k.multiple)} onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
           </label>
           <span className="muted small pub-drop-hint">o arrástralo aquí</span>
-          <button className="link" onClick={() => setLinkOpen((o) => !o)}>{linkOpen ? 'Cerrar' : 'Usar un enlace'}</button>
+          <Button
+            variant="link"
+            onClick={() => setLinkOpen((o) => !o)}
+            className="h-auto p-0 text-xs">{linkOpen ? 'Cerrar' : 'Usar un enlace'}</Button>
         </div>
         {linkOpen && (
           <div className="pub-link">
-            <input type="text" inputMode="url" placeholder="https://…/foto.jpg" value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addLink()} aria-label="Enlace al archivo" />
+            <Input type="text" inputMode="url" placeholder="https://…/foto.jpg" value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addLink()} aria-label="Enlace al archivo" />
             {kind !== 'reel' && kind !== 'image' && (
               <select value={linkType} onChange={(e) => setLinkType(e.target.value)} aria-label="Tipo de archivo del enlace">
                 <option value="image">Foto (JPG)</option>
                 <option value="video">Video</option>
               </select>
             )}
-            <button onClick={addLink} disabled={!link.trim()}>Agregar</button>
+            <Button variant="outline" onClick={addLink} disabled={!link.trim()}>Agregar</Button>
           </div>
         )}
       </div>
@@ -381,7 +404,7 @@ function Composer({ me, info, onCreated }) {
               {caption.length}/{MAX_CAPTION} · {hashtags(caption)}/30 hashtags
             </span>
           </span>
-          <textarea rows={5} value={caption} placeholder="Escribe la descripción. La primera línea es la que se ve sin tocar «más»." onChange={(e) => setCaption(e.target.value)} />
+          <Textarea rows={5} value={caption} placeholder="Escribe la descripción. La primera línea es la que se ve sin tocar «más»." onChange={(e) => setCaption(e.target.value)} />
         </label>
       )}
 
@@ -393,7 +416,7 @@ function Composer({ me, info, onCreated }) {
           </label>
           <label className="check">
             Portada en el segundo <span className="muted small">(opcional)</span>
-            <input type="number" min="0" step="0.5" className="pub-num" value={thumbSec} placeholder="0" onChange={(e) => setThumbSec(e.target.value)} />
+            <Input type="number" min="0" step="0.5" className="pub-num ml-1 inline-flex h-8 w-20" value={thumbSec} placeholder="0" onChange={(e) => setThumbSec(e.target.value)} />
           </label>
         </div>
       )}
@@ -410,7 +433,7 @@ function Composer({ me, info, onCreated }) {
         </label>
         {when === 'later' && (
           <label className="check pub-at">
-            <input type="datetime-local" value={at} min={localInput(Date.now(), tz)} onChange={(e) => setAt(e.target.value)} aria-label="Día y hora" />
+            <Input type="datetime-local" value={at} min={localInput(Date.now(), tz)} onChange={(e) => setAt(e.target.value)} aria-label="Día y hora" />
             <span className="muted small">hora de {tz === 'America/Santiago' ? 'Chile' : tz}</span>
           </label>
         )}
@@ -431,14 +454,14 @@ function Composer({ me, info, onCreated }) {
       {result?.kind === 'done' && <Outcome post={[...info.scheduled, ...info.history].find((x) => x.id === result.post.id) || result.post} tz={tz} />}
 
       <div className="actions pub-submit">
-        <button onClick={check} disabled={!ready || Boolean(busy)}>{busy === 'check' ? 'Revisando…' : 'Revisar sin publicar'}</button>
-        <button className="primary" onClick={submit} disabled={!ready || Boolean(busy)}>
+        <Button variant="outline" onClick={check} disabled={!ready || Boolean(busy)}>{busy === 'check' ? 'Revisando…' : 'Revisar sin publicar'}</Button>
+        <Button onClick={submit} disabled={!ready || Boolean(busy)}>
           {busy === 'submit' ? 'Guardando…' : when === 'now' ? 'Publicar ahora' : 'Programar'}
-        </button>
+        </Button>
         {uploading && <span className="muted small">Espera a que terminen de subir los archivos.</span>}
         {!items.length && <span className="muted small">Primero elige {kind === 'carousel' ? 'las fotos o videos' : kind === 'reel' ? 'el video' : kind === 'image' ? 'la foto' : 'la foto o el video'}.</span>}
       </div>
-    </section>
+    </Panel>
   );
 }
 
@@ -460,9 +483,9 @@ function PostRow({ p, tz, onAction, busy }) {
         {p.error && <p className={p.status === 'scheduled' ? 'muted small' : 'error small'}>{p.error}</p>}
         <div className="pub-post-actions">
           {p.permalink && <a href={p.permalink} target="_blank" rel="noreferrer">Ver en Instagram ↗</a>}
-          {(p.status === 'failed' || p.status === 'missed') && <button onClick={() => onAction('retry', p)} disabled={busy}>Reintentar</button>}
-          {p.status === 'scheduled' && <button onClick={() => onAction('cancel', p)} disabled={busy}>Cancelar</button>}
-          {(p.status === 'failed' || p.status === 'missed') && <button onClick={() => onAction('cancel', p)} disabled={busy}>Descartar</button>}
+          {(p.status === 'failed' || p.status === 'missed') && <Button variant="outline" onClick={() => onAction('retry', p)} disabled={busy}>Reintentar</Button>}
+          {p.status === 'scheduled' && <Button variant="outline" onClick={() => onAction('cancel', p)} disabled={busy}>Cancelar</Button>}
+          {(p.status === 'failed' || p.status === 'missed') && <Button variant="outline" onClick={() => onAction('cancel', p)} disabled={busy}>Descartar</Button>}
         </div>
       </div>
     </li>
@@ -503,7 +526,7 @@ export default function Publish({ me, part, onCreated }) {
   }
 
   if (!info) {
-    return <section>{error ? <p className="error">{error}</p> : <p className="muted">Cargando…</p>}</section>;
+    return <Panel>{error ? <p className="error">{error}</p> : <p className="muted">Cargando…</p>}</Panel>;
   }
   const history = showAll ? info.history : info.history.slice(0, 8);
 
@@ -511,7 +534,7 @@ export default function Publish({ me, part, onCreated }) {
     <>
       {part !== 'scheduled' && <Composer me={me} info={info} onCreated={() => { load(); onCreated?.(); }} />}
 
-      {part !== 'new' && <section>
+      {part !== 'new' && <Panel>
         <div className="section-head">
           <h2>Programadas {info.scheduled.length > 0 && <span className="muted">({info.scheduled.length})</span>}</h2>
           <span className="muted small">Hora de {info.timeZone === 'America/Santiago' ? 'Chile' : info.timeZone}</span>
@@ -520,14 +543,17 @@ export default function Publish({ me, part, onCreated }) {
         {info.scheduled.length === 0
           ? <p className="muted">No tienes publicaciones programadas.</p>
           : <ul className="pub-list">{info.scheduled.map((p) => <PostRow key={p.id} p={p} tz={info.timeZone} onAction={onAction} busy={busy} />)}</ul>}
-      </section>}
+      </Panel>}
 
       {part !== 'new' && info.history.length > 0 && (
-        <section>
+        <Panel>
           <h2>Historial</h2>
           <ul className="pub-list">{history.map((p) => <PostRow key={p.id} p={p} tz={info.timeZone} onAction={onAction} busy={busy} />)}</ul>
-          {info.history.length > 8 && <button className="link" onClick={() => setShowAll((s) => !s)}>{showAll ? 'Ver menos' : `Ver las ${info.history.length}`}</button>}
-        </section>
+          {info.history.length > 8 && <Button
+            variant="link"
+            onClick={() => setShowAll((s) => !s)}
+            className="h-auto p-0 text-xs">{showAll ? 'Ver menos' : `Ver las ${info.history.length}`}</Button>}
+        </Panel>
       )}
     </>
   );
