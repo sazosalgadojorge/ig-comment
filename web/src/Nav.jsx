@@ -7,6 +7,7 @@ import { SCREENS, GROUPS, groupOf, parseClosedGroups, toggleGroup, isGroupOpen }
 import { AUTHOR } from './Brand.jsx';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader,
@@ -63,7 +64,7 @@ export function AppSidebar({ screen, go, active, live, stopping, onStopAll, badg
               <a href="#/" onClick={(e) => { e.preventDefault(); go('inicio'); }}>
                 <img src="/icon.svg" alt="" className="size-8 shrink-0" />
                 <span className="grid leading-tight">
-                  <strong className="font-serif text-lg font-medium">FlashReply</strong>
+                  <strong className="font-semibold">FlashReply</strong>
                   <small className="text-xs text-muted-foreground">by @{AUTHOR}</small>
                 </span>
               </a>
@@ -106,17 +107,15 @@ export function AppSidebar({ screen, go, active, live, stopping, onStopAll, badg
       </SidebarContent>
 
       <SidebarFooter>
-        <div className={cn(
-          'grid gap-1 rounded-md border p-3 text-sm group-data-[collapsible=icon]:hidden',
-          live ? 'border-destructive' : 'border-sidebar-border',
-        )}>
-          <span className="flex items-center gap-2">
-            <span className={cn('size-2 rounded-full', live ? 'bg-destructive' : active ? 'bg-[var(--success)]' : 'bg-muted-foreground')} />
-            {active ? `${active} automático${active > 1 ? 's' : ''} activo${active > 1 ? 's' : ''}` : 'Automático apagado'}
-          </span>
-          {active > 0 && <span className="text-xs text-muted-foreground">{live ? `${live} envía${live > 1 ? 'n' : ''} de verdad` : 'en modo prueba'}</span>}
+        <div className="grid gap-2 px-2 py-1 text-sm group-data-[collapsible=icon]:hidden">
+          <div className="flex flex-wrap items-center gap-2">
+            {active
+              ? <Badge variant={live ? 'destructive' : 'secondary'}>{active} automático{active > 1 ? 's' : ''} activo{active > 1 ? 's' : ''}</Badge>
+              : <Badge variant="outline">Automático apagado</Badge>}
+            {active > 0 && <span className="text-xs text-muted-foreground">{live ? `${live} envía${live > 1 ? 'n' : ''} de verdad` : 'en modo prueba'}</span>}
+          </div>
           {active > 0 && (
-            <Button size="sm" variant={live ? 'destructive' : 'outline'} className="mt-1 justify-self-start" onClick={onStopAll} disabled={Boolean(stopping)}>
+            <Button size="sm" variant={live ? 'destructive' : 'outline'} className="justify-self-start" onClick={onStopAll} disabled={Boolean(stopping)}>
               {stopping === 'all' ? 'Deteniendo…' : active > 1 ? 'Detener todos' : 'Detener'}
             </Button>
           )}
@@ -149,7 +148,7 @@ export function BottomNav({ screen, go }) {
             variant="ghost"
             onClick={() => go(i.to)}
             aria-current={i.on ? 'page' : undefined}
-            className={cn('h-13 flex-col gap-0.5 px-0 text-[0.7rem] font-medium text-muted-foreground', i.on && 'bg-sidebar-accent text-sidebar-accent-foreground')}
+            className={cn('h-13 flex-col gap-0.5 px-0 text-xs font-medium text-muted-foreground', i.on && 'bg-accent text-accent-foreground')}
           >
             <Icon className="size-5" />
             {i.label}
@@ -170,10 +169,10 @@ export function SubNav({ screen, go }) {
         <Button
           key={id}
           size="sm"
-          variant="outline"
+          variant={screen === id ? 'secondary' : 'ghost'}
           onClick={() => go(id)}
           aria-current={screen === id ? 'page' : undefined}
-          className={cn('shrink-0 rounded-full', screen === id && 'border-primary bg-sidebar-accent text-sidebar-accent-foreground')}
+          className="shrink-0"
         >
           {SCREENS[id]}
         </Button>

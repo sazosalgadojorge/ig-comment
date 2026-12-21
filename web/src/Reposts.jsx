@@ -1,9 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
-import { Panel } from '@/components/panel';
+import { ArrowDown, ArrowUp, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Label } from '@/components/ui/label';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { ErrorAlert, Loading, Notice } from '@/components/notice';
+import { useConfirm } from '@/components/confirm';
 
 const METRIC_NAMES = { views: 'Vistas', reach: 'Alcance', likes: 'Me gusta', comments: 'Comentarios', shares: 'Compartidos', saved: 'Guardados' };
 const GRADUATION = {
@@ -17,27 +26,25 @@ const date = (iso) => (iso ? new Date(iso).toLocaleString() : '—');
 
 function MetricsTable({ metrics, rows }) {
   return (
-    <div className="metrics">
-      <table>
-        <thead>
-          <tr>
-            <th />
-            {metrics.map((m) => <th key={m}>{METRIC_NAMES[m] || m}</th>)}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.key} className={r.total ? 'total' : ''}>
-              <td>
-                {r.link ? <a href={r.link} target="_blank" rel="noreferrer">{r.label} ↗</a> : r.label}
-                {r.error && <div className="muted small">Sin métricas: {r.error}</div>}
-              </td>
-              {metrics.map((m) => <td key={m}>{fmt(r.values?.[m])}</td>)}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead><span className="sr-only">Publicación</span></TableHead>
+          {metrics.map((m) => <TableHead key={m} className="text-right">{METRIC_NAMES[m] || m}</TableHead>)}
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map((r) => (
+          <TableRow key={r.key} className={r.total ? 'font-medium' : undefined}>
+            <TableCell>
+              {r.link ? <a href={r.link} target="_blank" rel="noreferrer" className="hover:underline">{r.label}</a> : r.label}
+              {r.error && <div className="text-xs text-muted-foreground">Sin métricas: {r.error}</div>}
+            </TableCell>
+            {metrics.map((m) => <TableCell key={m} className="text-right">{fmt(r.values?.[m])}</TableCell>)}
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }
 
@@ -60,6 +67,7 @@ function Schedule({ reels, repostIds, onRan }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [add, setAdd] = useState('');
+  const [confirm, confirmDialog] = useConfirm();
 
   const apply = (d) => {
     setS(d);
@@ -67,7 +75,7 @@ function Schedule({ reels, repostIds, onRan }) {
     setDirty(false);
   };
   useEffect(() => { api.repostSchedule().then(apply).catch((e) => setError(e.message)); }, []);
-  if (!s) return error ? <Panel><h2>Resubida automática diaria</h2><p className="error">{error}</p></Panel> : null;
+  if (!s) return error ? <ErrorAlert className="my-4" title="Resubida automática diaria">{error}</ErrorAlert> : null;
 
   const change = (k, v) => { setS((p) => ({ ...p, [k]: v })); setDirty(true); };
   const hooks = hooksText.split('\n').map((h) => h.trim()).filter(Boolean);
@@ -80,8 +88,11 @@ function Schedule({ reels, repostIds, onRan }) {
 
   async function save(extra = {}) {
     const next = { ...s, hooks, ...extra };
-    if (next.enabled && !next.dryRun && !(s.enabled && !s.dryRun)
-      && !window.confirm(`Se publicará un reel de prueba REAL cada día a las ${next.time}, tomado de tu cola. ¿Activar?`)) return;
+    if (next.enabled && !next.dryRun && !(s.enabled && !s.dryRun) && !(await confirm({
+      title: '¿Activar la resubida diaria real?',
+      description: `Se publicará un reel de prueba REAL cada día a las ${next.time}, tomado de tu cola.`,
+      confirmLabel: 'Activar', destructive: true,
+    }))) return;
     setBusy('save');
     setError('');
     try {
@@ -95,7 +106,11 @@ function Schedule({ reels, repostIds, onRan }) {
 
   async function runNow() {
     if (dirty) return setError('Guarda los cambios antes de probar.');
-    if (!s.dryRun && !window.confirm('Modo prueba desactivado: si un reel de la cola cumple las reglas, se publicará DE VERDAD ahora y cuenta como la resubida de hoy. ¿Seguir?')) return;
+    if (!s.dryRun && !(await confirm({
+      title: '¿Publicar ahora de verdad?',
+      description: 'Modo prueba desactivado: si un reel de la cola cumple las reglas, se publicará DE VERDAD ahora y cuenta como la resubida de hoy.',
+      confirmLabel: 'Seguir', destructive: true,
+    }))) return;
     setBusy('run');
     setError('');
     try {
@@ -112,104 +127,101 @@ function Schedule({ reels, repostIds, onRan }) {
   const available = reels.filter((m) => !repostIds.has(m.id) && !s.queue.includes(m.id));
 
   return (
-    <Panel>
-      <h2>Resubida automática diaria {s.enabled ? (s.dryRun ? '· activa (prueba)' : '· activa') : '· apagada'}</h2>
-      <p className="muted">
-        Una vez al día toma el primer reel de la cola que las reglas de arriba permitan y lo resube como reel de prueba con
-        un <strong>gancho</strong> de tu lista + la descripción original. Cada reel usa un gancho distinto cada vez y, al publicarse, pasa al final de la cola.
-        {s.next && <> Próxima: <strong>{s.next}</strong> ({s.timeZone}).</>}
-      </p>
-      {error && <p className="error">{error}</p>}
+    <Card className="my-4">
+      {confirmDialog}
+      <CardHeader>
+        <CardTitle>Resubida automática diaria</CardTitle>
+        <CardDescription>
+          Una vez al día toma el primer reel de la cola que las reglas de arriba permitan y lo resube como reel de prueba con
+          un gancho de tu lista + la descripción original. Cada reel usa un gancho distinto cada vez y, al publicarse, pasa al final de la cola.
+          {s.next && <> Próxima: {s.next} ({s.timeZone}).</>}
+        </CardDescription>
+        <CardAction><Badge variant={!s.enabled ? 'outline' : s.dryRun ? 'secondary' : 'default'}>{s.enabled ? (s.dryRun ? 'Activa (prueba)' : 'Activa') : 'Apagada'}</Badge></CardAction>
+      </CardHeader>
+      <CardContent className="grid gap-6">
+        <ErrorAlert>{error}</ErrorAlert>
 
-      <div className="actions">
-        <label className="check">
-          A las
-          <Input type="time" value={s.time} onChange={(e) => change('time', e.target.value)} />
-        </label>
-        <label className="check">
-          <input type="checkbox" checked={s.dryRun} onChange={(e) => change('dryRun', e.target.checked)} />
-          Modo prueba (revisa sin publicar)
-        </label>
-        <select value={s.graduation} onChange={(e) => change('graduation', e.target.value)}>
-          {Object.entries(GRADUATION).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-        </select>
-      </div>
-
-      <label className="field">
-        Ganchos <span className="muted">(uno por línea; van como primera línea antes de la descripción original)</span>
-        <Textarea rows={4} value={hooksText} placeholder={'Nadie habla de esto 👀\nGuarda esto para después'} onChange={(e) => { setHooksText(e.target.value); setDirty(true); }} />
-      </label>
-
-      <div className="field">
-        Cola <span className="muted">({s.queue.length} reels, en orden)</span>
-        {s.queue.length > 0 && (
-          <ol className="queue">
-            {s.queue.map((id, i) => (
-              <li key={id}>
-                <span className="queue-caption">{byId(id) ? (byId(id).caption || '(sin texto)').slice(0, 70) : `Reel ${id}`}</span>
-                <Button
-                  variant="outline"
-                  title="Subir"
-                  onClick={() => move(i, -1)}
-                  disabled={i === 0}>↑</Button>
-                <Button
-                  variant="outline"
-                  title="Bajar"
-                  onClick={() => move(i, 1)}
-                  disabled={i === s.queue.length - 1}>↓</Button>
-                <Button
-                  variant="outline"
-                  title="Quitar"
-                  onClick={() => change('queue', s.queue.filter((x) => x !== id))}>✕</Button>
-              </li>
-            ))}
-          </ol>
-        )}
-        <div className="actions">
-          <select value={add} onChange={(e) => setAdd(e.target.value)}>
-            <option value="">Agregar un reel a la cola…</option>
-            {available.map((m) => (
-              <option key={m.id} value={m.id}>{new Date(m.timestamp).toLocaleDateString()} · {(m.caption || '(sin texto)').slice(0, 60)}</option>
-            ))}
-          </select>
-          <Button
-            variant="outline"
-            onClick={() => { if (add) { change('queue', [...s.queue, add]); setAdd(''); } }}
-            disabled={!add}>Agregar</Button>
+        <div className="grid gap-4 sm:grid-cols-[auto_1fr]">
+          <div className="grid gap-2">
+            <Label htmlFor="repost-time">Hora</Label>
+            <Input id="repost-time" type="time" className="w-32" value={s.time} onChange={(e) => change('time', e.target.value)} />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="repost-graduation">Paso a seguidores</Label>
+            <Select value={s.graduation} onValueChange={(v) => change('graduation', v)}>
+              <SelectTrigger id="repost-graduation" className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {Object.entries(GRADUATION).map(([k, label]) => <SelectItem key={k} value={k}>{label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
-      </div>
+        <div className="flex items-center gap-3">
+          <Switch id="repost-dry" checked={s.dryRun} onCheckedChange={(v) => change('dryRun', v)} />
+          <Label htmlFor="repost-dry">Modo prueba (revisa sin publicar)</Label>
+        </div>
 
-      <div className="actions">
-        <Button
-          variant="outline"
-          onClick={() => save()}
-          disabled={Boolean(busy) || !dirty}>{busy === 'save' ? 'Guardando…' : 'Guardar cambios'}</Button>
+        <div className="grid gap-2">
+          <Label htmlFor="repost-hooks">Ganchos</Label>
+          <Textarea id="repost-hooks" rows={4} value={hooksText} placeholder={'Nadie habla de esto 👀\nGuarda esto para después'} onChange={(e) => { setHooksText(e.target.value); setDirty(true); }} />
+          <p className="m-0 text-sm text-muted-foreground">Uno por línea; van como primera línea antes de la descripción original.</p>
+        </div>
+
+        <div className="grid gap-2">
+          <Label>Cola ({s.queue.length} reels, en orden)</Label>
+          {s.queue.length > 0 && (
+            <Table>
+              <TableBody>
+                {s.queue.map((id, i) => (
+                  <TableRow key={id}>
+                    <TableCell className="w-8 text-muted-foreground">{i + 1}</TableCell>
+                    <TableCell className="max-w-0 w-full truncate">{byId(id) ? byId(id).caption || '(sin texto)' : `Reel ${id}`}</TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex justify-end gap-1">
+                        <Button variant="ghost" size="icon" aria-label="Subir" title="Subir" onClick={() => move(i, -1)} disabled={i === 0}><ArrowUp /></Button>
+                        <Button variant="ghost" size="icon" aria-label="Bajar" title="Bajar" onClick={() => move(i, 1)} disabled={i === s.queue.length - 1}><ArrowDown /></Button>
+                        <Button variant="ghost" size="icon" aria-label="Quitar" title="Quitar" onClick={() => change('queue', s.queue.filter((x) => x !== id))}><X /></Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Select value={add} onValueChange={setAdd}>
+              <SelectTrigger className="w-full sm:w-96" aria-label="Agregar un reel a la cola"><SelectValue placeholder="Agregar un reel a la cola…" /></SelectTrigger>
+              <SelectContent>
+                {available.map((m) => (
+                  <SelectItem key={m.id} value={m.id}>{new Date(m.timestamp).toLocaleDateString()} · {(m.caption || '(sin texto)').slice(0, 60)}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button variant="outline" onClick={() => { if (add) { change('queue', [...s.queue, add]); setAdd(''); } }} disabled={!add}>Agregar</Button>
+          </div>
+        </div>
+
+        {last && (
+          <Notice title={`${RUN_STATUS[last.status] || last.status} · ${date(last.at)}`} variant={last.status === 'error' || last.status === 'failed' ? 'destructive' : undefined}>
+            {[last.message, last.error].filter(Boolean).join(' · ')}
+            {last.permalink && <> <a href={last.permalink} target="_blank" rel="noreferrer" className="underline">Ver en Instagram</a></>}
+            {last.caption && <div>{last.caption.slice(0, 160)}</div>}
+            {last.skipped?.length > 0 && (
+              <ul className="m-0 list-disc pl-4">
+                {last.skipped.map((x) => <li key={x.id}>Saltado «{x.caption || x.id}»: {x.reason}</li>)}
+              </ul>
+            )}
+          </Notice>
+        )}
+      </CardContent>
+      <CardFooter className="flex-wrap gap-2">
+        <Button variant="outline" onClick={() => save()} disabled={Boolean(busy) || !dirty}>{busy === 'save' ? 'Guardando…' : 'Guardar cambios'}</Button>
         {s.enabled
           ? <Button variant={s.dryRun ? 'outline' : 'destructive'} onClick={() => save({ enabled: false })} disabled={Boolean(busy)}>Apagar</Button>
-          : <Button
-          onClick={() => save({ enabled: true })}
-          disabled={Boolean(busy) || !s.queue.length || !hooks.length}>{s.dryRun ? 'Activar en modo prueba' : 'Activar (publica de verdad)'}</Button>}
-        <Button
-          variant="outline"
-          onClick={runNow}
-          disabled={Boolean(busy) || !s.queue.length || !hooks.length}>{busy === 'run' ? 'Revisando…' : 'Probar ahora'}</Button>
-      </div>
-
-      {last && (
-        <div className={last.status === 'error' || last.status === 'failed' ? 'error' : 'banner'}>
-          <strong>{RUN_STATUS[last.status] || last.status}</strong> · {date(last.at)}
-          {last.message && <> · {last.message}</>}
-          {last.error && <> · {last.error}</>}
-          {last.permalink && <> · <a href={last.permalink} target="_blank" rel="noreferrer">ver ↗</a></>}
-          {last.caption && <div className="msg">{last.caption.slice(0, 160)}</div>}
-          {last.skipped?.length > 0 && (
-            <ul className="muted small">
-              {last.skipped.map((x) => <li key={x.id}>Saltado «{x.caption || x.id}»: {x.reason}</li>)}
-            </ul>
-          )}
-        </div>
-      )}
-    </Panel>
+          : <Button variant={s.dryRun ? 'default' : 'destructive'} onClick={() => save({ enabled: true })} disabled={Boolean(busy) || !s.queue.length || !hooks.length}>{s.dryRun ? 'Activar en modo prueba' : 'Activar (publica de verdad)'}</Button>}
+        <Button variant="outline" onClick={runNow} disabled={Boolean(busy) || !s.queue.length || !hooks.length}>{busy === 'run' ? 'Revisando…' : 'Probar ahora'}</Button>
+      </CardFooter>
+    </Card>
   );
 }
 
@@ -229,6 +241,7 @@ export default function Reposts({ part }) {
   const [busy, setBusy] = useState(false);
   const [loadingMetrics, setLoadingMetrics] = useState(false);
   const poll = useRef(null);
+  const [confirm, confirmDialog] = useConfirm();
 
   const repostIds = new Set((data?.entries || []).map((e) => e.id).filter(Boolean));
   const original = reels.find((m) => m.id === originalId);
@@ -294,7 +307,11 @@ export default function Reposts({ part }) {
   async function submit() {
     setError('');
     setPreview(null);
-    if (!dryRun && !window.confirm('Se publicará un reel de prueba REAL en tu cuenta. Lo verán primero personas que no te siguen.\n\n¿Publicar?')) return;
+    if (!dryRun && !(await confirm({
+      title: '¿Publicar el reel de prueba?',
+      description: 'Se publicará un reel de prueba REAL en tu cuenta. Lo verán primero personas que no te siguen.',
+      confirmLabel: 'Publicar', destructive: true,
+    }))) return;
     setBusy(true);
     try {
       const r = await api.startRepost({ originalId, caption, graduation, thumbOffsetSec: thumb, dryRun });
@@ -315,134 +332,166 @@ export default function Reposts({ part }) {
 
   return (
     <>
-      {showRepost && <Panel>
-        <h2>Resubir como reel de prueba</h2>
-        <p className="muted">
-          El reel se sube de nuevo como <strong>reel de prueba</strong>: Instagram lo muestra primero solo a personas que <strong>no te siguen</strong>,
-          así tus seguidores no ven contenido repetido. Lo que logre cada resubida (vistas, alcance, me gusta) lo ves sumado en Medir › Publicaciones.
-        </p>
-        {rules && (
-          <ul className="rules muted">
-            <li>Máximo <strong>{rules.maxPerDay}</strong> resubidas cada 24 h y al menos <strong>{rules.minGapHours} h</strong> entre una y otra.</li>
-            <li>Solo reels con más de <strong>{rules.minAgeDays} días</strong>, para no competir con su primera vuelta.</li>
-            <li>El mismo reel, como mucho <strong>{rules.maxPerOriginal}</strong> veces y cada <strong>{rules.cooldownDays} días</strong>.</li>
-            <li>La descripción tiene que ser distinta a la original y a las resubidas anteriores (cambia el gancho de la primera línea).</li>
-          </ul>
-        )}
-        {error && <p className="error">{error}</p>}
+      {confirmDialog}
+      {showRepost && (
+        <Card className="my-4">
+          <CardHeader>
+            <CardTitle>Resubir como reel de prueba</CardTitle>
+            <CardDescription>
+              El reel se sube de nuevo como reel de prueba: Instagram lo muestra primero solo a personas que no te siguen,
+              así tus seguidores no ven contenido repetido. Lo que logre cada resubida (vistas, alcance, me gusta) lo ves sumado en Medir › Publicaciones.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-6">
+            {rules && (
+              <ul className="m-0 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                <li>Máximo {rules.maxPerDay} resubidas cada 24 h y al menos {rules.minGapHours} h entre una y otra.</li>
+                <li>Solo reels con más de {rules.minAgeDays} días, para no competir con su primera vuelta.</li>
+                <li>El mismo reel, como mucho {rules.maxPerOriginal} veces y cada {rules.cooldownDays} días.</li>
+                <li>La descripción tiene que ser distinta a la original y a las resubidas anteriores (cambia el gancho de la primera línea).</li>
+              </ul>
+            )}
+            <ErrorAlert>{error}</ErrorAlert>
 
-        <label className="field">
-          Reel original
-          <select value={originalId} onChange={(e) => choose(e.target.value)} disabled={running}>
-            <option value="">Selecciona un reel…</option>
-            {reels.map((m) => (
-              <option key={m.id} value={m.id} disabled={repostIds.has(m.id)}>
-                {new Date(m.timestamp).toLocaleDateString()} · {repostIds.has(m.id) ? '(resubida) ' : ''}{(m.caption || '(sin texto)').slice(0, 60)}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        {original && (
-          <>
-            {original.permalink && <p><Button variant="outline" asChild><a href={original.permalink} target="_blank" rel="noreferrer">Ver original en Instagram ↗</a></Button></p>}
-            <label className="field">
-              Descripción nueva <span className="muted">({caption.length}/2200)</span>
-              <Textarea rows={5} maxLength={2200} value={caption} onChange={(e) => setCaption(e.target.value)} disabled={running} />
-            </label>
-            <label className="field">
-              Portada: segundo del video <span className="muted">(opcional; usar otro cuadro que el original ayuda a que no se vea igual)</span>
-              <Input type="text" inputMode="decimal" value={thumb} placeholder="p. ej. 2.5" onChange={(e) => setThumb(e.target.value.replace(',', '.'))} disabled={running} />
-            </label>
-            <fieldset className="field">
-              <legend>¿Cuándo lo ven tus seguidores?</legend>
-              {Object.entries(GRADUATION).map(([k, label]) => (
-                <label key={k} className="check">
-                  <input type="radio" name="graduation" checked={graduation === k} onChange={() => setGraduation(k)} disabled={running} />
-                  {label}{k === 'MANUAL' && ' (recomendado)'}
-                </label>
-              ))}
-            </fieldset>
-            <label className="check">
-              <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} disabled={running} />
-              Modo prueba (revisa las reglas sin publicar nada)
-            </label>
-            <div className="actions">
-              <Button onClick={submit} disabled={busy || running}>
-                {dryRun ? 'Revisar' : 'Publicar reel de prueba'}
-              </Button>
+            <div className="grid gap-2">
+              <Label htmlFor="repost-original">Reel original</Label>
+              <Select value={originalId} onValueChange={choose} disabled={running}>
+                <SelectTrigger id="repost-original" className="w-full"><SelectValue placeholder="Selecciona un reel…" /></SelectTrigger>
+                <SelectContent>
+                  {reels.map((m) => (
+                    <SelectItem key={m.id} value={m.id} disabled={repostIds.has(m.id)}>
+                      {new Date(m.timestamp).toLocaleDateString()} · {repostIds.has(m.id) ? '(resubida) ' : ''}{(m.caption || '(sin texto)').slice(0, 60)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {original?.permalink && <div><Button variant="outline" size="sm" asChild><a href={original.permalink} target="_blank" rel="noreferrer">Ver original en Instagram</a></Button></div>}
             </div>
-          </>
-        )}
 
-        {preview && (
-          <p className="banner">
-            Todo en orden: se puede resubir.
-            {preview.limit?.total ? ` Publicaciones por API en las últimas 24 h: ${preview.limit.used}/${preview.limit.total}.` : ''}
-            {' '}Quita el Modo prueba para publicarlo.
-          </p>
-        )}
-        {current && (
-          <p className={current.status === 'error' ? 'error' : 'banner'}>
-            {current.step}
-            {current.status === 'running' && ' (puede tardar unos minutos)'}
-            {current.error && `: ${current.error}`}
-            {current.permalink && <> · <a href={current.permalink} target="_blank" rel="noreferrer">Ver reel de prueba ↗</a></>}
-          </p>
-        )}
-        <p className="muted">
-          Si Meta no puede descargar el video original, el servidor lo ofrece él mismo por un momento; para eso necesita la variable PUBLIC_URL
-          {data && (data.publicUrl ? ' (configurada).' : ' (no está configurada).')}
-          {' '}Los reels con música de la biblioteca de Instagram pueden no traer el audio.
-        </p>
-      </Panel>}
+            {original && (
+              <>
+                <div className="grid gap-2">
+                  <Label htmlFor="repost-caption">Descripción nueva ({caption.length}/2200)</Label>
+                  <Textarea id="repost-caption" rows={5} maxLength={2200} value={caption} onChange={(e) => setCaption(e.target.value)} disabled={running} />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="repost-thumb">Portada: segundo del video (opcional)</Label>
+                  <Input id="repost-thumb" type="text" inputMode="decimal" className="w-32" value={thumb} placeholder="p. ej. 2.5" onChange={(e) => setThumb(e.target.value.replace(',', '.'))} disabled={running} />
+                  <p className="m-0 text-sm text-muted-foreground">Usar otro cuadro que el original ayuda a que no se vea igual.</p>
+                </div>
+                <div className="grid gap-3">
+                  <Label>¿Cuándo lo ven tus seguidores?</Label>
+                  <RadioGroup value={graduation} onValueChange={setGraduation} disabled={running}>
+                    {Object.entries(GRADUATION).map(([k, label]) => (
+                      <div key={k} className="flex items-center gap-3">
+                        <RadioGroupItem id={`grad-${k}`} value={k} />
+                        <Label htmlFor={`grad-${k}`} className="font-normal">{label}{k === 'MANUAL' && ' (recomendado)'}</Label>
+                      </div>
+                    ))}
+                  </RadioGroup>
+                </div>
+                <div className="flex items-center gap-3">
+                  <Switch id="repost-now-dry" checked={dryRun} onCheckedChange={setDryRun} disabled={running} />
+                  <Label htmlFor="repost-now-dry">Modo prueba (revisa las reglas sin publicar nada)</Label>
+                </div>
+                <div>
+                  <Button variant={dryRun ? 'default' : 'destructive'} onClick={submit} disabled={busy || running}>{dryRun ? 'Revisar' : 'Publicar reel de prueba'}</Button>
+                </div>
+              </>
+            )}
+
+            {preview && (
+              <Notice title="Todo en orden: se puede resubir">
+                {preview.limit?.total ? `Publicaciones por API en las últimas 24 h: ${preview.limit.used}/${preview.limit.total}. ` : ''}Quita el Modo prueba para publicarlo.
+              </Notice>
+            )}
+            {current && (current.status === 'error'
+              ? <ErrorAlert title={current.step}>{current.error}</ErrorAlert>
+              : (
+                <Notice title={current.step}>
+                  {current.status === 'running' && 'Puede tardar unos minutos. '}
+                  {current.error}
+                  {current.permalink && <a href={current.permalink} target="_blank" rel="noreferrer" className="underline">Ver reel de prueba</a>}
+                </Notice>
+              ))}
+            {current?.status === 'running' && <Loading>Publicando…</Loading>}
+            <p className="m-0 text-sm text-muted-foreground">
+              Si Meta no puede descargar el video original, el servidor lo ofrece él mismo por un momento; para eso necesita la variable PUBLIC_URL
+              {data && (data.publicUrl ? ' (configurada).' : ' (no está configurada).')}
+              {' '}Los reels con música de la biblioteca de Instagram pueden no traer el audio.
+            </p>
+          </CardContent>
+        </Card>
+      )}
 
       {showRepost && <Schedule reels={reels} repostIds={repostIds} onRan={() => refresh().catch(() => {})} />}
 
-      {showMetrics && <Panel>
-        <h2>Métricas: cuánto suman las resubidas</h2>
-        <div className="actions">
-          <Button variant="outline" onClick={loadMetrics} disabled={loadingMetrics}>{loadingMetrics ? 'Cargando…' : 'Actualizar métricas'}</Button>
-        </div>
-        {metrics && !metrics.groups.length && <p className="muted">Todavía no hay resubidas publicadas.</p>}
-        {metrics?.groups.length > 0 && (
-          <>
-            <p className="banner">
-              En total, las resubidas sumaron <strong>{fmt(metrics.total.views)}</strong> vistas y <strong>{fmt(metrics.total.reach)}</strong> de alcance
-              {' '}({fmt(metrics.total.likes)} me gusta, {fmt(metrics.total.shares)} compartidos, {fmt(metrics.total.saved)} guardados).
-            </p>
-            {metrics.groups.map((g) => (
-              <div key={g.originalId} className="metric-group">
-                <p className="caption"><strong>{(g.caption || '(sin texto)').slice(0, 80)}</strong></p>
-                <MetricsTable
-                  metrics={metrics.metrics}
-                  rows={[
-                    { key: 'o', label: 'Original', link: g.permalink, values: g.original.metrics, error: g.original.error },
-                    ...g.reposts.map((r, i) => ({ key: r.id, label: `Resubida ${i + 1} · ${new Date(r.at).toLocaleDateString()}`, link: r.permalink, values: r.metrics, error: r.error })),
-                    { key: 't', label: 'Sumado por las resubidas', values: g.gained, total: true },
-                  ]}
-                />
-              </div>
-            ))}
-            <p className="muted">Las métricas se guardan 10 minutos; Meta puede tardar en actualizarlas.</p>
-          </>
-        )}
-      </Panel>}
+      {showMetrics && (
+        <Card className="my-4">
+          <CardHeader>
+            <CardTitle>Cuánto suman las resubidas</CardTitle>
+            <CardDescription>Las métricas se guardan 10 minutos; Meta puede tardar en actualizarlas.</CardDescription>
+            <CardAction><Button variant="outline" size="sm" onClick={loadMetrics} disabled={loadingMetrics}>{loadingMetrics ? 'Cargando…' : 'Actualizar'}</Button></CardAction>
+          </CardHeader>
+          <CardContent className="grid gap-6">
+            {metrics && !metrics.groups.length && <p className="m-0 text-sm text-muted-foreground">Todavía no hay resubidas publicadas.</p>}
+            {metrics?.groups.length > 0 && (
+              <>
+                <Notice title={`En total: ${fmt(metrics.total.views)} vistas y ${fmt(metrics.total.reach)} de alcance`}>
+                  {fmt(metrics.total.likes)} me gusta, {fmt(metrics.total.shares)} compartidos, {fmt(metrics.total.saved)} guardados.
+                </Notice>
+                {metrics.groups.map((g) => (
+                  <div key={g.originalId} className="grid gap-2">
+                    <p className="m-0 truncate text-sm font-medium">{g.caption || '(sin texto)'}</p>
+                    <MetricsTable
+                      metrics={metrics.metrics}
+                      rows={[
+                        { key: 'o', label: 'Original', link: g.permalink, values: g.original.metrics, error: g.original.error },
+                        ...g.reposts.map((r, i) => ({ key: r.id, label: `Resubida ${i + 1} · ${new Date(r.at).toLocaleDateString()}`, link: r.permalink, values: r.metrics, error: r.error })),
+                        { key: 't', label: 'Sumado por las resubidas', values: g.gained, total: true },
+                      ]}
+                    />
+                  </div>
+                ))}
+              </>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {showRepost && data?.entries.length > 0 && (
-        <Panel>
-          <h2>Historial de resubidas</h2>
-          <ul className="results">
-            {data.entries.map((e) => (
-              <li key={e.key} className={e.status === 'failed' ? 'failed' : ''}>
-                {date(e.at)} · {STATUS[e.status] || e.status} · {e.graduation === 'MANUAL' ? 'paso a seguidores manual' : 'paso automático'}
-                {e.permalink && <> · <a href={e.permalink} target="_blank" rel="noreferrer">ver ↗</a></>}
-                {e.error && <> · {e.error}</>}
-                <div className="msg">{(e.caption || '').slice(0, 120)}</div>
-              </li>
-            ))}
-          </ul>
-        </Panel>
+        <Card className="my-4">
+          <CardHeader><CardTitle>Historial de resubidas</CardTitle></CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Fecha</TableHead>
+                  <TableHead>Estado</TableHead>
+                  <TableHead>Descripción</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.entries.map((e) => (
+                  <TableRow key={e.key}>
+                    <TableCell className="align-top">{date(e.at)}</TableCell>
+                    <TableCell className="align-top">
+                      <Badge variant={e.status === 'failed' ? 'destructive' : e.status === 'published' ? 'default' : 'secondary'}>{STATUS[e.status] || e.status}</Badge>
+                    </TableCell>
+                    <TableCell className="whitespace-normal">
+                      <div>{(e.caption || '').slice(0, 120)}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {e.graduation === 'MANUAL' ? 'Paso a seguidores manual' : 'Paso automático'}
+                        {e.error && ` · ${e.error}`}
+                        {e.permalink && <> · <a href={e.permalink} target="_blank" rel="noreferrer" className="underline">ver</a></>}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
       )}
     </>
   );

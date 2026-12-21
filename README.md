@@ -19,10 +19,11 @@ Una barra lateral (abajo en el celular) agrupa todo por objetivo. La pantalla va
 
 ### Interfaz: Tailwind y shadcn/ui
 
-La web usa [Tailwind CSS](https://tailwindcss.com) v4 y componentes de [shadcn/ui](https://ui.shadcn.com) copiados en `web/src/components/ui/` (licencia MIT), con los colores de FlashReply en `web/src/index.css` (claro y oscuro según el sistema). Todas las pantallas usan sus botones, campos, pestañas y tarjetas (`Panel`, en `components/panel.jsx`, es la tarjeta como `<section>`). Comentarios y DMs usa solo componentes de shadcn/ui con su diseño de fábrica: tablas (`Table`) para los reels, los comentarios y los resultados, `Checkbox`, `RadioGroup`, `Switch`, `Select`, `Badge`, `Alert`, `DropdownMenu` (acciones de cada comentario), `Skeleton`, `Progress` y la confirmación antes de enviar de verdad (`AlertDialog`, con `useConfirm` de `components/confirm.jsx`). En las otras pantallas siguen nativos, con `styles.css`: las casillas, las opciones, los `select`, los avisos y la barra de estado.
+La web usa [Tailwind CSS](https://tailwindcss.com) v4, con su reinicio de siempre (preflight), y solo componentes de [shadcn/ui](https://ui.shadcn.com) con su diseño de fábrica, copiados en `web/src/components/ui/` (licencia MIT). Los colores de FlashReply están en `web/src/index.css` como variables del tema (claro y oscuro según el sistema); no quedan estilos propios aparte.
 
-- `styles.css` va en la capa `legacy`, debajo de las clases de Tailwind, y sus reglas de elementos (`button`, `input`, `h1`…) no tocan a los componentes de shadcn/ui (los que llevan `data-slot`).
-- No se carga el reinicio global de Tailwind (preflight), para no cambiar las pantallas que aún no se migran.
+- Listas en tablas (`Table`), formularios con `Input`, `Textarea`, `Checkbox`, `RadioGroup`, `Switch` y `Select`, avisos con `Alert`, estados con `Badge`, carga con `Spinner`, `Skeleton` y `Progress`, vacíos con `Empty` y gráficos con `Chart` (recharts, cargado aparte al abrir Tu cuenta).
+- Todo lo que envía, publica o borra de verdad pide confirmación con `AlertDialog`, mediante `useConfirm` de `components/confirm.jsx`. `components/notice.jsx` junta los avisos de error, de información y de carga.
+- `Button` y los overlays de `AlertDialog` y `Sheet` usan `forwardRef`, porque la app usa React 18 y Radix necesita la ref (shadcn/ui está pensado para React 19).
 - Para sumar un componente: copia su archivo del estilo `new-york-v4` a `components/ui/` (o usa `npx shadcn add`, con `components.json`).
 
 ## Reglas de Meta que condicionan todo

@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import Reposts from './Reposts.jsx';
 import Downloads from './Downloads.jsx';
-import AccountMetrics from './AccountMetrics.jsx';
 import Compare from './Compare.jsx';
 import Stories from './Stories.jsx';
 import Publish from './Publish.jsx';
@@ -32,6 +31,12 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useConfirm } from '@/components/confirm';
+import { ErrorAlert, Notice } from '@/components/notice';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { useIsMobile } from '@/hooks/use-mobile';
+
+// Las métricas llevan los gráficos (recharts): se cargan aparte, al abrir esa pantalla.
+const AccountMetrics = lazy(() => import('./AccountMetrics.jsx'));
 
 const DEFAULTS = {
   mode: 'dm', // 'reply': solo responde el comentario en público, sin DM
@@ -165,48 +170,26 @@ const TYPES = { VIDEO: 'Reel', IMAGE: 'Foto', CAROUSEL_ALBUM: 'Carrusel' };
 // Un servidor sin desplegar todavía devuelve un solo automático (o null) en vez de la lista.
 const asList = (v) => (Array.isArray(v) ? v : v ? [v] : []);
 
-// Panel lateral (abajo en el celular) que se cierra con Esc, con la ✕ o con un clic afuera.
-function Drawer({ title, onClose, children }) {
-  useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && onClose();
-    document.addEventListener('keydown', onKey);
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden'; // que no se desplace la página de fondo
-    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = overflow; };
-  }, [onClose]);
-  return (
-    <div className="drawer-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <aside className="drawer" role="dialog" aria-modal="true" aria-label={title}>
-        <div className="drawer-head">
-          <h2>{title}</h2>
-          <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Cerrar"><X /></Button>
-        </div>
-        <div className="drawer-body">{children}</div>
-      </aside>
-    </div>
-  );
-}
-
-// Selector visual de publicaciones: portada, vista previa del reel al pasar el mouse y datos para reconocerlo.
+// Selector de publicaciones en un panel lateral (abajo en el celular): portada, vista previa del reel al pasar el mouse y datos para reconocerlo.
 function PostPicker({ media, reels, autos, disabled, onPick, onMore, loadingMore }) {
   const [q, setQ] = useState('');
-  if (!media.length) return <p className="muted">No hay publicaciones.</p>;
+  if (!media.length) return <p className="m-0 text-sm text-muted-foreground">No hay publicaciones.</p>;
   const needle = q.trim().toLowerCase();
   const list = needle ? media.filter((m) => (m.caption || '').toLowerCase().includes(needle)) : media;
   return (
-    <div className="picker">
-      <Input type="text" className="picker-search" autoFocus placeholder="Buscar por texto de la publicación…" value={q} onChange={(e) => setQ(e.target.value)} />
-      {!list.length && <p className="muted">Ninguna publicación contiene «{q}».</p>}
-      <ul className="posts">
+    <div className="grid gap-4">
+      <Input type="search" autoFocus placeholder="Buscar por texto de la publicación…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar publicación" />
+      {!list.length && <p className="m-0 text-sm text-muted-foreground">Ninguna publicación contiene «{q}».</p>}
+      <div className="grid grid-cols-2 gap-3">
         {list.map((m) => (
           <PostCard key={m.id} m={m} disabled={disabled} onPick={onPick}
             state={autos.some((a) => a.mediaId === m.id && a.status === 'running') ? 'running' : reels[m.id] ? 'configured' : ''} />
         ))}
-      </ul>
+      </div>
       {onMore && (
-        <div className="picker-more">
+        <div className="grid gap-2">
           <Button variant="outline" onClick={onMore} disabled={loadingMore}>{loadingMore ? 'Cargando…' : 'Ver más publicaciones'}</Button>
-          {needle && <span className="muted small">La búsqueda solo revisa las publicaciones ya cargadas.</span>}
+          {needle && <p className="m-0 text-sm text-muted-foreground">La búsqueda solo revisa las publicaciones ya cargadas.</p>}
         </div>
       )}
     </div>
@@ -219,26 +202,25 @@ function PostCard({ m, state, disabled, onPick }) {
   const src = thumbOf(m);
   const video = m.media_type === 'VIDEO' && m.media_url;
   return (
-    <li className="post">
-      <button className="post-open" disabled={disabled} onClick={() => onPick(m.id)}
-        onMouseEnter={() => video && setPreview(true)} onMouseLeave={() => setPreview(false)}
-        title={m.caption || undefined}>
-        <span className="post-media">
-          {preview
-            ? <video src={m.media_url} poster={src || undefined} autoPlay muted loop playsInline />
-            : src && !broken
-              ? <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
-              : <span className="post-empty">{TYPES[m.media_type] || m.media_type}</span>}
-          <span className="post-type">{TYPES[m.media_type] || m.media_type}</span>
-          {state && <span className={`post-state ${state}`}>{state === 'running' ? '● Activo' : '✓ Configurado'}</span>}
-        </span>
-        <span className="post-body">
-          <span className="post-caption">{m.caption || <em>(sin texto)</em>}</span>
-          <span className="muted mono">{new Date(m.timestamp).toLocaleDateString()} · {m.comments_count ?? '?'} comentarios</span>
+    <Card className="gap-0 overflow-hidden py-0">
+      <button type="button" data-slot="post-open" className="relative block aspect-square w-full bg-muted text-left disabled:opacity-50" disabled={disabled} onClick={() => onPick(m.id)}
+        onMouseEnter={() => video && setPreview(true)} onMouseLeave={() => setPreview(false)} title={m.caption || undefined} aria-label={`Elegir: ${(m.caption || 'sin texto').slice(0, 60)}`}>
+        {preview
+          ? <video className="size-full object-cover" src={m.media_url} poster={src || undefined} autoPlay muted loop playsInline />
+          : src && !broken
+            ? <img className="size-full object-cover" src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+            : <span className="grid size-full place-items-center text-sm text-muted-foreground">{TYPES[m.media_type] || m.media_type}</span>}
+        <span className="absolute top-2 left-2 flex gap-1">
+          <Badge variant="secondary">{TYPES[m.media_type] || m.media_type}</Badge>
+          {state && <Badge variant={state === 'running' ? 'destructive' : 'secondary'}>{state === 'running' ? 'Activo' : 'Configurado'}</Badge>}
         </span>
       </button>
-      {m.permalink && <a className="post-link" href={m.permalink} target="_blank" rel="noreferrer">Ver en Instagram ↗</a>}
-    </li>
+      <div className="grid gap-1 p-3">
+        <p className="m-0 line-clamp-2 text-sm">{m.caption || <span className="text-muted-foreground">(sin texto)</span>}</p>
+        <p className="m-0 text-xs text-muted-foreground">{new Date(m.timestamp).toLocaleDateString()} · {m.comments_count ?? '?'} comentarios</p>
+        {m.permalink && <a className="text-xs text-muted-foreground hover:underline" href={m.permalink} target="_blank" rel="noreferrer">Ver en Instagram</a>}
+      </div>
+    </Card>
   );
 }
 
@@ -462,6 +444,7 @@ export default function App({ onLogout }) {
   const [view, setView] = useState('home'); // 'home': tus reels · 'reel': el reel abierto
   const [step, setStep] = useState('mensaje'); // pestaña del reel abierto: 'mensaje', 'comentarios' o 'enviar'
   const [confirm, confirmDialog] = useConfirm(); // pregunta antes de lo que no se puede deshacer
+  const isMobile = useIsMobile();
   const [picking, setPicking] = useState(false); // selector de publicaciones en el inicio
   const [mediaState, setMediaState] = useState('');
   const [mediaAfter, setMediaAfter] = useState(null); // cursor de Meta para «Ver más publicaciones»
@@ -880,52 +863,47 @@ export default function App({ onLogout }) {
         active={activeAutos.length} live={liveAutos.length} stopping={stopping} onStopAll={stopAll}
       />
       <SidebarInset>
-      <div className="page w-full">
+      <div data-slot="page" className="mx-auto w-full max-w-6xl px-4 pt-6 pb-36 md:px-8 md:pb-10">
       <header className="flex flex-wrap items-end justify-between gap-3 pb-2">
         <div className="flex min-w-0 items-end gap-2">
           <SidebarTrigger className="mb-1 hidden text-muted-foreground md:inline-flex" aria-label={mini ? 'Mostrar el menú completo' : 'Achicar el menú'} />
           <div className="min-w-0">
             {group && <p className="text-sm text-muted-foreground">{group.label}</p>}
-            <h1 className="m-0 font-serif text-[1.6rem] leading-tight font-medium md:text-[2rem]">{SCREENS[screen]}</h1>
+            <h1 className="m-0 text-2xl font-semibold tracking-tight">{SCREENS[screen]}</h1>
             {screen === 'dms' && view === 'reel' && saveState && (
-              <p className={`save ${saveState} m-0`}>{{ saving: 'guardando…', saved: 'configuración guardada', error: 'no se pudo guardar la configuración' }[saveState]}</p>
+              <p className={cn('m-0 text-xs text-muted-foreground', saveState === 'error' && 'text-destructive')}>{{ saving: 'Guardando…', saved: 'Configuración guardada', error: 'No se pudo guardar la configuración' }[saveState]}</p>
             )}
           </div>
         </div>
-        {screen === 'dms' && <Button onClick={choosePost} disabled={running}>+ Configurar reel</Button>}
+        {screen === 'dms' && <Button onClick={choosePost} disabled={running}><Plus />Configurar reel</Button>}
       </header>
       <SubNav screen={screen} go={go} />
 
-      {status?.mock && <p className="banner">Modo simulación: no se llama a Meta ni se envía nada.</p>}
+      <div className="my-4 grid gap-3 empty:hidden">
+      {status?.mock && <Notice title="Modo simulación">No se llama a Meta ni se envía nada.</Notice>}
       {/* En el Inicio y en la lista de reels sobra: ahí ya está cada automático activo con su botón Detener. */}
       {liveAutos.length > 0 && screen !== 'inicio' && !(screen === 'dms' && view === 'home') && (
-        <div className="banner banner-action live">
-          <span>
-            Envío automático ACTIVO (envía de verdad) en {liveAutos.length === 1
-              ? `«${(mediaById(liveAutos[0].mediaId)?.caption || liveAutos[0].mediaId).slice(0, 40)}»`
-              : `${liveAutos.length} reels`}.
-          </span>
-          <Button variant="destructive" onClick={stopAll} disabled={Boolean(stopping)}>
+        <Notice variant="destructive" title="Envío automático activo (envía de verdad)">
+          <p className="m-0">En {liveAutos.length === 1
+            ? `«${(mediaById(liveAutos[0].mediaId)?.caption || liveAutos[0].mediaId).slice(0, 40)}»`
+            : `${liveAutos.length} reels`}.</p>
+          <Button variant="destructive" size="sm" className="mt-2" onClick={stopAll} disabled={Boolean(stopping)}>
             {stopping === 'all' ? 'Deteniendo…' : liveAutos.length > 1 || activeAutos.length > 1 ? 'Detener todos' : 'Detener automático'}
           </Button>
-        </div>
+        </Notice>
       )}
       {running && (
-        <div className="banner banner-action">
-          <span>Enviando {job.dryRun ? '(simulación)' : ''}: {job.done}/{job.total}.</span>
-          <Button variant="outline" onClick={cancelJob} disabled={job.cancelRequested}>{job.cancelRequested ? 'Deteniendo…' : 'Detener envío'}</Button>
-        </div>
+        <Notice title={`Enviando${job.dryRun ? ' (simulación)' : ''}: ${job.done}/${job.total}`}>
+          <Button variant="outline" size="sm" className="mt-2" onClick={cancelJob} disabled={job.cancelRequested}>{job.cancelRequested ? 'Deteniendo…' : 'Detener envío'}</Button>
+        </Notice>
       )}
-      {error && <p className="error">{error}</p>}
+      <ErrorAlert>{error}</ErrorAlert>
       {notice && (
-        <div className="banner banner-action">
-          <span>{notice}</span>
-          <Button
-            variant="link"
-            onClick={() => setNotice('')}
-            className="h-auto p-0 text-xs">Cerrar</Button>
-        </div>
+        <Notice title={notice}>
+          <Button variant="link" className="h-auto p-0" onClick={() => setNotice('')}>Cerrar</Button>
+        </Notice>
       )}
+      </div>
 
       {screen === 'inicio' && (booting
         ? <Spinner />
@@ -935,10 +913,10 @@ export default function App({ onLogout }) {
       {screen === 'programadas' && <Publish me={me} part="scheduled" />}
       {screen === 'resubir' && <Reposts part="repost" />}
       {screen === 'descargas' && <Downloads part="pages" />}
-      {screen === 'cuenta' && <AccountMetrics />}
+      {screen === 'cuenta' && <Suspense fallback={<Spinner />}><AccountMetrics /></Suspense>}
       {screen === 'publicaciones' && (
         <>
-          <p className="muted">Lo que lograron tus resubidas y tus historias.</p>
+          <p className="mt-4 mb-0 text-sm text-muted-foreground">Lo que lograron tus resubidas y tus historias.</p>
           <Reposts part="metrics" />
           <Stories part="metrics" />
         </>
@@ -952,12 +930,20 @@ export default function App({ onLogout }) {
       {screen === 'dms' && (
       <>
       {picking && (
-        <Drawer title="Elegir una publicación" onClose={() => setPicking(false)}>
-          {mediaState === 'loading'
-            ? <Spinner hint="tus publicaciones" />
-            : <PostPicker media={media} reels={reels} autos={autos} disabled={running} onPick={openReel}
-                onMore={mediaAfter ? loadMoreMedia : null} loadingMore={mediaState === 'more'} />}
-        </Drawer>
+        <Sheet open onOpenChange={(open) => !open && setPicking(false)}>
+          <SheetContent side={isMobile ? 'bottom' : 'right'} className="max-h-[90svh] w-full overflow-y-auto sm:max-w-lg">
+            <SheetHeader>
+              <SheetTitle>Elegir una publicación</SheetTitle>
+              <SheetDescription>El reel cuyos comentarios quieres responder.</SheetDescription>
+            </SheetHeader>
+            <div className="px-4 pb-4">
+              {mediaState === 'loading'
+                ? <Spinner hint="tus publicaciones" />
+                : <PostPicker media={media} reels={reels} autos={autos} disabled={running} onPick={openReel}
+                    onMore={mediaAfter ? loadMoreMedia : null} loadingMore={mediaState === 'more'} />}
+            </div>
+          </SheetContent>
+        </Sheet>
       )}
 
       {view === 'home' && (

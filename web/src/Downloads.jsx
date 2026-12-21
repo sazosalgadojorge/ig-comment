@@ -2,11 +2,20 @@
 // (comentar, like, repost, seguir) y después ofrecen el archivo, y la lista de fans.
 import { useEffect, useMemo, useState } from 'react';
 import { call } from './api.js';
-import { Spinner } from './Flash.jsx';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Panel } from '@/components/panel';
+import { Badge } from '@/components/ui/badge';
+import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { ErrorAlert, Loading, Notice } from '@/components/notice';
+import { useConfirm } from '@/components/confirm';
 
 export const gatesApi = {
   list: () => call('/gates'),
@@ -57,19 +66,16 @@ async function copy(text) {
   }
 }
 
-function CopyField({ label, value, hint }) {
+function CopyField({ id, label, value, hint }) {
   const [done, setDone] = useState(false);
   return (
-    <div className="dl-copy">
-      <span className="muted small">{label}</span>
-      <div className="dl-copy-row">
-        <Input type="text" readOnly value={value} onFocus={(e) => e.target.select()} aria-label={label} />
-        <Button
-          variant="outline"
-          type="button"
-          onClick={async () => { setDone(await copy(value)); setTimeout(() => setDone(false), 1800); }}>{done ? 'Copiado ✓' : 'Copiar'}</Button>
+    <div className="grid gap-2">
+      <Label htmlFor={id}>{label}</Label>
+      <div className="flex gap-2">
+        <Input id={id} type="text" readOnly value={value} onFocus={(e) => e.target.select()} />
+        <Button variant="outline" type="button" onClick={async () => { setDone(await copy(value)); setTimeout(() => setDone(false), 1800); }}>{done ? 'Copiado' : 'Copiar'}</Button>
       </div>
-      {hint && <span className="muted small">{hint}</span>}
+      {hint && <p className="m-0 text-sm text-muted-foreground">{hint}</p>}
     </div>
   );
 }
@@ -110,166 +116,161 @@ function GateForm({ initial, onSaved, onCancel }) {
     }
   }
 
+  const field = 'grid gap-2';
+  const help = 'm-0 text-sm text-muted-foreground';
   return (
-    <Panel className="dl-form">
-      <h2>{editing ? 'Editar página' : 'Nueva página de descarga'}</h2>
-      <form onSubmit={save}>
-        <label className="field">
-          Enlace del tema en SoundCloud
-          <div className="dl-copy-row">
-            <Input type="url" inputMode="url" required value={g.soundcloudUrl} placeholder="https://soundcloud.com/doblesmusic/tu-remix" onChange={(e) => set('soundcloudUrl')(e.target.value)} />
-            <Button
-              variant="outline"
-              type="button"
-              onClick={fetchInfo}
-              disabled={!g.soundcloudUrl.trim() || Boolean(busy)}>{busy === 'info' ? 'Buscando…' : 'Traer título y carátula'}</Button>
+    <Card className="my-4">
+      <CardHeader><CardTitle>{editing ? 'Editar página' : 'Nueva página de descarga'}</CardTitle></CardHeader>
+      <form onSubmit={save} className="contents">
+        <CardContent className="grid gap-6">
+          <div className={field}>
+            <Label htmlFor="gate-sc">Enlace del tema en SoundCloud</Label>
+            <div className="flex flex-wrap gap-2">
+              <Input id="gate-sc" className="min-w-0 flex-1" type="url" inputMode="url" required value={g.soundcloudUrl} placeholder="https://soundcloud.com/doblesmusic/tu-remix" onChange={(e) => set('soundcloudUrl')(e.target.value)} />
+              <Button variant="outline" type="button" onClick={fetchInfo} disabled={!g.soundcloudUrl.trim() || Boolean(busy)}>{busy === 'info' ? 'Buscando…' : 'Traer título y carátula'}</Button>
+            </div>
+            <p className={help}>Los botones de comentar, like y repost abren este tema; «Seguir» abre tu perfil.</p>
+            {infoNote && <p className="m-0 text-sm">{infoNote}</p>}
           </div>
-          <span className="muted small">Los botones de comentar, like y repost abren este tema; «Seguir» abre tu perfil.</span>
-        </label>
-        {infoNote && <p className="dl-ok small">{infoNote}</p>}
 
-        <div className="dl-grid">
-          <label className="field">
-            Título
-            <Input type="text" required maxLength={120} value={g.title} placeholder="Tema (Doble S Remix)" onChange={(e) => set('title')(e.target.value)} />
-          </label>
-          <label className="field">
-            Artista <span className="muted">(cómo firmas)</span>
-            <Input type="text" maxLength={80} value={g.artist} placeholder="Doble S" onChange={(e) => set('artist')(e.target.value)} />
-          </label>
-        </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className={field}>
+              <Label htmlFor="gate-title">Título</Label>
+              <Input id="gate-title" type="text" required maxLength={120} value={g.title} placeholder="Tema (Doble S Remix)" onChange={(e) => set('title')(e.target.value)} />
+            </div>
+            <div className={field}>
+              <Label htmlFor="gate-artist">Artista (cómo firmas)</Label>
+              <Input id="gate-artist" type="text" maxLength={80} value={g.artist} placeholder="Doble S" onChange={(e) => set('artist')(e.target.value)} />
+            </div>
+          </div>
 
-        <label className="field">
-          Enlace del archivo
-          <Input type="url" inputMode="url" required value={g.downloadUrl} placeholder="https://drive.google.com/…" onChange={(e) => set('downloadUrl')(e.target.value)} />
-          <span className="muted small">Google Drive, Dropbox o donde lo tengas, con acceso para cualquiera que tenga el enlace. No se muestra en la página: se abre al tocar «Descargar».</span>
-        </label>
+          <div className={field}>
+            <Label htmlFor="gate-file">Enlace del archivo</Label>
+            <Input id="gate-file" type="url" inputMode="url" required value={g.downloadUrl} placeholder="https://drive.google.com/…" onChange={(e) => set('downloadUrl')(e.target.value)} />
+            <p className={help}>Google Drive, Dropbox o donde lo tengas, con acceso para cualquiera que tenga el enlace. No se muestra en la página: se abre al tocar «Descargar».</p>
+          </div>
 
-        <div className="dl-grid">
-          <label className="field">
-            Carátula <span className="muted">(enlace a la imagen, opcional)</span>
-            <Input type="url" inputMode="url" value={g.artworkUrl} placeholder="https://…jpg" onChange={(e) => set('artworkUrl')(e.target.value)} />
-          </label>
-          {g.artworkUrl.startsWith('https://') && <img className="dl-art-preview" src={g.artworkUrl} alt="Vista previa de la carátula" />}
-        </div>
+          <div className="flex items-end gap-4">
+            <div className={`${field} flex-1`}>
+              <Label htmlFor="gate-art">Carátula (enlace a la imagen, opcional)</Label>
+              <Input id="gate-art" type="url" inputMode="url" value={g.artworkUrl} placeholder="https://…jpg" onChange={(e) => set('artworkUrl')(e.target.value)} />
+            </div>
+            {g.artworkUrl.startsWith('https://') && <img className="size-16 rounded-md object-cover" src={g.artworkUrl} alt="Vista previa de la carátula" />}
+          </div>
 
-        <label className="field">
-          Texto bajo el título <span className="muted">(opcional)</span>
-          <Input type="text" maxLength={500} value={g.description} placeholder={g.artist ? `Descarga gratis de ${g.artist}` : 'Descarga gratis'} onChange={(e) => set('description')(e.target.value)} />
-        </label>
+          <div className={field}>
+            <Label htmlFor="gate-desc">Texto bajo el título (opcional)</Label>
+            <Input id="gate-desc" type="text" maxLength={500} value={g.description} placeholder={g.artist ? `Descarga gratis de ${g.artist}` : 'Descarga gratis'} onChange={(e) => set('description')(e.target.value)} />
+          </div>
 
-        <fieldset className="field">
-          <legend>Paso 1: pasar por SoundCloud</legend>
-          <p className="muted small dl-legend-note">Son invitaciones: la descarga queda disponible igual, porque SoundCloud no permite exigirlas a cambio de un archivo.</p>
-          {STEPS.map(([k, label, note]) => (
-            <label key={k} className="check">
-              <input type="checkbox" checked={g.steps[k]} onChange={(e) => setG((x) => ({ ...x, steps: { ...x.steps, [k]: e.target.checked } }))} />
-              {label} {note && <span className="muted small">({note})</span>}
-            </label>
-          ))}
-          {g.steps.comment && (
-            <label className="field">
-              Frase que invita a comentar
-              <Input type="text" maxLength={160} value={g.commentPrompt} placeholder="Déjame un comentario con lo que te pareció. Los leo todos." onChange={(e) => set('commentPrompt')(e.target.value)} />
-            </label>
-          )}
-        </fieldset>
+          <fieldset className="m-0 grid gap-3 border-0 p-0">
+            <legend className="mb-1 text-sm font-medium">Paso 1: pasar por SoundCloud</legend>
+            <p className={help}>Son invitaciones: la descarga queda disponible igual, porque SoundCloud no permite exigirlas a cambio de un archivo.</p>
+            {STEPS.map(([k, label, note]) => (
+              <div key={k} className="flex items-center gap-3">
+                <Checkbox id={`step-${k}`} checked={g.steps[k]} onCheckedChange={(v) => setG((x) => ({ ...x, steps: { ...x.steps, [k]: v === true } }))} />
+                <Label htmlFor={`step-${k}`} className="font-normal">{label}{note && <span className="text-muted-foreground"> ({note})</span>}</Label>
+              </div>
+            ))}
+            {g.steps.comment && (
+              <div className={field}>
+                <Label htmlFor="gate-prompt">Frase que invita a comentar</Label>
+                <Input id="gate-prompt" type="text" maxLength={160} value={g.commentPrompt} placeholder="Déjame un comentario con lo que te pareció. Los leo todos." onChange={(e) => set('commentPrompt')(e.target.value)} />
+              </div>
+            )}
+          </fieldset>
 
-        <fieldset className="field">
-          <legend>Paso 2: descarga</legend>
-          <label className="check">
-            <input type="checkbox" checked={g.askEmail} onChange={(e) => set('askEmail')(e.target.checked)} />
-            Ofrecer dejar correo, Instagram y SoundCloud para avisarle de nuevos remixes (opcional para el fan, con casilla de aceptación)
-          </label>
-          <label className="check">
-            <input type="checkbox" checked={g.showPlayer} onChange={(e) => set('showPlayer')(e.target.checked)} />
-            Mostrar el reproductor de SoundCloud arriba
-          </label>
-        </fieldset>
+          <fieldset className="m-0 grid gap-3 border-0 p-0">
+            <legend className="mb-1 text-sm font-medium">Paso 2: descarga</legend>
+            <div className="flex items-start gap-3">
+              <Switch id="gate-email" checked={g.askEmail} onCheckedChange={set('askEmail')} />
+              <Label htmlFor="gate-email" className="font-normal leading-snug">Ofrecer dejar correo, Instagram y SoundCloud para avisarle de nuevos remixes (opcional para el fan, con casilla de aceptación)</Label>
+            </div>
+            <div className="flex items-center gap-3">
+              <Switch id="gate-player" checked={g.showPlayer} onCheckedChange={set('showPlayer')} />
+              <Label htmlFor="gate-player" className="font-normal">Mostrar el reproductor de SoundCloud arriba</Label>
+            </div>
+          </fieldset>
 
-        <details className="dl-more">
-          <summary>Más opciones</summary>
-          <label className="field">
-            Nombre del enlace <span className="muted">(…/d/<b>{g.slug || 'se-crea-del-titulo'}</b>)</span>
-            <Input type="text" maxLength={60} value={g.slug} placeholder="se crea del título" onChange={(e) => set('slug')(e.target.value.toLowerCase().replace(/\s+/g, '-'))} />
-          </label>
-          <label className="check">
-            <input type="checkbox" checked={g.enabled} onChange={(e) => set('enabled')(e.target.checked)} />
-            Página activa
-          </label>
-        </details>
+          <Collapsible className="grid gap-4">
+            <CollapsibleTrigger asChild><Button variant="ghost" type="button" className="justify-self-start">Más opciones</Button></CollapsibleTrigger>
+            <CollapsibleContent className="grid gap-4">
+              <div className={field}>
+                <Label htmlFor="gate-slug">Nombre del enlace (…/d/{g.slug || 'se-crea-del-titulo'})</Label>
+                <Input id="gate-slug" type="text" maxLength={60} value={g.slug} placeholder="se crea del título" onChange={(e) => set('slug')(e.target.value.toLowerCase().replace(/\s+/g, '-'))} />
+              </div>
+              <div className="flex items-center gap-3">
+                <Switch id="gate-enabled" checked={g.enabled} onCheckedChange={set('enabled')} />
+                <Label htmlFor="gate-enabled">Página activa</Label>
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
 
-        {error && <p className="error" role="alert">{error}</p>}
-        <div className="actions">
-          <Button disabled={Boolean(busy)}>{busy === 'save' ? 'Guardando…' : editing ? 'Guardar cambios' : 'Crear página'}</Button>
-          <Button
-            variant="outline"
-            type="button"
-            onClick={onCancel}
-            disabled={busy === 'save'}>Cancelar</Button>
-        </div>
+          <ErrorAlert>{error}</ErrorAlert>
+        </CardContent>
+        <CardFooter className="gap-2">
+          <Button type="submit" disabled={Boolean(busy)}>{busy === 'save' ? 'Guardando…' : editing ? 'Guardar cambios' : 'Crear página'}</Button>
+          <Button variant="outline" type="button" onClick={onCancel} disabled={busy === 'save'}>Cancelar</Button>
+        </CardFooter>
       </form>
-    </Panel>
+    </Card>
   );
 }
 
-function Stat({ label, value, sub }) {
-  return (
-    <div className="dl-stat">
-      <strong>{value}</strong>
-      <span>{label}</span>
-      {sub && <em>{sub}</em>}
-    </div>
-  );
-}
+const STATS = [
+  ['visits', 'Visitas'], ['comment', 'Comentar', true], ['like', 'Like'], ['repost', 'Repost'],
+  ['follow', 'Seguir'], ['downloads', 'Descargas', true], ['signups', 'Dejaron datos'],
+];
 
-function GateCard({ gate, base, justCreated, onEdit, onToggle, onDelete, busy }) {
+function GateCard({ gate, base, justCreated, onEdit, onToggle, onDelete, busy, confirm }) {
   const s = gate.stats || {};
   const url = `${base}/d/${gate.slug}`;
-  const [confirming, setConfirming] = useState(false);
+  async function askDelete() {
+    if (await confirm({ title: `¿Borrar «${gate.title}»?`, description: 'La página deja de funcionar.', confirmLabel: 'Sí, borrar', destructive: true })) onDelete();
+  }
   return (
-    <Panel className={`dl-card${gate.enabled ? '' : ' off'}`}>
-      <div className="dl-card-head">
-        {gate.artworkUrl ? <img src={gate.artworkUrl} alt="" /> : <div className="dl-art-empty" aria-hidden="true">♪</div>}
-        <div className="dl-card-title">
-          <h3>{gate.title}</h3>
-          <p className="muted small">
-            {gate.enabled ? <span className="chip strong">Activa</span> : <span className="chip">Pausada</span>}{' '}
-            Creada el {day(gate.createdAt)}
-          </p>
+    <Card className="my-4">
+      <CardHeader>
+        <div className="flex items-center gap-3">
+          {gate.artworkUrl ? <img src={gate.artworkUrl} alt="" className="size-12 rounded-md object-cover" /> : <div className="size-12 rounded-md bg-muted" aria-hidden="true" />}
+          <div className="grid gap-1">
+            <CardTitle>{gate.title}</CardTitle>
+            <CardDescription>Creada el {day(gate.createdAt)}</CardDescription>
+          </div>
         </div>
-      </div>
+        <CardAction><Badge variant={gate.enabled ? 'default' : 'outline'}>{gate.enabled ? 'Activa' : 'Pausada'}</Badge></CardAction>
+      </CardHeader>
+      <CardContent className="grid gap-6">
+        {justCreated && <Notice title="Página creada">Copia el enlace para el DM y pégalo en el botón de tu reel.</Notice>}
 
-      {justCreated && <p className="dl-ok">Página creada. Copia el enlace para el DM y pégalo en el botón de tu reel.</p>}
+        <div className="grid gap-2">
+          <Table>
+            <TableHeader>
+              <TableRow>{STATS.map(([k, label]) => <TableHead key={k} className="text-right">{label}</TableHead>)}</TableRow>
+            </TableHeader>
+            <TableBody>
+              <TableRow>
+                {STATS.map(([k, , showPct]) => (
+                  <TableCell key={k} className="text-right tabular-nums">
+                    {fmt(s[k])}{showPct && <span className="text-muted-foreground"> · {pct(s[k], s.visits)}</span>}
+                  </TableCell>
+                ))}
+              </TableRow>
+            </TableBody>
+          </Table>
+          <p className="m-0 text-sm text-muted-foreground">Cuenta toques en los botones, no si la persona terminó comentando: SoundCloud no lo informa. Cada persona cuenta una vez cada 30 min.</p>
+        </div>
 
-      <div className="dl-stats">
-        <Stat label="Visitas" value={fmt(s.visits)} />
-        <Stat label="Comentar" value={fmt(s.comment)} sub={pct(s.comment, s.visits)} />
-        <Stat label="Like" value={fmt(s.like)} />
-        <Stat label="Repost" value={fmt(s.repost)} />
-        <Stat label="Seguir" value={fmt(s.follow)} />
-        <Stat label="Descargas" value={fmt(s.downloads)} sub={pct(s.downloads, s.visits)} />
-        <Stat label="Dejaron datos" value={fmt(s.signups)} />
-      </div>
-      <p className="muted small">Cuenta toques en los botones, no si la persona terminó comentando: SoundCloud no lo informa. Cada persona cuenta una vez cada 30 min.</p>
-
-      <CopyField label="Enlace para el botón del DM" value={`${url}?ig={username}`} hint="En «DMs a comentarios», activa el botón y pega este enlace. FlashReply cambia {username} por el usuario de cada persona y su Instagram aparece ya escrito en la página." />
-      <CopyField label="Enlace para compartir (bio, historias)" value={url} />
-
-      <div className="actions">
-        <Button variant="outline" asChild><a href={url} target="_blank" rel="noreferrer">Ver página ↗</a></Button>
+        <CopyField id={`dm-${gate.id}`} label="Enlace para el botón del DM" value={`${url}?ig={username}`} hint="En «DMs a comentarios», activa el botón y pega este enlace. FlashReply cambia {username} por el usuario de cada persona y su Instagram aparece ya escrito en la página." />
+        <CopyField id={`share-${gate.id}`} label="Enlace para compartir (bio, historias)" value={url} />
+      </CardContent>
+      <CardFooter className="flex-wrap gap-2">
+        <Button variant="outline" asChild><a href={url} target="_blank" rel="noreferrer">Ver página</a></Button>
         <Button variant="outline" onClick={onEdit} disabled={busy}>Editar</Button>
         <Button variant="outline" onClick={onToggle} disabled={busy}>{gate.enabled ? 'Pausar' : 'Activar'}</Button>
-        {confirming ? (
-          <>
-            <Button variant="destructive" onClick={onDelete} disabled={busy}>Sí, borrar</Button>
-            <Button variant="outline" onClick={() => setConfirming(false)} disabled={busy}>No</Button>
-          </>
-        ) : (
-          <Button variant="outline" onClick={() => setConfirming(true)} disabled={busy}>Borrar</Button>
-        )}
-      </div>
-    </Panel>
+        <Button variant="ghost" onClick={askDelete} disabled={busy}>Borrar</Button>
+      </CardFooter>
+    </Card>
   );
 }
 
@@ -292,7 +293,7 @@ function Fans() {
   const [error, setError] = useState('');
   const [q, setQ] = useState('');
   const [only, setOnly] = useState('all');
-  const [confirm, setConfirm] = useState('');
+  const [confirm, confirmDialog] = useConfirm();
 
   const load = () => gatesApi.fans().then((r) => setRows(r.fans)).catch((e) => setError(e.message));
   useEffect(() => { load(); }, []);
@@ -314,76 +315,86 @@ function Fans() {
   }
 
   async function remove(id) {
+    if (!(await confirm({ title: '¿Borrar los datos de este fan?', description: 'Borra correo, Instagram y SoundCloud que dejó al descargar.', confirmLabel: 'Borrar datos', destructive: true }))) return;
     setError('');
     try {
       await gatesApi.removeFan(id);
-      setConfirm('');
       await load();
     } catch (e) {
       setError(e.message);
     }
   }
 
-  if (!rows) return error ? <p className="error">{error}</p> : <Spinner hint="tus fans" />;
+  if (!rows) return error ? <ErrorAlert className="my-4">{error}</ErrorAlert> : <Loading className="my-4">Cargando tus fans…</Loading>;
   const emails = rows.filter((r) => r.email).length;
   return (
-    <Panel>
-      <div className="section-head">
-        <h2>Fans <span className="muted">({fmt(rows.length)})</span></h2>
-        <Button variant="outline" onClick={exportCsv} disabled={!shown.length}>Exportar CSV</Button>
-      </div>
-      <p className="muted">
-        Quienes comentaron tus reels y recibieron algo desde FlashReply, más quienes dejaron sus datos al descargar. {fmt(emails)} con correo.
-        La app no lee tu bandeja de DMs, así que quien solo te escribió por mensaje no aparece.
-      </p>
-      <div className="dl-filters">
-        <Input type="search" value={q} placeholder="Buscar por usuario o correo" onChange={(e) => setQ(e.target.value)} aria-label="Buscar fans" />
-        <select value={only} onChange={(e) => setOnly(e.target.value)} aria-label="Filtrar">
-          <option value="all">Todos</option>
-          <option value="email">Con correo</option>
-          <option value="download">Descargaron</option>
-          <option value="comments">Comentaron</option>
-        </select>
-      </div>
-      {error && <p className="error">{error}</p>}
-      {!rows.length ? (
-        <p className="muted pad">Todavía no hay fans. Aparecen cuando FlashReply le responde a alguien o cuando alguien deja sus datos en una página de descarga.</p>
-      ) : !shown.length ? (
-        <p className="muted pad">Nadie coincide con la búsqueda.</p>
-      ) : (
-        <div className="dl-table-wrap">
-          <table className="dl-table">
-            <thead>
-              <tr><th>Instagram</th><th>SoundCloud</th><th>Correo</th><th>Descargas</th><th>Comentarios</th><th>Última vez</th><th /></tr>
-            </thead>
-            <tbody>
-              {shown.slice(0, 500).map((r) => (
-                <tr key={r.id || `ig:${r.instagram}`}>
-                  <td data-label="Instagram">{r.instagram ? <a href={`https://www.instagram.com/${r.instagram}/`} target="_blank" rel="noreferrer">@{r.instagram}</a> : '—'}<div className="muted small">{SOURCE[r.source]}</div></td>
-                  <td data-label="SoundCloud">{r.soundcloud ? <a href={`https://soundcloud.com/${r.soundcloud}`} target="_blank" rel="noreferrer">{r.soundcloud}</a> : '—'}</td>
-                  <td data-label="Correo">{r.email || '—'}</td>
-                  <td data-label="Descargas" title={[...new Set(r.downloads.map((d) => d.title))].join('\n')}>{fmt(r.downloads.length)}</td>
-                  <td data-label="Comentarios">{fmt(r.comments)}</td>
-                  <td data-label="Última vez">{day(r.lastSeen)}</td>
-                  <td className="dl-row-action">
-                    {r.id && (confirm === r.id ? (
-                      <span className="dl-confirm"><Button variant="destructive" onClick={() => remove(r.id)}>Borrar datos</Button><Button variant="outline" onClick={() => setConfirm('')}>No</Button></span>
-                    ) : (
-                      <Button
-                        variant="link"
-                        onClick={() => setConfirm(r.id)}
-                        title="Borra correo, Instagram y SoundCloud que dejó al descargar"
-                        className="h-auto p-0 text-xs">Borrar</Button>
-                    ))}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {shown.length > 500 && <p className="muted small pad">Se muestran 500 de {fmt(shown.length)}. Exporta el CSV para ver todos.</p>}
+    <Card className="my-4">
+      {confirmDialog}
+      <CardHeader>
+        <CardTitle>Fans ({fmt(rows.length)})</CardTitle>
+        <CardDescription>
+          Quienes comentaron tus reels y recibieron algo desde FlashReply, más quienes dejaron sus datos al descargar. {fmt(emails)} con correo.
+          La app no lee tu bandeja de DMs, así que quien solo te escribió por mensaje no aparece.
+        </CardDescription>
+        <CardAction><Button variant="outline" size="sm" onClick={exportCsv} disabled={!shown.length}>Exportar CSV</Button></CardAction>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        <div className="flex flex-wrap gap-2">
+          <Input type="search" className="min-w-0 flex-1" value={q} placeholder="Buscar por usuario o correo" onChange={(e) => setQ(e.target.value)} aria-label="Buscar fans" />
+          <Select value={only} onValueChange={setOnly}>
+            <SelectTrigger className="w-40" aria-label="Filtrar"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos</SelectItem>
+              <SelectItem value="email">Con correo</SelectItem>
+              <SelectItem value="download">Descargaron</SelectItem>
+              <SelectItem value="comments">Comentaron</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
-      )}
-    </Panel>
+        <ErrorAlert>{error}</ErrorAlert>
+        {!rows.length ? (
+          <p className="m-0 text-sm text-muted-foreground">Todavía no hay fans. Aparecen cuando FlashReply le responde a alguien o cuando alguien deja sus datos en una página de descarga.</p>
+        ) : !shown.length ? (
+          <p className="m-0 text-sm text-muted-foreground">Nadie coincide con la búsqueda.</p>
+        ) : (
+          <>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Instagram</TableHead>
+                  <TableHead className="hidden md:table-cell">SoundCloud</TableHead>
+                  <TableHead className="hidden md:table-cell">Correo</TableHead>
+                  <TableHead className="text-right">Descargas</TableHead>
+                  <TableHead className="hidden text-right md:table-cell">Comentarios</TableHead>
+                  <TableHead className="hidden md:table-cell">Última vez</TableHead>
+                  <TableHead className="text-right"><span className="sr-only">Acciones</span></TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {shown.slice(0, 500).map((r) => (
+                  <TableRow key={r.id || `ig:${r.instagram}`}>
+                    <TableCell>
+                      {r.instagram ? <a href={`https://www.instagram.com/${r.instagram}/`} target="_blank" rel="noreferrer" className="font-medium hover:underline">@{r.instagram}</a> : '—'}
+                      <div className="text-xs text-muted-foreground">{SOURCE[r.source]}</div>
+                      <div className="text-xs text-muted-foreground md:hidden">{[r.email, r.soundcloud && `SoundCloud: ${r.soundcloud}`].filter(Boolean).join(' · ')}</div>
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell">{r.soundcloud ? <a href={`https://soundcloud.com/${r.soundcloud}`} target="_blank" rel="noreferrer" className="hover:underline">{r.soundcloud}</a> : '—'}</TableCell>
+                    <TableCell className="hidden md:table-cell">{r.email || '—'}</TableCell>
+                    <TableCell className="text-right" title={[...new Set(r.downloads.map((d) => d.title))].join('\n')}>{fmt(r.downloads.length)}</TableCell>
+                    <TableCell className="hidden text-right md:table-cell">{fmt(r.comments)}</TableCell>
+                    <TableCell className="hidden md:table-cell">{day(r.lastSeen)}</TableCell>
+                    <TableCell className="text-right">
+                      {r.id && <Button variant="ghost" size="sm" onClick={() => remove(r.id)} title="Borra correo, Instagram y SoundCloud que dejó al descargar">Borrar</Button>}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            {shown.length > 500 && <p className="m-0 text-sm text-muted-foreground">Se muestran 500 de {fmt(shown.length)}. Exporta el CSV para ver todos.</p>}
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -396,6 +407,7 @@ export default function Downloads({ part }) {
   const [editing, setEditing] = useState(null); // null · {} (nueva) · gate
   const [created, setCreated] = useState('');
   const [busy, setBusy] = useState('');
+  const [confirm, confirmDialog] = useConfirm();
 
   const load = () => gatesApi.list().then(setData).catch((e) => setError(e.message));
   useEffect(() => { load(); }, []);
@@ -427,7 +439,8 @@ export default function Downloads({ part }) {
   }
 
   return (
-    <div className="downloads">
+    <div>
+      {confirmDialog}
       {!part && (
         <Tabs value={view} onValueChange={setView} className="mt-2">
           <TabsList aria-label="Descargas y fans">
@@ -452,20 +465,28 @@ export default function Downloads({ part }) {
               }}
             />
           ) : (
-            <Panel className="dl-intro">
-              <div className="section-head">
-                <h2>Páginas de descarga</h2>
-                <Button onClick={() => { setCreated(''); setEditing({}); }}>+ Nueva página</Button>
-              </div>
-              <p className="muted">
-                Cada remix tiene su página: primero invita a comentar, dar like o repostear en SoundCloud, y abajo está la descarga.
-                Mándala desde el botón del DM de tu reel. SoundCloud no permite exigir esos pasos, así que la descarga nunca se bloquea.
-              </p>
-            </Panel>
+            <Card className="my-4">
+              <CardHeader>
+                <CardTitle>Páginas de descarga</CardTitle>
+                <CardDescription>
+                  Cada remix tiene su página: primero invita a comentar, dar like o repostear en SoundCloud, y abajo está la descarga.
+                  Mándala desde el botón del DM de tu reel. SoundCloud no permite exigir esos pasos, así que la descarga nunca se bloquea.
+                </CardDescription>
+                <CardAction><Button onClick={() => { setCreated(''); setEditing({}); }}>Nueva página</Button></CardAction>
+              </CardHeader>
+            </Card>
           )}
-          {error && <p className="error">{error}</p>}
-          {!data && !error && <Spinner hint="tus páginas" />}
-          {data && !data.gates.length && !editing && <p className="muted pad">Todavía no tienes páginas. Crea la primera con el enlace de tu remix en SoundCloud.</p>}
+          <ErrorAlert className="my-4">{error}</ErrorAlert>
+          {!data && !error && <Loading className="my-4">Cargando tus páginas…</Loading>}
+          {data && !data.gates.length && !editing && (
+            <Empty className="my-4 border border-dashed">
+              <EmptyHeader>
+                <EmptyTitle>Todavía no tienes páginas</EmptyTitle>
+                <EmptyDescription>Crea la primera con el enlace de tu remix en SoundCloud.</EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent><Button onClick={() => { setCreated(''); setEditing({}); }}>Nueva página</Button></EmptyContent>
+            </Empty>
+          )}
           {data && !editing && [...data.gates].reverse().map((g) => (
             <GateCard
               key={g.id}
@@ -473,6 +494,7 @@ export default function Downloads({ part }) {
               base={data.base}
               justCreated={created === g.id}
               busy={busy === g.id}
+              confirm={confirm}
               onEdit={() => { setCreated(''); setEditing(g); }}
               onToggle={() => toggle(g)}
               onDelete={() => remove(g)}

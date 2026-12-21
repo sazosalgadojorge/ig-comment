@@ -1,9 +1,19 @@
 import { useEffect, useState } from 'react';
+import { CircleCheck, Circle, Plus, X } from 'lucide-react';
 import { api } from './api.js';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
-import { Panel } from '@/components/panel';
 import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { ErrorAlert, Loading, Notice } from '@/components/notice';
+import { useConfirm } from '@/components/confirm';
 
 const fmt = (n) => (n == null ? '—' : Number(n).toLocaleString());
 const pct = (n) => (n == null ? '' : ` (${n}%)`);
@@ -24,22 +34,19 @@ const STATUS = {
 function Variants({ list, onChange, placeholder, disabled }) {
   const set = (i, v) => onChange(list.map((t, j) => (j === i ? v : t)));
   return (
-    <div className="variants">
+    <div className="grid gap-2">
       {list.map((t, i) => (
-        <div className="variant" key={i}>
+        <div className="flex items-start gap-2" key={i}>
           <Textarea rows={2} value={t} maxLength={1000} placeholder={placeholder} disabled={disabled} onChange={(e) => set(i, e.target.value)} aria-label={`Mensaje ${i + 1}`} />
-          {list.length > 1 && <Button
-            variant="outline"
-            type="button"
-            onClick={() => onChange(list.filter((_, j) => j !== i))}
-            disabled={disabled}>Quitar</Button>}
+          {list.length > 1 && (
+            <Button variant="ghost" size="icon" type="button" aria-label="Quitar variante" title="Quitar variante"
+              onClick={() => onChange(list.filter((_, j) => j !== i))} disabled={disabled}><X /></Button>
+          )}
         </div>
       ))}
-      {list.length < 10 && <Button
-        variant="outline"
-        type="button"
-        onClick={() => onChange([...list, ''])}
-        disabled={disabled}>+ Otra variante</Button>}
+      {list.length < 10 && (
+        <div><Button variant="outline" size="sm" type="button" onClick={() => onChange([...list, ''])} disabled={disabled}><Plus />Otra variante</Button></div>
+      )}
     </div>
   );
 }
@@ -57,6 +64,7 @@ export function Setup({ webhook, lastWebhookAt, onSubscribed }) {
     { ok: Boolean(lastWebhookAt), label: 'Avisos de Meta', detail: lastWebhookAt ? `Último: ${date(lastWebhookAt)}` : 'Todavía no llega ninguno desde que arrancó el servidor' },
   ];
   const ready = items.slice(0, 3).every((i) => i.ok);
+  const [open, setOpen] = useState(!ready);
 
   async function subscribe() {
     setBusy(true);
@@ -73,27 +81,32 @@ export function Setup({ webhook, lastWebhookAt, onSubscribed }) {
   }
 
   return (
-    <details className="setup" open={!ready}>
-      <summary>Conexión con Meta {ready ? '· lista' : '· falta configurar'}</summary>
-      <ul className="checklist">
-        {items.map((i) => (
-          <li key={i.label} className={i.ok ? 'ok' : 'todo'}>
-            <span aria-hidden="true">{i.ok ? '✓' : '○'}</span>
-            <div><strong>{i.label}</strong><div className="muted small mono">{i.detail}</div></div>
-          </li>
-        ))}
-      </ul>
-      <p className="muted">
-        En tu app de Meta: <strong>Instagram → Webhooks</strong>, pega la URL y el token de verificación y suscribe el campo <strong>messages</strong>.
-        La app tiene que estar en modo <strong>Live</strong> para que Meta mande avisos.
-      </p>
-      {webhook.canSubscribe && (
-        <div className="actions">
-          <Button variant="outline" onClick={subscribe} disabled={busy || !ready}>{busy ? 'Activando…' : 'Activar avisos en mi cuenta'}</Button>
-          {msg && <span className="muted">{msg}</span>}
-        </div>
-      )}
-    </details>
+    <Collapsible open={open} onOpenChange={setOpen} className="grid gap-3 rounded-md border p-4">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm font-medium">Avisos de historias <Badge variant={ready ? 'secondary' : 'outline'}>{ready ? 'Listos' : 'Falta configurar'}</Badge></span>
+        <CollapsibleTrigger asChild><Button variant="ghost" size="sm">{open ? 'Ocultar' : 'Ver detalle'}</Button></CollapsibleTrigger>
+      </div>
+      <CollapsibleContent className="grid gap-3">
+        <ul className="m-0 grid list-none gap-2 p-0">
+          {items.map((i) => (
+            <li key={i.label} className="flex items-start gap-2 text-sm">
+              {i.ok ? <CircleCheck className="mt-0.5 size-4 shrink-0" /> : <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
+              <div><div className="font-medium">{i.label}</div><div className="text-muted-foreground">{i.detail}</div></div>
+            </li>
+          ))}
+        </ul>
+        <p className="m-0 text-sm text-muted-foreground">
+          En tu app de Meta: Instagram → Webhooks, pega la URL y el token de verificación y suscribe el campo «messages».
+          La app tiene que estar en modo Live para que Meta mande avisos.
+        </p>
+        {webhook.canSubscribe && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" onClick={subscribe} disabled={busy || !ready}>{busy ? 'Activando…' : 'Activar avisos en mi cuenta'}</Button>
+            {msg && <span className="text-sm text-muted-foreground">{msg}</span>}
+          </div>
+        )}
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -103,6 +116,7 @@ function Replies({ data, webhook, mock, onChange, onReload }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
+  const [confirm, confirmDialog] = useConfirm();
   useEffect(() => {
     if (!dirty) setC(data.config);
   }, [data.config]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -113,7 +127,11 @@ function Replies({ data, webhook, mock, onChange, onReload }) {
   async function save() {
     const real = c.enabled && !c.dryRun;
     const wasReal = data.config.enabled && !data.config.dryRun;
-    if (real && !wasReal && !window.confirm('Modo prueba apagado: desde ahora se enviarán DMs REALES a quienes te mencionen o respondan tus historias. ¿Seguir?')) return;
+    if (real && !wasReal && !(await confirm({
+      title: '¿Enviar DMs reales?',
+      description: 'Modo prueba apagado: desde ahora se enviarán DMs REALES a quienes te mencionen o respondan tus historias.',
+      confirmLabel: 'Guardar', destructive: true,
+    }))) return;
     setBusy(true);
     setError('');
     try {
@@ -140,109 +158,126 @@ function Replies({ data, webhook, mock, onChange, onReload }) {
     }
   }
 
-  const state = !data.config.enabled ? 'apagadas' : data.config.dryRun ? 'encendidas (modo prueba)' : 'encendidas';
+  const state = !data.config.enabled ? 'Apagadas' : data.config.dryRun ? 'En prueba' : 'Encendidas';
   const t = data.totals;
   return (
-    <Panel>
-      <h2>Respuestas automáticas a historias <span className={data.config.enabled ? 'accent' : 'muted'}>· {state}</span></h2>
-      <p className="muted">
-        Le manda un DM a quien te menciona en su historia o responde una historia tuya. Meta solo deja escribirle dentro de las 24 h siguientes,
-        y a la misma persona no se le vuelve a escribir hasta que pasen los días que elijas. Máximo {data.limit} DMs por hora.
-      </p>
+    <>
+      {confirmDialog}
+      <Card className="my-4">
+        <CardHeader>
+          <CardTitle>Respuestas automáticas a historias</CardTitle>
+          <CardDescription>
+            Le manda un DM a quien te menciona en su historia o responde una historia tuya. Meta solo deja escribirle dentro de las 24 h siguientes,
+            y a la misma persona no se le vuelve a escribir hasta que pasen los días que elijas. Máximo {data.limit} DMs por hora.
+          </CardDescription>
+          <CardAction><Badge variant={!data.config.enabled ? 'outline' : data.config.dryRun ? 'secondary' : 'default'}>{state}</Badge></CardAction>
+        </CardHeader>
+        <CardContent className="grid gap-6">
+          {/* Ya conectado, la configuración vive en Ajustes; aquí solo aparece si falta algo. */}
+          {!webhookReady(webhook) && <Setup webhook={webhook} lastWebhookAt={data.lastWebhookAt} />}
+          <ErrorAlert>{error}</ErrorAlert>
 
-      {/* Ya conectado, la configuración vive en Ajustes; aquí solo aparece si falta algo. */}
-      {!webhookReady(webhook) && <Setup webhook={webhook} lastWebhookAt={data.lastWebhookAt} />}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="flex items-center gap-3">
+              <Switch id="stories-on" checked={c.enabled} onCheckedChange={(v) => change({ enabled: v })} />
+              <Label htmlFor="stories-on">Encendidas</Label>
+            </div>
+            <div className="flex items-center gap-3">
+              <Switch id="stories-dry" checked={c.dryRun} onCheckedChange={(v) => change({ dryRun: v })} />
+              <Label htmlFor="stories-dry">Modo prueba (registra sin enviar)</Label>
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="stories-cooldown">No repetir a la misma persona por</Label>
+              <Select value={String(c.cooldownDays)} onValueChange={(v) => change({ cooldownDays: Number(v) })}>
+                <SelectTrigger id="stories-cooldown" className="w-32"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {COOLDOWNS.map((d) => <SelectItem key={d} value={String(d)}>{d} {d === 1 ? 'día' : 'días'}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
 
-      {error && <p className="error">{error}</p>}
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="grid content-start gap-3 rounded-md border p-4">
+              <div className="flex items-center gap-3">
+                <Checkbox id="kind-mention" checked={c.mention.on} onCheckedChange={(v) => kind('mention', { on: v === true })} />
+                <Label htmlFor="kind-mention">Cuando te mencionan en una historia</Label>
+              </div>
+              <Variants list={c.mention.templates.length ? c.mention.templates : ['']} placeholder="¡Gracias por mencionarme, {username}!" onChange={(templates) => kind('mention', { templates })} />
+              <p className="m-0 text-sm text-muted-foreground">{'{username}'} se cambia por su usuario.</p>
+            </div>
+            <div className="grid content-start gap-3 rounded-md border p-4">
+              <div className="flex items-center gap-3">
+                <Checkbox id="kind-reply" checked={c.reply.on} onCheckedChange={(v) => kind('reply', { on: v === true })} />
+                <Label htmlFor="kind-reply">Cuando responden una historia tuya</Label>
+              </div>
+              <Variants list={c.reply.templates.length ? c.reply.templates : ['']} placeholder="¡Gracias por responder!" onChange={(templates) => kind('reply', { templates })} />
+              <div className="grid gap-2">
+                <Label htmlFor="reply-keywords">Solo si la respuesta dice (opcional)</Label>
+                <Input id="reply-keywords" value={c.reply.keywords} placeholder="link, info (separadas por coma; vacío = a todas)" onChange={(e) => kind('reply', { keywords: e.target.value })} />
+              </div>
+            </div>
+          </div>
 
-      <div className="actions">
-        <label className="check">
-          <input type="checkbox" checked={c.enabled} onChange={(e) => change({ enabled: e.target.checked })} />
-          Encendidas
-        </label>
-        <label className="check">
-          <input type="checkbox" checked={c.dryRun} onChange={(e) => change({ dryRun: e.target.checked })} />
-          Modo prueba (registra sin enviar)
-        </label>
-        <label className="check">
-          No repetir a la misma persona por
-          <select value={c.cooldownDays} onChange={(e) => change({ cooldownDays: Number(e.target.value) })}>
-            {COOLDOWNS.map((d) => <option key={d} value={d}>{d} {d === 1 ? 'día' : 'días'}</option>)}
-          </select>
-        </label>
-      </div>
+          {c.enabled && !c.mention.on && !c.reply.on && (
+            <Notice title="Ningún tipo marcado">Están encendidas pero sin ningún tipo marcado: marca menciones, respuestas o ambas.</Notice>
+          )}
+        </CardContent>
+        <CardFooter className="flex-wrap gap-2">
+          <Button onClick={save} disabled={busy || !dirty}>{busy ? 'Guardando…' : 'Guardar'}</Button>
+          {dirty ? <span className="text-sm text-muted-foreground">Cambios sin guardar</span> : saved && <span className="text-sm text-muted-foreground">{saved}</span>}
+          {mock && (
+            <>
+              <Button variant="outline" onClick={() => simulate('mention')}>Simular mención</Button>
+              <Button variant="outline" onClick={() => simulate('reply')}>Simular respuesta</Button>
+              <Button variant="outline" onClick={() => simulate('mention', true)}>Simular misma persona</Button>
+            </>
+          )}
+        </CardFooter>
+      </Card>
 
-      <div className="story-cards">
-        <fieldset className="story-card">
-          <legend>
-            <label className="check">
-              <input type="checkbox" checked={c.mention.on} onChange={(e) => kind('mention', { on: e.target.checked })} />
-              Cuando te mencionan en una historia
-            </label>
-          </legend>
-          <Variants list={c.mention.templates.length ? c.mention.templates : ['']} placeholder="¡Gracias por mencionarme, {username}!" onChange={(templates) => kind('mention', { templates })} />
-          <p className="muted small">{'{username}'} se cambia por su usuario.</p>
-        </fieldset>
-
-        <fieldset className="story-card">
-          <legend>
-            <label className="check">
-              <input type="checkbox" checked={c.reply.on} onChange={(e) => kind('reply', { on: e.target.checked })} />
-              Cuando responden una historia tuya
-            </label>
-          </legend>
-          <Variants list={c.reply.templates.length ? c.reply.templates : ['']} placeholder="¡Gracias por responder!" onChange={(templates) => kind('reply', { templates })} />
-          <label className="field">
-            Solo si la respuesta dice <span className="muted">(opcional, separadas por coma; vacío = a todas)</span>
-            <Input value={c.reply.keywords} placeholder="link, info" onChange={(e) => kind('reply', { keywords: e.target.value })} />
-          </label>
-        </fieldset>
-      </div>
-
-      {c.enabled && !c.mention.on && !c.reply.on && (
-        <p className="banner">Están encendidas pero sin ningún tipo marcado: marca menciones, respuestas o ambas.</p>
-      )}
-
-      <div className="actions">
-        <Button onClick={save} disabled={busy || !dirty}>{busy ? 'Guardando…' : 'Guardar'}</Button>
-        {dirty ? <span className="muted">Cambios sin guardar</span> : saved && <span className="muted">{saved}</span>}
-      </div>
-
-      {mock && (
-        <div className="actions">
-          <span className="muted small">Datos simulados:</span>
-          <Button variant="outline" onClick={() => simulate('mention')}>Simular mención</Button>
-          <Button variant="outline" onClick={() => simulate('reply')}>Simular respuesta</Button>
-          <Button variant="outline" onClick={() => simulate('mention', true)}>Simular misma persona</Button>
-        </div>
-      )}
-
-      <div className="section-head">
-        <h3>Últimos avisos</h3>
-        <Button variant="outline" onClick={onReload}>Recargar</Button>
-      </div>
-      <p className="muted small">
-        {fmt(t.sent)} enviados · {fmt(t.dryRun)} en prueba · {fmt(t.skipped)} sin enviar · {fmt(t.failed)} fallidos{t.pending ? ` · ${t.pending} en cola` : ''}
-      </p>
-      {data.events.length === 0
-        ? <p className="muted">Todavía no llegan menciones ni respuestas a tus historias.</p>
-        : (
-          <ul className="story-events">
-            {data.events.map((e) => (
-              <li key={e.mid}>
-                <div className="story-event-head">
-                  <span className={`kind ${e.status}`}>{STATUS[e.status] || e.status}</span>
-                  <span>{KIND[e.kind]}{e.username ? ` de @${e.username}` : ''}</span>
-                  <span className="date">{date(e.at)}</span>
-                </div>
-                {e.text && <div className="muted small">Escribió: «{e.text}»</div>}
-                {e.message && <div className="small">DM: {e.message}</div>}
-                {e.reason && <div className={`small ${e.status === 'failed' ? 'reel-error' : 'muted'}`}>{e.reason}</div>}
-              </li>
-            ))}
-          </ul>
-        )}
-    </Panel>
+      <Card className="my-4">
+        <CardHeader>
+          <CardTitle>Últimos avisos</CardTitle>
+          <CardDescription>
+            {fmt(t.sent)} enviados · {fmt(t.dryRun)} en prueba · {fmt(t.skipped)} sin enviar · {fmt(t.failed)} fallidos{t.pending ? ` · ${t.pending} en cola` : ''}
+          </CardDescription>
+          <CardAction><Button variant="outline" size="sm" onClick={onReload}>Recargar</Button></CardAction>
+        </CardHeader>
+        <CardContent>
+          {data.events.length === 0
+            ? <p className="m-0 text-sm text-muted-foreground">Todavía no llegan menciones ni respuestas a tus historias.</p>
+            : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Estado</TableHead>
+                    <TableHead>Aviso</TableHead>
+                    <TableHead className="hidden md:table-cell">Fecha</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {data.events.map((e) => (
+                    <TableRow key={e.mid}>
+                      <TableCell className="align-top">
+                        <Badge variant={e.status === 'failed' ? 'destructive' : e.status === 'sent' ? 'default' : 'secondary'}>{STATUS[e.status] || e.status}</Badge>
+                      </TableCell>
+                      <TableCell className="whitespace-normal">
+                        <div className="font-medium">{KIND[e.kind]}{e.username ? ` de @${e.username}` : ''}</div>
+                        {e.text && <div className="text-muted-foreground">Escribió: «{e.text}»</div>}
+                        {e.message && <div>DM: {e.message}</div>}
+                        {e.reason && <div className={e.status === 'failed' ? 'text-destructive' : 'text-muted-foreground'}>{e.reason}</div>}
+                        <div className="text-xs text-muted-foreground md:hidden">{date(e.at)}</div>
+                      </TableCell>
+                      <TableCell className="hidden align-top md:table-cell">{date(e.at)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+        </CardContent>
+      </Card>
+    </>
   );
 }
 
@@ -263,69 +298,68 @@ function Insights({ data, onChange }) {
   }
 
   return (
-    <Panel>
-      <h2>Métricas de tus historias</h2>
-      <p className="muted">
-        Meta solo entrega las métricas mientras la historia está activa (24 h). Con la captura encendida, el servidor las guarda cada hora
-        y quedan aquí después de que la historia vence. Si la vieron menos de 5 personas, Meta no muestra métricas.
-      </p>
-      {error && <p className="error">{error}</p>}
-      {data.lastError && <p className="error">Última captura: {data.lastError}</p>}
-      <div className="actions">
-        <label className="check">
-          <input type="checkbox" checked={data.enabled} disabled={Boolean(busy)} onChange={(e) => run(() => api.setStoryInsights(e.target.checked), 'toggle')} />
-          Guardar métricas cada hora
-        </label>
-        <Button
-          variant="outline"
-          onClick={() => run(api.runStoryInsights, 'run')}
-          disabled={Boolean(busy)}>{busy === 'run' ? 'Actualizando…' : 'Actualizar ahora'}</Button>
-        {data.lastRun && <span className="muted small">Última vez: {date(data.lastRun)}</span>}
-      </div>
-
-      {data.stories.length === 0
-        ? <p className="muted">{data.enabled ? 'No hay historias guardadas todavía. Sube una y vuelve en un rato.' : 'Enciende la captura para empezar a guardar las métricas de tus historias.'}</p>
-        : (
-          <div className="metrics">
-            <table className="story-table">
-              <thead>
-                <tr>
-                  <th>Historia</th>
-                  <th title="Cuentas únicas que la vieron">Alcance</th>
-                  <th>Vistas</th>
-                  <th title="Tocaron para salir de tus historias">Salieron</th>
-                  <th title="Tocaron para pasar a la siguiente">Siguiente</th>
-                  <th title="Tocaron para volver a la anterior">Volvieron</th>
-                  <th>Respuestas</th>
-                  <th>Compartida</th>
-                  <th title="Visitas a tu perfil desde la historia">Perfil</th>
-                  <th title="Te siguieron desde la historia">Seguidores</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.stories.map((s) => (
-                  <tr key={s.id}>
-                    <td>
-                      {s.permalink ? <a href={s.permalink} target="_blank" rel="noreferrer">{date(s.timestamp)} ↗</a> : date(s.timestamp)}
-                      <div className="muted small">{s.mediaType === 'VIDEO' ? 'Video' : 'Foto'} · {s.active ? 'activa' : 'vencida'}</div>
-                      {s.note && <div className="muted small">{s.note}</div>}
-                    </td>
-                    <td>{fmt(s.metrics?.reach)}</td>
-                    <td>{fmt(s.metrics?.views)}</td>
-                    <td>{fmt(s.navigation?.tapExit)}<span className="muted small">{pct(s.exitRate)}</span></td>
-                    <td>{fmt(s.navigation?.tapForward)}<span className="muted small">{pct(s.forwardRate)}</span></td>
-                    <td>{fmt(s.navigation?.tapBack)}</td>
-                    <td>{fmt(s.metrics?.replies)}</td>
-                    <td>{fmt(s.metrics?.shares)}</td>
-                    <td>{fmt(s.metrics?.profile_visits)}</td>
-                    <td>{fmt(s.metrics?.follows)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+    <Card className="my-4">
+      <CardHeader>
+        <CardTitle>Métricas de tus historias</CardTitle>
+        <CardDescription>
+          Meta solo entrega las métricas mientras la historia está activa (24 h). Con la captura encendida, el servidor las guarda cada hora
+          y quedan aquí después de que la historia vence. Si la vieron menos de 5 personas, Meta no muestra métricas.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        <ErrorAlert>{error}</ErrorAlert>
+        {data.lastError && <ErrorAlert title="Falló la última captura">{data.lastError}</ErrorAlert>}
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="flex items-center gap-3">
+            <Switch id="insights-on" checked={data.enabled} disabled={Boolean(busy)} onCheckedChange={(v) => run(() => api.setStoryInsights(v), 'toggle')} />
+            <Label htmlFor="insights-on">Guardar métricas cada hora</Label>
           </div>
-        )}
-    </Panel>
+          <Button variant="outline" size="sm" onClick={() => run(api.runStoryInsights, 'run')} disabled={Boolean(busy)}>{busy === 'run' ? 'Actualizando…' : 'Actualizar ahora'}</Button>
+          {data.lastRun && <span className="text-sm text-muted-foreground">Última vez: {date(data.lastRun)}</span>}
+        </div>
+
+        {data.stories.length === 0
+          ? <p className="m-0 text-sm text-muted-foreground">{data.enabled ? 'No hay historias guardadas todavía. Sube una y vuelve en un rato.' : 'Enciende la captura para empezar a guardar las métricas de tus historias.'}</p>
+          : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Historia</TableHead>
+                  <TableHead className="text-right" title="Cuentas únicas que la vieron">Alcance</TableHead>
+                  <TableHead className="text-right">Vistas</TableHead>
+                  <TableHead className="text-right" title="Tocaron para salir de tus historias">Salieron</TableHead>
+                  <TableHead className="text-right" title="Tocaron para pasar a la siguiente">Siguiente</TableHead>
+                  <TableHead className="text-right" title="Tocaron para volver a la anterior">Volvieron</TableHead>
+                  <TableHead className="text-right">Respuestas</TableHead>
+                  <TableHead className="text-right">Compartida</TableHead>
+                  <TableHead className="text-right" title="Visitas a tu perfil desde la historia">Perfil</TableHead>
+                  <TableHead className="text-right" title="Te siguieron desde la historia">Seguidores</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.stories.map((s) => (
+                  <TableRow key={s.id}>
+                    <TableCell>
+                      {s.permalink ? <a href={s.permalink} target="_blank" rel="noreferrer" className="font-medium hover:underline">{date(s.timestamp)}</a> : date(s.timestamp)}
+                      <div className="text-xs text-muted-foreground">{s.mediaType === 'VIDEO' ? 'Video' : 'Foto'} · {s.active ? 'activa' : 'vencida'}</div>
+                      {s.note && <div className="text-xs text-muted-foreground">{s.note}</div>}
+                    </TableCell>
+                    <TableCell className="text-right">{fmt(s.metrics?.reach)}</TableCell>
+                    <TableCell className="text-right">{fmt(s.metrics?.views)}</TableCell>
+                    <TableCell className="text-right">{fmt(s.navigation?.tapExit)}<span className="text-muted-foreground">{pct(s.exitRate)}</span></TableCell>
+                    <TableCell className="text-right">{fmt(s.navigation?.tapForward)}<span className="text-muted-foreground">{pct(s.forwardRate)}</span></TableCell>
+                    <TableCell className="text-right">{fmt(s.navigation?.tapBack)}</TableCell>
+                    <TableCell className="text-right">{fmt(s.metrics?.replies)}</TableCell>
+                    <TableCell className="text-right">{fmt(s.metrics?.shares)}</TableCell>
+                    <TableCell className="text-right">{fmt(s.metrics?.profile_visits)}</TableCell>
+                    <TableCell className="text-right">{fmt(s.metrics?.follows)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -342,7 +376,7 @@ export default function Stories({ part }) {
     return () => clearTimeout(t);
   }, [data]);
 
-  if (!data) return error ? <Panel><p className="error">{error}</p></Panel> : <p className="muted pad">Cargando…</p>;
+  if (!data) return error ? <ErrorAlert className="my-4">{error}</ErrorAlert> : <Loading className="my-4" />;
   return (
     <>
       {part !== 'metrics' && <Replies data={data.replies} webhook={data.webhook} mock={data.mock} onReload={load} onChange={(replies) => setData((d) => ({ ...d, replies }))} />}

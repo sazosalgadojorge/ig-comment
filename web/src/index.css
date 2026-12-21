@@ -1,19 +1,11 @@
 /*
- * Tailwind + shadcn/ui junto a los estilos que ya tenía FlashReply.
- * Orden de capas: lo de Tailwind (theme, base) < estilos anteriores (legacy) < components < utilities.
- * Las clases de Tailwind ganan, y las pantallas que aún no se migran se ven igual que antes.
- * No se carga el «preflight» de Tailwind (reinicio global): cambiaría márgenes y listas de esas pantallas.
- * Solo se reinician los elementos de shadcn/ui, que llevan el atributo data-slot.
+ * Tailwind CSS v4 + shadcn/ui, con su reinicio («preflight») de siempre.
+ * Toda la app usa los componentes de shadcn/ui; los colores de FlashReply están abajo, como variables del tema.
  */
-@layer theme, base, legacy, components, utilities;
-@import "tailwindcss/theme.css" layer(theme);
-@import "tailwindcss/utilities.css" layer(utilities);
+@import "tailwindcss";
 @import "tw-animate-css";
-@import "./styles.css" layer(legacy);
-@import "./publish.css" layer(legacy);
-@import "./downloads.css" layer(legacy);
 
-/* Colores de FlashReply para shadcn/ui. Van con prefijo --ui- porque styles.css ya usa --muted, --accent y --radius. */
+/* Colores de FlashReply para shadcn/ui (con prefijo --ui-; @theme inline los pasa a las clases de Tailwind). */
 :root {
   --ui-background: #f5f4ee;
   --ui-foreground: #1f1e1d;
@@ -111,19 +103,8 @@
   --radius-xl: calc(var(--ui-radius) + 4px);
 }
 
-/* Reinicio mínimo, solo para los elementos de shadcn/ui (los que llevan data-slot). */
 @layer base {
-  [data-slot], [data-slot]::before, [data-slot]::after { box-sizing: border-box; border: 0 solid var(--ui-border); }
-  /* Sin el reinicio de Tailwind, un borde de utilidad (border, divide-y) sale del color del texto: que salga del tema. */
-  *, ::before, ::after { border-color: var(--ui-border); }
-  table[data-slot] { border-collapse: collapse; text-indent: 0; }
-  button[data-slot], input[data-slot], textarea[data-slot] {
-    margin: 0; padding: 0; font: inherit; color: inherit; background: transparent; letter-spacing: inherit;
-  }
-  button[data-slot] { cursor: pointer; }
-  button[data-slot]:disabled { cursor: default; }
-  a[data-slot] { color: inherit; text-decoration: inherit; }
-  ul[data-slot], ol[data-slot] { list-style: none; margin: 0; padding: 0; }
-  h1[data-slot], h2[data-slot], h3[data-slot], p[data-slot] { margin: 0; font: inherit; }
-  [data-slot] svg { display: block; vertical-align: middle; }
+  :root { color-scheme: light dark; }
+  * { border-color: var(--color-border); outline-color: color-mix(in oklab, var(--color-ring) 50%, transparent); }
+  body { background-color: var(--color-background); color: var(--color-foreground); -webkit-font-smoothing: antialiased; }
 }
