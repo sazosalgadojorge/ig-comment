@@ -1,9 +1,37 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import Reposts from './Reposts.jsx';
-import Brand from './Brand.jsx';
-import { Spinner, Welcome, StatusBar } from './Flash.jsx';
+import Downloads from './Downloads.jsx';
+import AccountMetrics from './AccountMetrics.jsx';
+import Compare from './Compare.jsx';
+import Stories from './Stories.jsx';
+import Publish from './Publish.jsx';
+import Home from './Home.jsx';
+import Settings from './Settings.jsx';
+import { AppSidebar, BottomNav, SubNav } from './Nav.jsx';
+import { SidebarProvider, SidebarInset, SidebarTrigger } from '@/components/ui/sidebar';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import { X, ArrowLeft, Plus, Info, AlertCircle, MoreHorizontal } from 'lucide-react';
+import { SCREENS, groupOf, screenFromHash, hashFor } from './nav.js';
+import { Spinner, StatusBar } from './Flash.jsx';
 import { matchesKeywords } from '../../server/src/keywords.js';
+import { Textarea } from '@/components/ui/textarea';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Checkbox } from '@/components/ui/checkbox';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Label } from '@/components/ui/label';
+import { Progress } from '@/components/ui/progress';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useConfirm } from '@/components/confirm';
 
 const DEFAULTS = {
   mode: 'dm', // 'reply': solo responde el comentario en público, sin DM
@@ -37,10 +65,10 @@ const DM_PUBLIC_PRESETS = [
 function Presets({ presets, list, onPick, disabled }) {
   const same = (p) => p.length === list.length && p.every((t, i) => t === list[i]);
   return (
-    <div className="presets">
-      <span className="muted">Listas rápidas:</span>
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-sm text-muted-foreground">Listas rápidas:</span>
       {presets.map(([name, p]) => (
-        <button key={name} className={`preset ${same(p) ? 'active' : ''}`} onClick={() => onPick(p)} disabled={disabled}>{name}</button>
+        <Button key={name} size="sm" variant={same(p) ? 'secondary' : 'outline'} aria-pressed={same(p)} onClick={() => onPick(p)} disabled={disabled}>{name}</Button>
       ))}
     </div>
   );
@@ -103,18 +131,32 @@ const FORMAT = { button: 'con botón', text: 'texto', 'text-fallback': 'texto (M
 function Results({ results }) {
   if (!results?.length) return null;
   return (
-    <ul className="results">
-      {results.slice(0, 50).map((r, i) => (
-        <li key={`${r.commentId}-${i}`} className={r.status}>
-          <strong>@{r.username || '?'}</strong> · {STATUS[r.status] || r.status}
-          {r.format && r.format !== 'text' && ` · ${FORMAT[r.format]}`}
-          {r.publicReply && ` · respuesta pública ${r.publicReply === 'sent' ? 'publicada' : 'falló'}`}
-          {r.error && <> · {r.error}</>}
-          {r.message && <div className="msg">DM: {r.message}</div>}
-          {r.reply && <div className="msg">Pública: {r.reply}</div>}
-        </li>
-      ))}
-    </ul>
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Usuario</TableHead>
+          <TableHead>Estado</TableHead>
+          <TableHead>Detalle</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {results.slice(0, 50).map((r, i) => (
+          <TableRow key={`${r.commentId}-${i}`}>
+            <TableCell className="font-medium">@{r.username || '?'}</TableCell>
+            <TableCell>
+              <Badge variant={r.status === 'failed' ? 'destructive' : r.status === 'skipped' ? 'outline' : 'secondary'}>{STATUS[r.status] || r.status}</Badge>
+            </TableCell>
+            <TableCell className="whitespace-normal text-muted-foreground">
+              {[r.format && r.format !== 'text' && FORMAT[r.format],
+                r.publicReply && `respuesta pública ${r.publicReply === 'sent' ? 'publicada' : 'falló'}`,
+                r.error].filter(Boolean).join(' · ')}
+              {r.message && <div className="text-foreground">DM: {r.message}</div>}
+              {r.reply && <div className="text-foreground">Pública: {r.reply}</div>}
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }
 
@@ -122,63 +164,6 @@ const TYPES = { VIDEO: 'Reel', IMAGE: 'Foto', CAROUSEL_ALBUM: 'Carrusel' };
 
 // Un servidor sin desplegar todavía devuelve un solo automático (o null) en vez de la lista.
 const asList = (v) => (Array.isArray(v) ? v : v ? [v] : []);
-
-// Pantalla de inicio: reels con automático (primero los activos) y los configurados, con acciones rápidas.
-// Usa la ficha guardada de cada reel, así no hace falta pedirle el listado a Meta al entrar.
-function ReelsPanel({ ids, reels, autos, mediaById, stopping, disabled, onOpen, onStop, onForget, onThumbError }) {
-  if (!ids.length) return null;
-  const isRunning = (id) => autos.some((a) => a.mediaId === id && a.status === 'running');
-  const groups = [['Automáticos activos', ids.filter(isRunning)], ['Otros reels configurados', ids.filter((id) => !isRunning(id))]];
-  return (
-    <section id="reels">
-      <h2>Tus reels</h2>
-      {groups.filter(([, list]) => list.length).map(([title, list]) => (
-        <div key={title} className="reel-group">
-          <h3>{title}</h3>
-          <ul className="reels">
-            {list.map((id) => (
-              <ReelItem key={id} id={id} m={mediaById(id)} configured={Boolean(reels[id])} a={autos.find((x) => x.mediaId === id)}
-                stopping={stopping} disabled={disabled} onOpen={onOpen} onStop={onStop} onForget={onForget} onThumbError={onThumbError} />
-            ))}
-          </ul>
-        </div>
-      ))}
-    </section>
-  );
-}
-
-function ReelItem({ id, m, configured, a, stopping, disabled, onOpen, onStop, onForget, onThumbError }) {
-  const [broken, setBroken] = useState(''); // las miniaturas de Instagram vencen con el tiempo
-  const [cls, label] = a?.status === 'running'
-    ? (a.dryRun ? ['on', 'Automático en prueba'] : ['live', 'Automático activo'])
-    : a?.status === 'error' ? ['error', 'Detenido por error'] : ['', 'Automático apagado'];
-  const src = m && thumbOf(m);
-  return (
-    <li className="reel">
-      {src && broken !== src
-        ? <img src={src} alt="" referrerPolicy="no-referrer" onError={() => { setBroken(src); onThumbError(); }} />
-        : <span className="reel-thumb" />}
-      <div className="reel-info">
-        <strong className="reel-caption" title={m?.caption || undefined}>{m ? (m.caption || '(sin texto)').slice(0, 70) : `Publicación ${id}`}</strong>
-        <span className="muted mono">
-          <span className={`status-dot ${cls}`} /> {label}
-          {a?.mode === 'reply' && ' · solo respuestas'}
-          {a && <> · {a.dryRun ? 'simulados' : a.mode === 'reply' ? 'respondidos' : 'enviados'}: {a.sent}{a.failed ? ` · fallidos: ${a.failed}` : ''}</>}
-          {a?.status === 'running' && a.nextCheck && <> · próxima {time(a.nextCheck)}</>}
-          {!configured && ' · sin configuración guardada'}
-        </span>
-        {a?.status === 'error' && a.error && <span className="reel-error" title={a.error}>{a.error}</span>}
-        {a?.status === 'running' && a.lastError && <span className="reel-error" title={a.lastError}>{a.lastError}</span>}
-      </div>
-      <div className="reel-actions">
-        <button onClick={() => onOpen(id)} disabled={disabled}>Configurar</button>
-        {a?.status === 'running'
-          ? <button className={a.dryRun ? '' : 'danger'} onClick={() => onStop(id)} disabled={Boolean(stopping)}>{stopping === id ? 'Deteniendo…' : 'Detener'}</button>
-          : configured && <button className="link" onClick={() => onForget(id)}>Olvidar</button>}
-      </div>
-    </li>
-  );
-}
 
 // Panel lateral (abajo en el celular) que se cierra con Esc, con la ✕ o con un clic afuera.
 function Drawer({ title, onClose, children }) {
@@ -194,7 +179,7 @@ function Drawer({ title, onClose, children }) {
       <aside className="drawer" role="dialog" aria-modal="true" aria-label={title}>
         <div className="drawer-head">
           <h2>{title}</h2>
-          <button className="link drawer-close" onClick={onClose} aria-label="Cerrar">✕</button>
+          <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Cerrar"><X /></Button>
         </div>
         <div className="drawer-body">{children}</div>
       </aside>
@@ -210,7 +195,7 @@ function PostPicker({ media, reels, autos, disabled, onPick, onMore, loadingMore
   const list = needle ? media.filter((m) => (m.caption || '').toLowerCase().includes(needle)) : media;
   return (
     <div className="picker">
-      <input type="text" className="picker-search" autoFocus placeholder="Buscar por texto de la publicación…" value={q} onChange={(e) => setQ(e.target.value)} />
+      <Input type="text" className="picker-search" autoFocus placeholder="Buscar por texto de la publicación…" value={q} onChange={(e) => setQ(e.target.value)} />
       {!list.length && <p className="muted">Ninguna publicación contiene «{q}».</p>}
       <ul className="posts">
         {list.map((m) => (
@@ -220,7 +205,7 @@ function PostPicker({ media, reels, autos, disabled, onPick, onMore, loadingMore
       </ul>
       {onMore && (
         <div className="picker-more">
-          <button onClick={onMore} disabled={loadingMore}>{loadingMore ? 'Cargando…' : 'Ver más publicaciones'}</button>
+          <Button variant="outline" onClick={onMore} disabled={loadingMore}>{loadingMore ? 'Cargando…' : 'Ver más publicaciones'}</Button>
           {needle && <span className="muted small">La búsqueda solo revisa las publicaciones ya cargadas.</span>}
         </div>
       )}
@@ -260,43 +245,193 @@ function PostCard({ m, state, disabled, onPick }) {
 // Miniatura de la publicación: en reels es `thumbnail_url`; `media_url` de un video es el mp4, no sirve como imagen.
 const thumbOf = (m) => m.thumbnail_url || (m.media_type !== 'VIDEO' ? m.media_url : null);
 
-function MediaCard({ m }) {
-  const [broken, setBroken] = useState(false);
-  const src = thumbOf(m);
+// Estado del automático de un reel, como etiqueta: roja si envía de verdad.
+function AutoBadge({ a }) {
+  if (a?.status === 'running') return a.dryRun ? <Badge variant="secondary">En prueba</Badge> : <Badge variant="destructive">Activo</Badge>;
+  if (a?.status === 'error') return <Badge variant="destructive">Detenido por error</Badge>;
+  return <Badge variant="outline">Apagado</Badge>;
+}
+
+// Miniatura; si Instagram ya venció el enlace, nada (el texto basta para reconocerlo).
+function Thumb({ m, onError }) {
+  const [broken, setBroken] = useState(''); // las miniaturas de Instagram vencen con el tiempo
+  const src = m && thumbOf(m);
+  if (!src || broken === src) return <div className="size-10 shrink-0 rounded-md bg-muted" />;
+  return <img src={src} alt="" referrerPolicy="no-referrer" className="size-10 shrink-0 rounded-md object-cover" onError={() => { setBroken(src); onError?.(); }} />;
+}
+
+// Pantalla de inicio: tabla con los reels con automático (primero los activos) y los configurados.
+// Usa la ficha guardada de cada reel, así no hace falta pedirle el listado a Meta al entrar.
+function ReelsTable({ ids, reels, autos, mediaById, stopping, disabled, onOpen, onStop, onForget, onThumbError }) {
+  if (!ids.length) return null;
+  const autoOf = (id) => autos.find((a) => a.mediaId === id);
+  const running = (id) => autoOf(id)?.status === 'running';
+  const sorted = [...ids.filter(running), ...ids.filter((id) => !running(id))];
   return (
-    <div className="media-card">
-      {src && !broken
-        ? <img src={src} alt="" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
-        : <div className="media-thumb-empty">{TYPES[m.media_type] || m.media_type}</div>}
-      <div className="media-info">
-        <p className="muted">
-          {TYPES[m.media_type] || m.media_type} · {new Date(m.timestamp).toLocaleString()} · {m.comments_count ?? '?'} comentarios
-        </p>
-        <p className="caption">{m.caption || <em>(sin texto)</em>}</p>
-        {m.permalink && (
-          <a className="button" href={m.permalink} target="_blank" rel="noreferrer">Ver en Instagram ↗</a>
+    <Card id="reels" className="my-4">
+      <CardHeader>
+        <CardTitle>Tus reels</CardTitle>
+        <CardDescription>Los que tienen configuración guardada o envío automático.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Reel</TableHead>
+              <TableHead>Automático</TableHead>
+              <TableHead className="hidden md:table-cell">Enviados</TableHead>
+              <TableHead className="text-right"><span className="sr-only">Acciones</span></TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {sorted.map((id) => {
+              const m = mediaById(id);
+              const a = autoOf(id);
+              const err = a?.status === 'error' ? a.error : a?.status === 'running' ? a.lastError : '';
+              return (
+                <TableRow key={id}>
+                  <TableCell className="max-w-0 w-full">
+                    <div className="flex items-center gap-3">
+                      <Thumb m={m} onError={onThumbError} />
+                      <div className="min-w-0">
+                        <div className="truncate font-medium" title={m?.caption || undefined}>{m ? m.caption || '(sin texto)' : `Publicación ${id}`}</div>
+                        {err
+                          ? <div className="truncate text-xs text-destructive" title={err}>{err}</div>
+                          : <div className="truncate text-xs text-muted-foreground">
+                              {!reels[id] ? 'Sin configuración guardada' : a?.mode === 'reply' ? 'Solo responder' : 'DM'}
+                              {a?.status === 'running' && a.nextCheck && ` · próxima revisión ${time(a.nextCheck)}`}
+                            </div>}
+                      </div>
+                    </div>
+                  </TableCell>
+                  <TableCell><AutoBadge a={a} /></TableCell>
+                  <TableCell className="hidden md:table-cell">{a ? `${a.sent}${a.failed ? ` (${a.failed} fallidos)` : ''}` : '—'}</TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex justify-end gap-2">
+                      {a?.status === 'running' && (
+                        <Button size="sm" variant={a.dryRun ? 'outline' : 'destructive'} onClick={() => onStop(id)} disabled={Boolean(stopping)}>
+                          {stopping === id ? 'Deteniendo…' : 'Detener'}
+                        </Button>
+                      )}
+                      {a?.status !== 'running' && reels[id] && (
+                        <Button size="sm" variant="ghost" className="hidden sm:inline-flex" onClick={() => onForget(id)}>Olvidar</Button>
+                      )}
+                      <Button size="sm" variant="outline" onClick={() => onOpen(id)} disabled={disabled}>Abrir</Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
+// Mientras cargan los comentarios.
+function CommentsSkeleton({ hint }) {
+  return (
+    <Card className="mt-4" aria-busy="true">
+      <CardHeader>
+        <CardTitle>Cargando comentarios</CardTitle>
+        <CardDescription>{hint}</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-3">
+        {[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-8 w-full" />)}
+      </CardContent>
+    </Card>
+  );
+}
+
+// Cabecera del reel abierto: texto, estado y enlaces.
+function ReelHeader({ m, id, auto, configured, loading, disabled, onChange, onSaveAsIs }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="line-clamp-2">{m ? m.caption || '(sin texto)' : `Publicación ${id}`}</CardTitle>
+        <CardDescription>
+          {m && <>{TYPES[m.media_type] || m.media_type} · {new Date(m.timestamp).toLocaleDateString()} · {m.comments_count ?? '?'} comentarios</>}
+        </CardDescription>
+        <CardAction><AutoBadge a={auto} /></CardAction>
+      </CardHeader>
+      {!loading && !configured && (
+        <CardContent>
+          <Alert>
+            <Info />
+            <AlertTitle>Reel nuevo</AlertTitle>
+            <AlertDescription>Parte con la configuración de tu último reel y se guarda sola al cambiar algo.</AlertDescription>
+          </Alert>
+        </CardContent>
+      )}
+      <CardFooter className="flex-wrap gap-2">
+        {m?.permalink && (
+          <Button variant="outline" size="sm" asChild><a href={m.permalink} target="_blank" rel="noreferrer">Ver en Instagram</a></Button>
         )}
+        <Button variant="outline" size="sm" onClick={onChange} disabled={disabled}>Cambiar publicación</Button>
+        {!loading && !configured && <Button variant="outline" size="sm" onClick={onSaveAsIs}>Guardar así</Button>}
+      </CardFooter>
+    </Card>
+  );
+}
+
+// Interruptor con su etiqueta y una línea de ayuda.
+function SwitchRow({ id, checked, onChange, disabled, label, hint }) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <div className="grid gap-1.5">
+        <Label htmlFor={id}>{label}</Label>
+        {hint && <p className="m-0 text-sm text-muted-foreground">{hint}</p>}
       </div>
+      <Switch id={id} checked={checked} onCheckedChange={onChange} disabled={disabled} />
     </div>
+  );
+}
+
+// Lo que va a recibir la primera persona elegida (o «usuario»), con la primera variante.
+function MessagePreview({ replyOnly, prefs, sample }) {
+  const block = (label, text) => (
+    <div className="grid gap-1.5">
+      <span className="text-sm font-medium">{label}</span>
+      <p className="m-0 whitespace-pre-wrap break-words rounded-md border p-3 text-sm">{text || <span className="text-muted-foreground">Vacío</span>}</p>
+    </div>
+  );
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Vista previa</CardTitle>
+        <CardDescription>Con el nombre de @{sample || 'usuario'}.</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        {replyOnly ? block('Respuesta pública', fill(prefs.commentReplies[0] || '', sample)) : (
+          <>
+            {block('DM', fill(prefs.templates[0] || '', sample))}
+            {prefs.buttonOn && <Button variant="outline" size="sm" disabled>{prefs.buttonTitle || 'Botón'}</Button>}
+            {prefs.publicOn && block('Respuesta pública', fill(prefs.publicReplies[0] || '', sample))}
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
 function Variants({ list, onChange, disabled, multiline, maxLength }) {
   const set = (i, v) => onChange(list.map((t, j) => (j === i ? v : t)));
   return (
-    <div className="variants">
+    <div className="grid gap-2">
       {list.map((t, i) => (
-        <div key={i} className="variant">
+        <div key={i} className="flex items-start gap-2">
           {multiline
-            ? <textarea rows={3} maxLength={maxLength} value={t} onChange={(e) => set(i, e.target.value)} disabled={disabled} />
-            : <input type="text" maxLength={maxLength} value={t} onChange={(e) => set(i, e.target.value)} disabled={disabled} />}
+            ? <Textarea rows={3} maxLength={maxLength} value={t} onChange={(e) => set(i, e.target.value)} disabled={disabled} aria-label={`Variante ${i + 1}`} />
+            : <Input type="text" maxLength={maxLength} value={t} onChange={(e) => set(i, e.target.value)} disabled={disabled} aria-label={`Variante ${i + 1}`} />}
           {list.length > 1 && (
-            <button title="Quitar variante" onClick={() => onChange(list.filter((_, j) => j !== i))} disabled={disabled}>✕</button>
+            <Button variant="ghost" size="icon" aria-label="Quitar variante" title="Quitar variante"
+              onClick={() => onChange(list.filter((_, j) => j !== i))} disabled={disabled}><X /></Button>
           )}
         </div>
       ))}
       {list.length < MAX_VARIANTS && (
-        <button onClick={() => onChange([...list, ''])} disabled={disabled}>+ Agregar variante</button>
+        <div><Button variant="outline" size="sm" onClick={() => onChange([...list, ''])} disabled={disabled}><Plus />Agregar variante</Button></div>
       )}
     </div>
   );
@@ -322,21 +457,23 @@ export default function App({ onLogout }) {
   const [loading, setLoading] = useState(false);
   const [reloading, setReloading] = useState(false);
   const [saveState, setSaveState] = useState('');
-  const [tab, setTab] = useState('dms');
+  const [screen, setScreen] = useState(() => screenFromHash(window.location.hash));
+  const [mini, setMini] = useState(() => { try { return localStorage.getItem('nav-mini') === '1'; } catch { return false; } });
   const [view, setView] = useState('home'); // 'home': tus reels · 'reel': el reel abierto
+  const [step, setStep] = useState('mensaje'); // pestaña del reel abierto: 'mensaje', 'comentarios' o 'enviar'
+  const [confirm, confirmDialog] = useConfirm(); // pregunta antes de lo que no se puede deshacer
   const [picking, setPicking] = useState(false); // selector de publicaciones en el inicio
   const [mediaState, setMediaState] = useState('');
   const [mediaAfter, setMediaAfter] = useState(null); // cursor de Meta para «Ver más publicaciones»
   const [booting, setBooting] = useState(true);
   const [schedule, setSchedule] = useState(null); // resubida automática diaria, para la barra de estado // listado de publicaciones: '' sin pedir, 'loading', 'ready'
   const timer = useRef(null);
-  const menu = useRef(null);
 
-  // Cierra el menú «Registro» al hacer clic fuera de él.
+  // La pantalla sigue a la dirección (#/publicar), así funcionan Atrás y recargar.
   useEffect(() => {
-    const close = (e) => { if (menu.current?.open && !menu.current.contains(e.target)) menu.current.open = false; };
-    document.addEventListener('click', close);
-    return () => document.removeEventListener('click', close);
+    const onHash = () => setScreen(screenFromHash(window.location.hash));
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
   }, []);
   const settingsReady = useRef(false);
 
@@ -387,8 +524,8 @@ export default function App({ onLogout }) {
     return () => clearInterval(timer.current);
   }, []);
 
-  // La barra de estado muestra la próxima resubida; se relee al cambiar de pestaña (ahí se edita).
-  useEffect(() => { api.repostSchedule().then(setSchedule).catch(() => {}); }, [tab]);
+  // La barra de estado y el Inicio muestran la próxima resubida; se relee al cambiar de pantalla (se edita en Resubir reels).
+  useEffect(() => { api.repostSchedule().then(setSchedule).catch(() => {}); }, [screen]);
 
   // Guarda la configuración del reel abierto poco después de cada cambio tuyo.
   useEffect(() => {
@@ -413,7 +550,7 @@ export default function App({ onLogout }) {
   }
 
   async function forgetReel(id) {
-    if (!window.confirm('¿Olvidar la configuración guardada de este reel? Los envíos ya hechos no se borran.')) return;
+    if (!(await confirm({ title: '¿Olvidar este reel?', description: 'Se borra la configuración guardada de este reel. Los envíos ya hechos no se borran.', confirmLabel: 'Olvidar', destructive: true }))) return;
     setError('');
     try {
       const s = await api.forgetReel(id);
@@ -515,6 +652,7 @@ export default function App({ onLogout }) {
   function openReel(id) {
     if (!id) return;
     setView('reel');
+    setStep('mensaje');
     setPicking(false);
     loadComments(id);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -630,8 +768,16 @@ export default function App({ onLogout }) {
   async function start(limit) {
     const items = (limit ? chosen.slice(0, limit) : chosen).map(({ id, username, timestamp }) => ({ id, username, timestamp }));
     if (!items.length) return;
-    if (!dryRun && replyOnly && !window.confirm(`Se publicará una respuesta pública en ${items.length} comentario(s), visible para todos. No se manda ningún DM. ¿Continuar?`)) return;
-    if (!dryRun && !replyOnly && !window.confirm(`Se enviará un DM real a ${items.length} persona(s)${publicNote}. Esto no se puede deshacer.\n\nSi a alguien ya le mandaste el enlace a mano, cancela y márcalo con «Ya se lo mandé».\n\n¿Continuar?`)) return;
+    if (!dryRun && replyOnly && !(await confirm({
+      title: `¿Responder ${items.length} comentario(s) en público?`,
+      description: `Se publicará una respuesta pública en ${items.length} comentario(s), visible para todos. No se manda ningún DM.`,
+      confirmLabel: `Responder a ${items.length}`, destructive: true,
+    }))) return;
+    if (!dryRun && !replyOnly && !(await confirm({
+      title: `¿Enviar ${items.length} DM real(es)?`,
+      description: `Se enviará un DM real a ${items.length} persona(s)${publicNote}. Esto no se puede deshacer.\n\nSi a alguien ya le mandaste el enlace a mano, cancela y márcalo con «Ya se lo mandé».`,
+      confirmLabel: `Enviar a ${items.length}`, destructive: true,
+    }))) return;
     setError('');
     if (!configured) saveReel(mediaId, prefs); // al usarlo, el reel queda configurado
     try {
@@ -656,8 +802,16 @@ export default function App({ onLogout }) {
   }
 
   async function startAuto() {
-    if (!dryRun && replyOnly && !window.confirm(`El automático responderá en público cada comentario nuevo que cumpla el filtro, cada ${prefs.intervalMin} min, hasta que lo detengas. No manda DMs. ¿Activar?`)) return;
-    if (!dryRun && !replyOnly && !window.confirm(`El envío automático mandará DMs reales${publicNote} a cada comentario nuevo que cumpla el filtro, cada ${prefs.intervalMin} min, hasta que lo detengas. ¿Activar?`)) return;
+    if (!dryRun && replyOnly && !(await confirm({
+      title: '¿Activar la respuesta automática real?',
+      description: `El automático responderá en público cada comentario nuevo que cumpla el filtro, cada ${prefs.intervalMin} min, hasta que lo detengas. No manda DMs.`,
+      confirmLabel: 'Activar', destructive: true,
+    }))) return;
+    if (!dryRun && !replyOnly && !(await confirm({
+      title: '¿Activar el envío automático real?',
+      description: `El envío automático mandará DMs reales${publicNote} a cada comentario nuevo que cumpla el filtro, cada ${prefs.intervalMin} min, hasta que lo detengas.`,
+      confirmLabel: 'Activar', destructive: true,
+    }))) return;
     setError('');
     try {
       await saveReel(mediaId, prefs);
@@ -684,7 +838,7 @@ export default function App({ onLogout }) {
   }
 
   async function stopAll() {
-    if (activeAutos.length > 1 && !window.confirm(`¿Detener los ${activeAutos.length} automáticos activos?`)) return;
+    if (activeAutos.length > 1 && !(await confirm({ title: `¿Detener los ${activeAutos.length} automáticos activos?`, description: 'Dejan de revisar comentarios nuevos hasta que los vuelvas a activar.', confirmLabel: 'Detener todos', destructive: true }))) return;
     stopAuto('');
   }
 
@@ -702,87 +856,100 @@ export default function App({ onLogout }) {
   const activeAutos = autos.filter((a) => a.status === 'running');
   const liveAutos = activeAutos.filter((a) => !a.dryRun);
   const sample = chosen[0]?.username;
+  const group = groupOf(screen);
+
+  // Ir a otra pantalla. «Comentarios y DMs» desde el menú vuelve a la lista de reels si ya estabas ahí.
+  function go(id, { pick = false } = {}) {
+    if (id === 'dms' && screen === 'dms') setView('home');
+    setScreen(id);
+    if (window.location.hash !== hashFor(id)) window.history.pushState(null, '', hashFor(id));
+    window.scrollTo(0, 0);
+    if (pick) choosePost();
+  }
+
+  // Barra lateral abierta o achicada a íconos: se recuerda en este navegador.
+  function setSidebarOpen(open) {
+    setMini(!open);
+    try { localStorage.setItem('nav-mini', open ? '0' : '1'); } catch {}
+  }
 
   return (
-    <main>
-      <header className="topbar">
-        <div>
-          <Brand small />
-          {me && (
-            <p className="muted">
-              @{me.username}
-              {saveState && <span className={`save ${saveState}`}> · {{ saving: 'guardando…', saved: 'configuración guardada', error: 'no se pudo guardar la configuración' }[saveState]}</span>}
-            </p>
-          )}
-        </div>
-        {me && (
-          <div className="actions">
-            <span className={`auto-pill ${activeAutos.length ? (liveAutos.length ? 'live' : 'on') : ''}`}>
-              <span className="dot" />
-              {activeAutos.length
-                ? `${activeAutos.length} automático${activeAutos.length > 1 ? 's' : ''} activo${activeAutos.length > 1 ? 's' : ''}${liveAutos.length ? '' : ' (prueba)'}`
-                : 'Automático apagado'}
-              {activeAutos.length
-                ? <button className={liveAutos.length ? 'danger' : ''} onClick={stopAll} disabled={Boolean(stopping)}>{stopping === 'all' ? 'Deteniendo…' : activeAutos.length > 1 ? 'Detener todos' : 'Detener'}</button>
-                : <button onClick={() => { setTab('dms'); setView('home'); }}>Ver reels</button>}
-            </span>
-            <details className="menu" ref={menu}>
-              <summary>Registro</summary>
-              <div className="menu-items" onClick={() => { menu.current.open = false; }}>
-                <button onClick={exportLog}>Exportar envíos (CSV)</button>
-                <button onClick={backupLog}>Descargar respaldo</button>
-                <label className="button file">
-                  Importar respaldo
-                  <input type="file" accept="application/json,.json" onChange={(e) => { importLog(e.target.files[0]); e.target.value = ''; }} />
-                </label>
-              </div>
-            </details>
-            {onLogout && <button onClick={onLogout}>Salir</button>}
+    <SidebarProvider open={!mini} onOpenChange={setSidebarOpen}>
+      <AppSidebar
+        screen={screen} go={go}
+        active={activeAutos.length} live={liveAutos.length} stopping={stopping} onStopAll={stopAll}
+      />
+      <SidebarInset>
+      <div className="page w-full">
+      <header className="flex flex-wrap items-end justify-between gap-3 pb-2">
+        <div className="flex min-w-0 items-end gap-2">
+          <SidebarTrigger className="mb-1 hidden text-muted-foreground md:inline-flex" aria-label={mini ? 'Mostrar el menú completo' : 'Achicar el menú'} />
+          <div className="min-w-0">
+            {group && <p className="text-sm text-muted-foreground">{group.label}</p>}
+            <h1 className="m-0 font-serif text-[1.6rem] leading-tight font-medium md:text-[2rem]">{SCREENS[screen]}</h1>
+            {screen === 'dms' && view === 'reel' && saveState && (
+              <p className={`save ${saveState} m-0`}>{{ saving: 'guardando…', saved: 'configuración guardada', error: 'no se pudo guardar la configuración' }[saveState]}</p>
+            )}
           </div>
-        )}
+        </div>
+        {screen === 'dms' && <Button onClick={choosePost} disabled={running}>+ Configurar reel</Button>}
       </header>
+      <SubNav screen={screen} go={go} />
+
       {status?.mock && <p className="banner">Modo simulación: no se llama a Meta ni se envía nada.</p>}
-      {/* En el inicio sobra: la lista de reels ya muestra cada automático activo con su botón Detener. */}
-      {liveAutos.length > 0 && !(tab === 'dms' && view === 'home') && (
+      {/* En el Inicio y en la lista de reels sobra: ahí ya está cada automático activo con su botón Detener. */}
+      {liveAutos.length > 0 && screen !== 'inicio' && !(screen === 'dms' && view === 'home') && (
         <div className="banner banner-action live">
           <span>
             Envío automático ACTIVO (envía de verdad) en {liveAutos.length === 1
               ? `«${(mediaById(liveAutos[0].mediaId)?.caption || liveAutos[0].mediaId).slice(0, 40)}»`
               : `${liveAutos.length} reels`}.
           </span>
-          <button className="danger" onClick={stopAll} disabled={Boolean(stopping)}>
+          <Button variant="destructive" onClick={stopAll} disabled={Boolean(stopping)}>
             {stopping === 'all' ? 'Deteniendo…' : liveAutos.length > 1 || activeAutos.length > 1 ? 'Detener todos' : 'Detener automático'}
-          </button>
+          </Button>
         </div>
       )}
       {running && (
         <div className="banner banner-action">
           <span>Enviando {job.dryRun ? '(simulación)' : ''}: {job.done}/{job.total}.</span>
-          <button onClick={cancelJob} disabled={job.cancelRequested}>{job.cancelRequested ? 'Deteniendo…' : 'Detener envío'}</button>
+          <Button variant="outline" onClick={cancelJob} disabled={job.cancelRequested}>{job.cancelRequested ? 'Deteniendo…' : 'Detener envío'}</Button>
         </div>
       )}
       {error && <p className="error">{error}</p>}
       {notice && (
         <div className="banner banner-action">
           <span>{notice}</span>
-          <button className="link" onClick={() => setNotice('')}>Cerrar</button>
+          <Button
+            variant="link"
+            onClick={() => setNotice('')}
+            className="h-auto p-0 text-xs">Cerrar</Button>
         </div>
       )}
 
-      {/* Fuera de la pestaña para que las pestañas no salten al cambiar entre ellas. */}
-      {me && view === 'home' && <Welcome me={me} active={activeAutos.length} live={liveAutos.length} />}
+      {screen === 'inicio' && (booting
+        ? <Spinner />
+        : <Home me={me} autos={autos} mediaById={mediaById} schedule={schedule} stopping={stopping} onStopAll={stopAll} go={go} />)}
+      {screen === 'historias' && <Stories part="replies" />}
+      {screen === 'publicar' && <Publish me={me} part="new" />}
+      {screen === 'programadas' && <Publish me={me} part="scheduled" />}
+      {screen === 'resubir' && <Reposts part="repost" />}
+      {screen === 'descargas' && <Downloads part="pages" />}
+      {screen === 'cuenta' && <AccountMetrics />}
+      {screen === 'publicaciones' && (
+        <>
+          <p className="muted">Lo que lograron tus resubidas y tus historias.</p>
+          <Reposts part="metrics" />
+          <Stories part="metrics" />
+        </>
+      )}
+      {screen === 'comparar' && <Compare />}
+      {screen === 'fans' && <Downloads part="fans" />}
+      {screen === 'ajustes' && (
+        <Settings me={me} status={status} onExport={exportLog} onBackup={backupLog} onImport={importLog} onLogout={onLogout} />
+      )}
 
-      <div className="tabs-row">
-        <nav className="tabs" aria-label="Secciones">
-          <button className={tab === 'dms' ? 'active' : ''} onClick={() => setTab('dms')}>DMs a comentarios</button>
-          <button className={tab === 'reposts' ? 'active' : ''} onClick={() => setTab('reposts')}>Resubir como reel de prueba</button>
-        </nav>
-        <button className="primary" onClick={() => { setTab('dms'); choosePost(); }} disabled={running}>+ Configurar reel</button>
-      </div>
-
-      {tab === 'reposts' && <Reposts />}
-
-      {tab === 'dms' && (
+      {screen === 'dms' && (
       <>
       {picking && (
         <Drawer title="Elegir una publicación" onClose={() => setPicking(false)}>
@@ -795,8 +962,22 @@ export default function App({ onLogout }) {
 
       {view === 'home' && (
         <>
-          {booting && <Spinner />}
-          <ReelsPanel
+          {booting && (
+            <Card className="my-4" aria-busy="true">
+              <CardHeader><Skeleton className="h-5 w-32" /></CardHeader>
+              <CardContent className="grid gap-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-10 w-full" />)}</CardContent>
+            </Card>
+          )}
+          {!booting && !Object.keys(reels).length && !autos.length && (
+            <Card className="my-4">
+              <CardHeader>
+                <CardTitle>Todavía no configuras ningún reel</CardTitle>
+                <CardDescription>Elige un reel y escribe el mensaje. FlashReply le manda un DM a cada persona que comenta.</CardDescription>
+              </CardHeader>
+              <CardFooter><Button onClick={choosePost} disabled={running}>Configurar reel</Button></CardFooter>
+            </Card>
+          )}
+          <ReelsTable
             ids={[...new Set([...activeAutos.map((a) => a.mediaId), ...Object.keys(reels), ...autos.map((a) => a.mediaId)])]}
             reels={reels}
             autos={autos}
@@ -813,284 +994,350 @@ export default function App({ onLogout }) {
 
       {view === 'reel' && (
       <>
-      <div className="actions">
-        <button className="link" onClick={() => setView('home')}>← Volver a tus reels</button>
-      </div>
-      <div className={`layout ${mediaId && !loading ? 'split' : ''}`}>
-      <div className="col">
-      <section>
-        <div className="section-head">
-          <h2>1. Publicación</h2>
-          <button onClick={choosePost} disabled={running}>Cambiar publicación</button>
-        </div>
-        {mediaById(mediaId) && <MediaCard key={mediaId} m={mediaById(mediaId)} />}
-        {mediaId && !loading && !configured && (
-          <div className="banner banner-action">
-            <span>
-              <strong>Reel sin configurar.</strong> Parte con la configuración de tu último reel: ajusta el filtro y el mensaje
-              y se guarda solo, o guárdala así como está.
-            </span>
-            <button onClick={() => { edited.current = true; saveReel(mediaId, prefs); }}>Guardar así</button>
-          </div>
-        )}
-        {mediaId && !loading && configured && (
-          <p className="muted">✓ Este reel tiene su propia configuración; los cambios se guardan solos y solo afectan a este reel.</p>
-        )}
-        {loading && (
-          <Spinner hint={`${mediaById(mediaId)?.comments_count ?? ''} comentarios${mediaById(mediaId)?.comments_count > 300 ? ', puede tardar unos segundos' : ''}`} />
-        )}
-      </section>
-
-      {mediaId && !loading && (
-          <section className="comments">
-            <h2>2. Comentarios y filtro</h2>
-            <div className="filters">
-              <label>
-                Palabras clave <span className="muted">(separadas por coma; vacío = todos)</span>
-                <input type="text" value={prefs.keywords} placeholder="link, info, quiero" onChange={(e) => setPref('keywords')(e.target.value)} />
-              </label>
-              <label className="check">
-                <input type="checkbox" checked={prefs.includeMedia} onChange={(e) => setPref('includeMedia')(e.target.checked)} />
-                Incluir GIF/sticker (comentarios sin texto)
-              </label>
-            </div>
-            <div className="chips mono">
-              <span className="chip">{stats.total} cargados</span>
-              <span className="chip">{stats.eligible} {replyOnly ? 'sin responder' : 'enviables'}</span>
-              <span className="chip strong">{stats.matching} pasan el filtro</span>
-              {stats.expired > 0 && !replyOnly && <span className="chip">{stats.expired} con más de 7 días</span>}
-              {stats.noText > 0 && <span className="chip">{stats.noText} sin texto ({stats.mediaOnly} GIF/sticker)</span>}
-              {stats.manual > 0 && <span className="chip">{stats.manual} marcados a mano</span>}
-            </div>
-            {!replyOnly && (
-              <p className="muted">
-                ¿Le mandaste el enlace a alguien por fuera de la app? Márcalo con «Ya se lo mandé» para que no le llegue otro.
-              </p>
-            )}
-            <div className="actions">
-              <button onClick={() => setSelected(new Set(comments.filter(sendable).map((c) => c.id)))}>Seleccionar {replyOnly ? 'sin responder' : 'enviables'}</button>
-              <button onClick={() => setSelected(new Set())}>Quitar selección</button>
-              <button onClick={() => loadComments(mediaId, reels, fallback, { fresh: true })} disabled={running || reloading}>{reloading ? 'Recargando…' : 'Recargar'}</button>
-            </div>
-            <div className="table">
-              {comments.map((c) => {
-                const m = matches(c);
-                const ok = isEligible(c) && m;
-                return (
-                  <label key={c.id} className={`row ${ok ? '' : 'disabled'}`}>
-                    <input type="checkbox" disabled={!ok || running} checked={selected.has(c.id) && ok} onChange={() => toggle(c.id)} />
-                    <span className="user">@{c.username || '?'}</span>
-                    <span className="text">
-                      {c.mediaOnly ? <span className="kind" title="Meta no envía el texto de los comentarios con GIF o sticker">GIF/sticker</span>
-                        : c.noText ? <em>(sin texto)</em> : c.text}
-                    </span>
-                    <span className="date">
-                      {permalink ? (
-                        <a href={commentUrl(permalink, c.id)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
-                          {new Date(c.timestamp).toLocaleString()} ↗
-                        </a>
-                      ) : new Date(c.timestamp).toLocaleString()}
-                    </span>
-                    <span className="tag">{reason(c, m, prefs.mode)}</span>
-                    <span className="row-action">
-                      {replyOnly ? null : c.manual ? (
-                        <button className="link" onClick={(e) => { e.preventDefault(); markManual(c, false); }} disabled={running}>Desmarcar</button>
-                      ) : isEligible(c) ? (
-                        <button className="link" onClick={(e) => { e.preventDefault(); markManual(c, true); }} disabled={running}>Ya se lo mandé</button>
-                      ) : null}
-                    </span>
-                  </label>
-                );
-              })}
-              {!comments.length && <p className="muted pad">Esta publicación no tiene comentarios todavía.</p>}
-            </div>
-          </section>
+      <Button variant="ghost" size="sm" className="mb-2" onClick={() => setView('home')}><ArrowLeft />Tus reels</Button>
+      <ReelHeader m={mediaById(mediaId)} id={mediaId} auto={auto} configured={configured} loading={loading} disabled={running}
+        onChange={choosePost} onSaveAsIs={() => { edited.current = true; saveReel(mediaId, prefs); }} />
+      {loading && (
+        <CommentsSkeleton hint={`${mediaById(mediaId)?.comments_count ?? ''} comentarios${mediaById(mediaId)?.comments_count > 300 ? ', puede tardar unos segundos' : ''}`} />
       )}
-      </div>
 
       {mediaId && !loading && (
-        <div className="col">
-          <section>
-            <h2>3. Qué hacer con cada comentario</h2>
-            <div className="mode-pick">
-              {[['dm', 'Mandar DM', 'Mensaje privado con el enlace y, si quieres, una respuesta pública.'],
-                ['reply', 'Solo responder el comentario', 'Una respuesta pública debajo del comentario. Sin DM.']].map(([value, label, hint]) => (
-                <label key={value} className={`check ${prefs.mode === value ? 'active' : ''}`}>
-                  <input type="radio" name="mode" checked={prefs.mode === value} onChange={() => setMode(value)} disabled={running || autoRunning} />
-                  <span><strong>{label}</strong> <span className="muted">· {hint}</span></span>
-                </label>
-              ))}
-            </div>
-          </section>
+      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+        <Tabs value={step} onValueChange={setStep} className="min-w-0">
+          <TabsList>
+            <TabsTrigger value="mensaje">Mensaje</TabsTrigger>
+            <TabsTrigger value="comentarios">Comentarios ({chosen.length})</TabsTrigger>
+            <TabsTrigger value="enviar">Enviar</TabsTrigger>
+          </TabsList>
 
-          {replyOnly ? (
-          <section>
-            <h2>4. Respuesta en el comentario</h2>
-            <p className="muted">Si pones varias variantes, cada comentario recibe una al azar. Usa {'{username}'} para el nombre.</p>
-            <Presets presets={REPLY_PRESETS} list={prefs.commentReplies} onPick={setPref('commentReplies')} disabled={running} />
-            <Variants list={prefs.commentReplies} onChange={setPref('commentReplies')} disabled={running} maxLength={300} />
-            <p className="muted">
-              Queda visible para todos. No tiene el límite de 7 días de los DMs y cada comentario se responde una sola vez.
-              Vista previa: <em>{fill(prefs.commentReplies[0] || '', sample)}</em>
-            </p>
-          </section>
-          ) : (
-          <>
-          <section>
-            <h2>4. Mensaje privado (DM)</h2>
-            <p className="muted">Si pones varias variantes, a cada persona le llega una al azar. Usa {'{username}'} para el nombre.</p>
-            <Variants list={prefs.templates} onChange={setPref('templates')} disabled={running} multiline maxLength={prefs.buttonOn ? 640 : 1000} />
-            <label className="check">
-              <input type="checkbox" checked={prefs.buttonOn} onChange={(e) => setPref('buttonOn')(e.target.checked)} disabled={running} />
-              Enviar el enlace como botón (estilo ManyChat)
-            </label>
-            {prefs.buttonOn && (
-              <div className="button-fields">
-                <label>
-                  Texto del botón <span className="muted">({prefs.buttonTitle.length}/20)</span>
-                  <input type="text" maxLength={20} value={prefs.buttonTitle} onChange={(e) => setPref('buttonTitle')(e.target.value)} disabled={running} />
-                </label>
-                <label>
-                  Enlace
-                  <input type="text" value={prefs.buttonUrl} placeholder="https://" onChange={(e) => setPref('buttonUrl')(e.target.value)} disabled={running} />
-                </label>
-              </div>
-            )}
-            <div className="bubble">
-              <div className="bubble-text">{fill(prefs.templates[0] || '', sample)}</div>
-              {prefs.buttonOn && <div className="bubble-button">{prefs.buttonTitle || 'Botón'}</div>}
-            </div>
-            {prefs.buttonOn ? (
-              <p className="muted">
-                Meta no documenta botones en respuestas privadas: prueba primero con <strong>Enviar solo 1</strong> y míralo en el celular
-                (en Instagram web los botones no se ven). Si Meta rechaza el botón, se manda como texto con el enlace al final.
-              </p>
+          <TabsContent value="mensaje" className="grid gap-4">
+            <Card>
+              <CardHeader>
+                <CardTitle>Qué hacer con cada comentario</CardTitle>
+                {autoRunning && <CardDescription>Para cambiarlo, detén el automático.</CardDescription>}
+              </CardHeader>
+              <CardContent>
+                <RadioGroup value={prefs.mode} onValueChange={setMode} disabled={running || autoRunning}>
+                  <div className="flex items-center gap-3">
+                    <RadioGroupItem id="mode-dm" value="dm" />
+                    <Label htmlFor="mode-dm">Mandar DM con el enlace</Label>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <RadioGroupItem id="mode-reply" value="reply" />
+                    <Label htmlFor="mode-reply">Solo responder el comentario en público, sin DM</Label>
+                  </div>
+                </RadioGroup>
+              </CardContent>
+            </Card>
+
+            {replyOnly ? (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Respuesta en el comentario</CardTitle>
+                  <CardDescription>Cada comentario recibe una variante al azar. {'{username}'} pone el nombre. Queda visible para todos y cada comentario se responde una vez.</CardDescription>
+                </CardHeader>
+                <CardContent className="grid gap-4">
+                  <Presets presets={REPLY_PRESETS} list={prefs.commentReplies} onPick={setPref('commentReplies')} disabled={running} />
+                  <Variants list={prefs.commentReplies} onChange={setPref('commentReplies')} disabled={running} maxLength={300} />
+                </CardContent>
+              </Card>
             ) : (
-              <p className="muted">Meta permite un solo mensaje por comentario: el enlace tiene que ir aquí.</p>
-            )}
-          </section>
-
-          <section>
-            <h2>5. Respuesta pública en el comentario</h2>
-            <label className="check">
-              <input type="checkbox" checked={prefs.publicOn} onChange={(e) => setPref('publicOn')(e.target.checked)} disabled={running} />
-              Responder también en público después de mandar el DM
-            </label>
-            {prefs.publicOn && (
               <>
-                <p className="muted">Se guarda aparte de «Solo responder». Si pones varias variantes, cada comentario recibe una al azar.</p>
-                <Presets presets={DM_PUBLIC_PRESETS} list={prefs.publicReplies} onPick={setPref('publicReplies')} disabled={running} />
-                <Variants list={prefs.publicReplies} onChange={setPref('publicReplies')} disabled={running} maxLength={300} />
-                <p className="muted">
-                  Queda visible para todos. Solo se publica si el DM salió bien. Vista previa: <em>{fill(prefs.publicReplies[0] || '', sample)}</em>
-                </p>
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Mensaje privado (DM)</CardTitle>
+                    <CardDescription>Cada persona recibe una variante al azar. {'{username}'} pone el nombre. Meta permite un solo mensaje por comentario: el enlace va aquí.</CardDescription>
+                  </CardHeader>
+                  <CardContent className="grid gap-6">
+                    <Variants list={prefs.templates} onChange={setPref('templates')} disabled={running} multiline maxLength={prefs.buttonOn ? 640 : 1000} />
+                    <SwitchRow id="button-on" checked={prefs.buttonOn} onChange={setPref('buttonOn')} disabled={running}
+                      label="Mandar el enlace como botón" hint="Pruébalo primero con «Enviar solo 1» y míralo en el celular." />
+                    {prefs.buttonOn && (
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="grid gap-2">
+                          <Label htmlFor="button-title">Texto del botón ({prefs.buttonTitle.length}/20)</Label>
+                          <Input id="button-title" type="text" maxLength={20} value={prefs.buttonTitle} onChange={(e) => setPref('buttonTitle')(e.target.value)} disabled={running} />
+                        </div>
+                        <div className="grid gap-2">
+                          <Label htmlFor="button-url">Enlace</Label>
+                          <Input id="button-url" type="text" value={prefs.buttonUrl} placeholder="https://" onChange={(e) => setPref('buttonUrl')(e.target.value)} disabled={running} />
+                        </div>
+                        <p className="m-0 text-sm text-muted-foreground sm:col-span-2">
+                          Meta no documenta botones en DMs y en Instagram web no se ven. Si Meta rechaza el botón, se manda como texto con el enlace al final.
+                        </p>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardContent className="grid gap-6">
+                    <SwitchRow id="public-on" checked={prefs.publicOn} onChange={setPref('publicOn')} disabled={running}
+                      label="Responder también en público" hint="Solo si el DM salió bien. Queda visible para todos." />
+                    {prefs.publicOn && (
+                      <div className="grid gap-4">
+                        <Presets presets={DM_PUBLIC_PRESETS} list={prefs.publicReplies} onPick={setPref('publicReplies')} disabled={running} />
+                        <Variants list={prefs.publicReplies} onChange={setPref('publicReplies')} disabled={running} maxLength={300} />
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
               </>
             )}
-          </section>
-          </>
-          )}
 
-          <section>
-            <h2>{replyOnly ? 5 : 6}. {replyOnly ? 'Responder' : 'Enviar'}</h2>
-            <label className={`check mode ${dryRun ? '' : 'live'}`}>
-              <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} disabled={running} />
-              {dryRun ? 'Modo prueba: simula el envío, no manda nada' : `Modo prueba desactivado: ${replyOnly ? 'las respuestas se publican' : 'los mensajes se envían'} de verdad`}
-            </label>
-            <div className="actions">
-              <button disabled={running || !chosen.length || !hasMessage} onClick={() => start(1)}>{verb} solo 1</button>
-              <button className={dryRun ? 'primary' : 'danger'} disabled={running || !chosen.length || !hasMessage} onClick={() => start()}>
-                {verb} a {chosen.length}
-              </button>
-              {running && <button onClick={cancelJob}>Detener envío</button>}
+            <div className="lg:hidden"><MessagePreview replyOnly={replyOnly} prefs={prefs} sample={sample} /></div>
+            <div className="flex justify-end">
+              <Button onClick={() => setStep('comentarios')}>Siguiente</Button>
             </div>
-          </section>
+          </TabsContent>
 
-          <section id="auto">
-            <h2>{replyOnly ? 6 : 7}. {replyOnly ? 'Respuesta automática' : 'Envío automático'} {autoRunning ? '· activo' : '· apagado'}</h2>
-            <p className="muted">
-              Revisa esta publicación cada cierto tiempo y responde solo a los comentarios <strong>nuevos</strong> (desde que lo activas) que pasen el filtro,
-              {replyOnly ? ' con la respuesta pública de arriba (sin DM).' : ' con el mensaje y la respuesta pública de arriba.'} Respeta el Modo prueba. Cada reel tiene el suyo: puedes tener varios activos a la vez.
-            </p>
-            <div className="actions">
-              <label className="check">
-                Revisar cada
-                <select value={prefs.intervalMin} onChange={(e) => setPref('intervalMin')(Number(e.target.value))} disabled={autoRunning}>
-                  {[1, 2, 5, 10].map((n) => <option key={n} value={n}>{n} min</option>)}
-                </select>
-              </label>
-              {autoRunning
-                ? <button className={auto.dryRun ? '' : 'danger'} onClick={() => stopAuto(mediaId)} disabled={Boolean(stopping)}>{stopping === mediaId ? 'Deteniendo…' : 'Detener automático'}</button>
-                : <button className="primary" onClick={startAuto} disabled={!hasMessage}>{dryRun ? 'Activar en modo prueba' : 'Activar (envío real)'}</button>}
+          <TabsContent value="comentarios" className="grid gap-4">
+            <Card>
+              <CardHeader>
+                <CardTitle>Comentarios</CardTitle>
+                <CardDescription>
+                  {stats.matching} pasan el filtro de {stats.total} cargados · {chosen.length} elegidos
+                  {stats.expired > 0 && !replyOnly && ` · ${stats.expired} con más de 7 días`}
+                  {stats.manual > 0 && ` · ${stats.manual} marcados a mano`}
+                </CardDescription>
+                <CardAction>
+                  <Button variant="outline" size="sm" onClick={() => loadComments(mediaId, reels, fallback, { fresh: true })} disabled={running || reloading}>
+                    {reloading ? 'Recargando…' : 'Recargar'}
+                  </Button>
+                </CardAction>
+              </CardHeader>
+              <CardContent className="grid gap-4">
+                <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+                  <div className="grid gap-2">
+                    <Label htmlFor="keywords">Palabras clave</Label>
+                    <Input id="keywords" type="text" value={prefs.keywords} placeholder="link, info, quiero (vacío = todos)" onChange={(e) => setPref('keywords')(e.target.value)} />
+                  </div>
+                  <div className="flex h-9 items-center gap-2">
+                    <Switch id="include-media" checked={prefs.includeMedia} onCheckedChange={setPref('includeMedia')} />
+                    <Label htmlFor="include-media">Incluir GIF/sticker</Label>
+                  </div>
+                </div>
+                {comments.length > 0 && stats.matching === 0 && (
+                  <Alert>
+                    <Info />
+                    <AlertTitle>{stats.eligible === 0 ? 'No queda nadie' : 'Ningún comentario pasa el filtro'}</AlertTitle>
+                    <AlertDescription>
+                      {stats.eligible === 0
+                        ? (replyOnly ? 'Todos los comentarios ya tienen respuesta.' : 'Todos ya recibieron o no se les puede enviar.')
+                        : 'Prueba otras palabras clave o deja el filtro vacío.'}
+                    </AlertDescription>
+                  </Alert>
+                )}
+                {comments.length ? (
+                  <div className="max-h-[60vh] overflow-auto rounded-md border">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className="w-10">
+                            <Checkbox aria-label="Elegir todos los que se pueden"
+                              checked={chosen.length > 0 && chosen.length === stats.matching ? true : chosen.length > 0 ? 'indeterminate' : false}
+                              disabled={running || !stats.matching}
+                              onCheckedChange={(v) => setSelected(new Set(v ? comments.filter(sendable).map((c) => c.id) : []))} />
+                          </TableHead>
+                          <TableHead>Usuario</TableHead>
+                          <TableHead>Comentario</TableHead>
+                          <TableHead className="hidden md:table-cell">Fecha</TableHead>
+                          {!replyOnly && <TableHead className="text-right"><span className="sr-only">Acciones</span></TableHead>}
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {comments.map((c) => {
+                          const m = matches(c);
+                          const ok = isEligible(c) && m;
+                          const why = reason(c, m, prefs.mode);
+                          const on = selected.has(c.id) && ok;
+                          return (
+                            <TableRow key={c.id} data-state={on ? 'selected' : undefined} className={cn(!ok && 'text-muted-foreground')}>
+                              <TableCell>
+                                <Checkbox disabled={!ok || running} checked={on} onCheckedChange={() => toggle(c.id)} aria-label={`Elegir a @${c.username || '?'}`} />
+                              </TableCell>
+                              <TableCell className="font-medium">@{c.username || '?'}</TableCell>
+                              <TableCell className="whitespace-normal md:min-w-48">
+                                {c.mediaOnly ? 'GIF/sticker' : c.noText ? '(sin texto)' : c.text}
+                                {why && <div className="text-xs text-muted-foreground">{why}</div>}
+                              </TableCell>
+                              <TableCell className="hidden md:table-cell">{new Date(c.timestamp).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</TableCell>
+                              {!replyOnly && (
+                                <TableCell className="text-right">
+                                  {(c.manual || isEligible(c)) && (
+                                    <DropdownMenu>
+                                      <DropdownMenuTrigger asChild>
+                                        <Button variant="ghost" size="icon" className="size-8" disabled={running} aria-label={`Acciones para @${c.username || '?'}`}><MoreHorizontal /></Button>
+                                      </DropdownMenuTrigger>
+                                      <DropdownMenuContent align="end">
+                                        <DropdownMenuItem onSelect={() => markManual(c, !c.manual)}>{c.manual ? 'Desmarcar' : 'Ya se lo mandé'}</DropdownMenuItem>
+                                        {permalink && (
+                                          <DropdownMenuItem asChild><a href={commentUrl(permalink, c.id)} target="_blank" rel="noreferrer">Ver en Instagram</a></DropdownMenuItem>
+                                        )}
+                                      </DropdownMenuContent>
+                                    </DropdownMenu>
+                                  )}
+                                </TableCell>
+                              )}
+                            </TableRow>
+                          );
+                        })}
+                      </TableBody>
+                    </Table>
+                  </div>
+                ) : (
+                  <Alert>
+                    <Info />
+                    <AlertTitle>Esta publicación no tiene comentarios todavía</AlertTitle>
+                    <AlertDescription>Cuando alguien comente, toca Recargar.</AlertDescription>
+                  </Alert>
+                )}
+                {!replyOnly && comments.length > 0 && (
+                  <p className="m-0 text-sm text-muted-foreground">¿Le mandaste el enlace a alguien a mano? Márcalo con «Ya se lo mandé» en el menú de su fila para que no le llegue otro.</p>
+                )}
+              </CardContent>
+            </Card>
+            <div className="flex justify-between gap-2">
+              <Button variant="outline" onClick={() => setStep('mensaje')}>Anterior</Button>
+              <Button onClick={() => setStep('enviar')}>Siguiente</Button>
             </div>
-            {autoRunning && <p className="muted">Para cambiar el modo, el mensaje o el filtro, detenlo y vuelve a activarlo.</p>}
-          </section>
-        </div>
-      )}
+          </TabsContent>
+
+          <TabsContent value="enviar" className="grid gap-4">
+            <Card>
+              <CardHeader>
+                <CardTitle>{replyOnly ? 'Responder ahora' : 'Enviar ahora'}</CardTitle>
+                <CardDescription>
+                  {chosen.length} {chosen.length === 1 ? 'comentario elegido' : 'comentarios elegidos'} · {replyOnly
+                    ? 'respuesta pública'
+                    : `DM${prefs.buttonOn ? ' con botón' : ''}${prefs.publicOn ? ' y respuesta pública' : ''}`}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-6">
+                {(!hasMessage || !chosen.length) && (
+                  <Alert>
+                    <Info />
+                    <AlertTitle>{!hasMessage ? 'Falta escribir el mensaje' : 'No hay comentarios elegidos'}</AlertTitle>
+                    <AlertDescription>
+                      <Button variant="link" className="h-auto p-0" onClick={() => setStep(!hasMessage ? 'mensaje' : 'comentarios')}>
+                        {!hasMessage ? 'Ir a Mensaje' : 'Ir a Comentarios'}
+                      </Button>
+                    </AlertDescription>
+                  </Alert>
+                )}
+                <SwitchRow id="dry-run" checked={dryRun} onChange={setDryRun} disabled={running} label="Modo prueba"
+                  hint={dryRun ? 'Simula el envío, no manda nada.' : `Apagado: ${replyOnly ? 'las respuestas se publican' : 'los mensajes se envían'} de verdad.`} />
+              </CardContent>
+              <CardFooter className="flex-wrap gap-2">
+                <Button variant="outline" disabled={running || !chosen.length || !hasMessage} onClick={() => start(1)}>{verb} solo 1</Button>
+                <Button variant={dryRun ? 'default' : 'destructive'} disabled={running || !chosen.length || !hasMessage} onClick={() => start()}>
+                  {verb} a {chosen.length}
+                </Button>
+                {running && <Button variant="outline" onClick={cancelJob}>Detener envío</Button>}
+              </CardFooter>
+            </Card>
+
+            <Card id="auto">
+              <CardHeader>
+                <CardTitle>{replyOnly ? 'Respuesta automática' : 'Envío automático'}</CardTitle>
+                <CardDescription>
+                  Revisa este reel cada cierto tiempo y {replyOnly ? 'responde' : 'le escribe'} solo a los comentarios nuevos que pasen el filtro. Respeta el Modo prueba. Cada reel tiene el suyo.
+                </CardDescription>
+                <CardAction><AutoBadge a={auto} /></CardAction>
+              </CardHeader>
+              <CardContent>
+                <div className="grid gap-2">
+                  <Label htmlFor="interval">Revisar cada</Label>
+                  <Select value={String(prefs.intervalMin)} onValueChange={(v) => setPref('intervalMin')(Number(v))} disabled={autoRunning}>
+                    <SelectTrigger id="interval" className="w-32"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {[1, 2, 5, 10].map((n) => <SelectItem key={n} value={String(n)}>{n} min</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  {autoRunning && <p className="m-0 text-sm text-muted-foreground">Para cambiar el modo, el mensaje o el filtro, detenlo y vuelve a activarlo.</p>}
+                </div>
+              </CardContent>
+              <CardFooter>
+                {autoRunning
+                  ? <Button variant={auto.dryRun ? 'outline' : 'destructive'} onClick={() => stopAuto(mediaId)} disabled={Boolean(stopping)}>{stopping === mediaId ? 'Deteniendo…' : 'Detener automático'}</Button>
+                  : <Button variant={dryRun ? 'default' : 'destructive'} onClick={startAuto} disabled={!hasMessage}>{dryRun ? 'Activar en modo prueba' : 'Activar (envío real)'}</Button>}
+              </CardFooter>
+            </Card>
+            <div className="flex justify-start">
+              <Button variant="outline" onClick={() => setStep('comentarios')}>Anterior</Button>
+            </div>
+          </TabsContent>
+        </Tabs>
+
+        <aside className="hidden lg:sticky lg:top-4 lg:block">
+          <MessagePreview replyOnly={replyOnly} prefs={prefs} sample={sample} />
+        </aside>
       </div>
-
-      {mediaId && !loading && (
-        <>
-          {chosen.length > 0 && !running && (
-            <div className="sendbar" role="region" aria-label="Enviar selección">
-              <span>
-                <strong>{chosen.length}</strong> seleccionados{replyOnly && ' · solo responder'} · {dryRun ? 'modo prueba' : <strong className="live-text">envío real</strong>}
-              </span>
-              <button className={dryRun ? 'primary' : 'danger'} disabled={!hasMessage} onClick={() => start()}>
-                {verb} a {chosen.length}
-              </button>
-            </div>
-          )}
-        </>
       )}
 
       {job && (
-        <section>
-          <div className="section-head">
-            <h2>Progreso {job.dryRun && '(simulación)'}</h2>
-            {running && <button onClick={cancelJob} disabled={job.cancelRequested}>{job.cancelRequested ? 'Deteniendo…' : 'Detener envío'}</button>}
-          </div>
-          <progress value={job.done} max={job.total} />
-          <p>
-            {job.done}/{job.total} · {job.dryRun ? 'simulados' : job.mode === 'reply' ? 'respondidos' : 'enviados'}: {job.sent}
-            {job.publicReplies && job.mode !== 'reply' && !job.dryRun && <> · públicas: {job.publicSent}</>} · fallidos: {job.failed + job.publicFailed} · omitidos: {job.skipped} · estado: {job.status}
-          </p>
-          {job.error && <p className="error">{job.error}</p>}
-          <Results results={job.results} />
-        </section>
+        <Card className="my-4">
+          <CardHeader>
+            <CardTitle>Progreso {job.dryRun && '(simulación)'}</CardTitle>
+            <CardDescription>
+              {job.done}/{job.total} · {{ running: 'enviando', finished: 'terminado', cancelled: 'detenido', error: 'con error' }[job.status] || job.status}
+              {' · '}{job.dryRun ? 'Simulados' : job.mode === 'reply' ? 'Respondidos' : 'Enviados'}: {job.sent}
+              {job.publicReplies && job.mode !== 'reply' && !job.dryRun && <> · públicas: {job.publicSent}</>} · fallidos: {job.failed + job.publicFailed} · omitidos: {job.skipped}
+            </CardDescription>
+            {running && (
+              <CardAction>
+                <Button variant="outline" size="sm" onClick={cancelJob} disabled={job.cancelRequested}>{job.cancelRequested ? 'Deteniendo…' : 'Detener envío'}</Button>
+              </CardAction>
+            )}
+          </CardHeader>
+          <CardContent className="grid gap-4">
+            <Progress value={job.total ? (job.done / job.total) * 100 : 0} />
+            {job.error && <Alert variant="destructive"><AlertCircle /><AlertTitle>{job.error}</AlertTitle></Alert>}
+            <Results results={job.results} />
+          </CardContent>
+        </Card>
       )}
 
       {auto && (
-        <section>
-          <div className="section-head">
-            <h2>Automático {auto.mode === 'reply' && '· solo responder '}{auto.dryRun && '(modo prueba)'}: {{ running: 'activo', stopped: 'detenido', error: 'detenido por error' }[auto.status]}</h2>
-            {autoRunning && (
-              <button className={auto.dryRun ? '' : 'danger'} onClick={() => stopAuto(mediaId)} disabled={Boolean(stopping)}>{stopping === mediaId ? 'Deteniendo…' : 'Detener automático'}</button>
+        <Card className="my-4">
+          <CardHeader>
+            <CardTitle>Automático de este reel{auto.mode === 'reply' && ' · solo responder'}</CardTitle>
+            <CardDescription>
+              Desde {time(auto.startedAt)} · {auto.checks} revisiones · última {time(auto.lastCheck)}
+              {autoRunning && <> · próxima {time(auto.nextCheck)}</>}
+              {auto.keywords?.length ? <> · palabras: {auto.keywords.join(', ')}</> : <> · sin palabras clave</>}
+              {!auto.includeMedia && ' · sin GIF/sticker'}
+              {' · '}{auto.dryRun ? 'Simulados' : auto.mode === 'reply' ? 'Respondidos' : 'Enviados'}: {auto.sent}
+              {auto.publicReplies?.length > 0 && auto.mode !== 'reply' && !auto.dryRun && <> · públicas: {auto.publicSent}</>} · fallidos: {auto.failed + auto.publicFailed} · omitidos: {auto.skipped}
+            </CardDescription>
+            <CardAction><AutoBadge a={auto} /></CardAction>
+          </CardHeader>
+          <CardContent className="grid gap-4">
+            {auto.error && <Alert variant="destructive"><AlertCircle /><AlertTitle>{auto.error}</AlertTitle></Alert>}
+            {auto.lastError && !auto.error && (
+              <Alert variant={auto.lastError.startsWith('Meta limitó') ? 'default' : 'destructive'}>
+                <AlertCircle />
+                <AlertTitle>{auto.lastError.startsWith('Meta limitó') ? auto.lastError : `Última revisión falló: ${auto.lastError}. Se reintenta en la próxima.`}</AlertTitle>
+              </Alert>
             )}
-          </div>
-          <p className="muted">
-            Desde {time(auto.startedAt)} · {auto.checks} revisiones · última {time(auto.lastCheck)}
-            {autoRunning && <> · próxima {time(auto.nextCheck)}</>}
-            {auto.keywords?.length ? <> · palabras: {auto.keywords.join(', ')}</> : <> · sin palabras clave</>}
-            {!auto.includeMedia && ' · sin GIF/sticker'}
-          </p>
-          <p>
-            {auto.dryRun ? 'Simulados' : auto.mode === 'reply' ? 'Respondidos' : 'Enviados'}: {auto.sent}
-            {auto.publicReplies?.length > 0 && auto.mode !== 'reply' && !auto.dryRun && <> · públicas: {auto.publicSent}</>} · fallidos: {auto.failed + auto.publicFailed} · omitidos: {auto.skipped}
-          </p>
-          {auto.error && <p className="error">{auto.error}</p>}
-          {auto.lastError && !auto.error && (
-            auto.lastError.startsWith('Meta limitó')
-              ? <p className="banner">{auto.lastError}</p>
-              : <p className="error">Última revisión falló: {auto.lastError}. Se reintenta en la próxima.</p>
+            <Results results={auto.recent} />
+          </CardContent>
+          {autoRunning && (
+            <CardFooter>
+              <Button variant={auto.dryRun ? 'outline' : 'destructive'} onClick={() => stopAuto(mediaId)} disabled={Boolean(stopping)}>{stopping === mediaId ? 'Deteniendo…' : 'Detener automático'}</Button>
+            </CardFooter>
           )}
-          <Results results={auto.recent} />
-        </section>
+        </Card>
       )}
       </>
       )}
       </>
       )}
+      </div>
       {me && <StatusBar autos={autos} schedule={schedule} dryRun={dryRun} />}
-    </main>
+      </SidebarInset>
+      <BottomNav screen={screen} go={go} />
+      {confirmDialog}
+    </SidebarProvider>
   );
 }

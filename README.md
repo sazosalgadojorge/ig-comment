@@ -7,6 +7,24 @@ App local para enviar **una respuesta privada (DM) con un enlace** a quienes com
 - `server/`: Node + Express. Guarda el token en `.env` y es el único que habla con Meta. Escucha solo en `127.0.0.1`.
 - `web/`: React + Vite. Elegir la publicación, revisar comentarios, escribir el mensaje y enviar con progreso.
 
+## Cómo está ordenada la app
+
+Una barra lateral (abajo en el celular) agrupa todo por objetivo. La pantalla va en la dirección (`#/publicar`), así recargar o el botón Atrás no te devuelven al inicio.
+
+- **Inicio**: arriba, seguidores nuevos, alcance y visitas al perfil de los últimos 7 días (de `GET /api/account-insights?days=7`; cada número lleva a Medir › Tu cuenta). Debajo, qué responder (automáticos activos y avisos de historias), qué se publica (programadas y resubida diaria) y un dato de métricas.
+- **Responder**: Comentarios y DMs (los reels y su envío), Historias (respuestas automáticas).
+- **Crear**: Publicar, Programadas (con el historial), Resubir reels, Páginas de descarga.
+- **Medir**: Tu cuenta, Publicaciones (lo que sumaron las resubidas y las métricas de historias), Comparar cuentas, Fans.
+- **Ajustes**: conexión con Meta (avisos de mensajes), registro de envíos (exportar, respaldo, importar) y salir.
+
+### Interfaz: Tailwind y shadcn/ui
+
+La web usa [Tailwind CSS](https://tailwindcss.com) v4 y componentes de [shadcn/ui](https://ui.shadcn.com) copiados en `web/src/components/ui/` (licencia MIT), con los colores de FlashReply en `web/src/index.css` (claro y oscuro según el sistema). Todas las pantallas usan sus botones, campos, pestañas y tarjetas (`Panel`, en `components/panel.jsx`, es la tarjeta como `<section>`). Comentarios y DMs usa solo componentes de shadcn/ui con su diseño de fábrica: tablas (`Table`) para los reels, los comentarios y los resultados, `Checkbox`, `RadioGroup`, `Switch`, `Select`, `Badge`, `Alert`, `DropdownMenu` (acciones de cada comentario), `Skeleton`, `Progress` y la confirmación antes de enviar de verdad (`AlertDialog`, con `useConfirm` de `components/confirm.jsx`). En las otras pantallas siguen nativos, con `styles.css`: las casillas, las opciones, los `select`, los avisos y la barra de estado.
+
+- `styles.css` va en la capa `legacy`, debajo de las clases de Tailwind, y sus reglas de elementos (`button`, `input`, `h1`…) no tocan a los componentes de shadcn/ui (los que llevan `data-slot`).
+- No se carga el reinicio global de Tailwind (preflight), para no cambiar las pantallas que aún no se migran.
+- Para sumar un componente: copia su archivo del estilo `new-york-v4` a `components/ui/` (o usa `npx shadcn add`, con `components.json`).
+
 ## Reglas de Meta que condicionan todo
 
 Según la documentación de Meta (Private Replies):
@@ -30,7 +48,7 @@ Según la documentación de Meta (Private Replies):
 
 ## Resubir como reel de prueba
 
-Pestaña «Resubir como reel de prueba». Vuelve a subir un reel tuyo como **reel de prueba** (`trial_params` de la API de publicación): Instagram lo muestra primero solo a quienes **no te siguen**, así tus seguidores no ven contenido repetido.
+Crear › Resubir reels. Vuelve a subir un reel tuyo como **reel de prueba** (`trial_params` de la API de publicación): Instagram lo muestra primero solo a quienes **no te siguen**, así tus seguidores no ven contenido repetido.
 
 - **¿Cuándo lo ven tus seguidores?** `MANUAL` (por defecto): lo decides tú en la app de Instagram. `SS_PERFORMANCE`: Instagram lo comparte solo si rinde bien. Meta no ofrece por API pasar un reel de prueba a seguidores.
 - **Reglas para no perjudicar la cuenta** (las aplica el servidor; se cambian con variables `REPOST_*`, ver `.env.example`):
@@ -48,11 +66,92 @@ Pestaña «Resubir como reel de prueba». Vuelve a subir un reel tuyo como **ree
 
 ### Resubida automática diaria
 
-En la misma pestaña. Armas una **cola** de reels y una lista de **ganchos** (primeras líneas). Una vez al día, a la hora elegida (zona `REPOST_TZ`, por defecto `America/Santiago`), el servidor toma el primer reel de la cola que las reglas de arriba permitan y lo resube como reel de prueba con «gancho + descripción original», usando un gancho que ese reel no haya usado. Al publicarse pasa al final de la cola.
+En la misma pantalla. Armas una **cola** de reels y una lista de **ganchos** (primeras líneas). Una vez al día, a la hora elegida (zona `REPOST_TZ`, por defecto `America/Santiago`), el servidor toma el primer reel de la cola que las reglas de arriba permitan y lo resube como reel de prueba con «gancho + descripción original», usando un gancho que ese reel no haya usado. Al publicarse pasa al final de la cola.
 
 - Empieza en **Modo prueba**: revisa y muestra qué habría publicado, sin publicar. «Probar ahora» hace la misma revisión en el momento (en Modo prueba no cuenta como la del día).
 - Si el cupo de 24 h o las 4 h entre resubidas no dejan, espera y reintenta ese mismo día; si Meta falla, reintenta cada hora (hasta 3 veces). Los reels que no se pueden (menos de 7 días, recién resubidos, sin ganchos nuevos, sin video) se saltan y se muestra por qué.
 - Queda en `data/repost-schedule.json` y sigue activa después de reiniciar el servidor (hasta que la apagues).
+
+## Descargas y fans
+
+Crear › Páginas de descarga (y Medir › Fans). Reemplaza a Hypeddit con páginas propias para regalar remixes.
+
+- **Página de descarga** (`/d/<nombre>`, pública, sin contraseña): carátula, título y reproductor de SoundCloud. **Paso 1**: botón grande para comentar el tema en SoundCloud, y botones más chicos para dar like, repostear y seguir tu perfil. **Paso 2**: «Descargar», que lleva al enlace del archivo (Drive, Dropbox…). El enlace del archivo no aparece en la página.
+- **Los pasos de SoundCloud no se exigen ni se verifican.** Las reglas de la API de SoundCloud prohíben usarla para pedir o premiar follows y likes, y en junio de 2026 SoundCloud le cortó la API a Hypeddit. Por eso la página no usa la API de SoundCloud ni bloquea la descarga: invita, cuenta los toques y deja descargar igual. No hacen falta credenciales de SoundCloud.
+- **Desde el DM**: en «DMs a comentarios», activa el botón y pega el «Enlace para el botón del DM» (`…/d/<nombre>?ig={username}`). FlashReply reemplaza `{username}` en el enlace del botón por el usuario de cada persona, y la página lo ofrece en el campo de Instagram.
+- **Datos opcionales**: la persona puede dejar correo, Instagram y SoundCloud para que le avises de nuevos remixes. Solo se guardan si marca la casilla de aceptación (se guarda el texto aceptado y la fecha). Descargar sin dejar nada nunca pide la casilla. Máximo 10 registros por IP cada 10 min.
+- **Números por página**: visitas, toques en comentar, like, repost y seguir, descargas y cuántos dejaron datos. Cada persona cuenta una vez cada 30 min; las IP solo se usan en memoria. Son toques en los botones: SoundCloud no informa si la persona terminó comentando.
+- **Fans**: una fila por persona, uniendo a quienes dejaron datos con quienes comentaron tus reels y recibieron DM o respuesta desde FlashReply (sale del registro de envíos). Buscar, filtrar, exportar CSV y borrar los datos de alguien que lo pida. La app no lee tu bandeja de DMs, así que quien solo te escribió por mensaje no aparece. FlashReply no envía correos: la lista es para que la uses donde quieras.
+- «Traer título y carátula» usa el oEmbed público de SoundCloud (sin credenciales). En `MOCK_META=1` devuelve datos de ejemplo.
+- Queda en `data/gates.json` y `data/fans.json` (en Railway, dentro del volumen de `DATA_DIR`). El enlace que muestra la pestaña usa `PUBLIC_URL` si está, o el dominio desde el que abres la app.
+## Métricas de la cuenta
+
+Medir › **Tu cuenta** (solo lee, nada se publica). Para los últimos 7, 14 o 28 días muestra:
+
+- **Alcance y vistas de quienes no te siguen**: qué parte de tu alcance (`reach`, desglose `follow_type`) y de tus vistas (`views`, desglose `follow_type`) viene de cuentas que no te siguen.
+- **Seguidores en el período**: cuántos te siguieron y cuántos dejaron de seguirte (`follows_and_unfollows`).
+- **Seguidores nuevos por día** (`follower_count`): Meta da como mucho los últimos 30 días, sin el día de hoy.
+- **Mejor hora para publicar** (`online_followers`): seguidores conectados por hora, en la hora de quien mira la pantalla, con las 3 mejores marcadas.
+- **De dónde son tus seguidores** (`follower_demographics` por país, edad y género): % de España y de Europa entre los 45 países principales que entrega Meta.
+
+`follower_count` y `online_followers` solo existen para cuentas con 100 seguidores o más. Cada bloque se pide por separado: si Meta rechaza uno, los demás se muestran igual y la pantalla dice cuál faltó. Se guarda 10 minutos en memoria; «Actualizar» vuelve a pedirlo.
+
+Requiere el permiso de métricas: `instagram_business_manage_insights` (token `IGAA`) o `instagram_manage_insights` + `pages_read_engagement` (token `EAA`). Si Meta responde `#10` en algún bloque, la pestaña revisa el token (permisos concedidos, app con la que se generó y tareas en la página de Facebook conectada) y muestra la causa más probable. Sin él, la pestaña explica cómo agregarlo.
+
+## Comparar cuentas
+
+Medir › **Comparar cuentas**: tus números públicos al lado de otras cuentas que agregues por usuario (otros DJs o productores).
+
+- **Qué muestra:** seguidores, publicaciones en los últimos 30 días, y vistas (reels), me gusta y comentarios promedio de sus últimas 25 publicaciones, más la interacción ((me gusta + comentarios) ÷ seguidores). Se puede ordenar por cualquier columna.
+- **Historial:** cada vez que se abre la pestaña se guarda una foto del día de cada cuenta en `data/compare.json` (una por día, hasta un año). De ahí salen las columnas «7 días» y «30 días» (cambio de seguidores) y la tendencia, así que se llenan con el uso.
+- **Qué no muestra:** alcance, audiencia, de dónde son los seguidores ni nada privado de otras cuentas. Meta no lo entrega.
+- **Límites de Meta:** solo cuentas profesionales (Business o Creator); las personales y las con restricción de edad no aparecen. Si una cuenta oculta los me gusta, su interacción queda en blanco. Cada cuenta se consulta como máximo cada 30 minutos («Actualizar números» lo fuerza), porque estas consultas cuentan contra el límite por hora de tu cuenta. Hasta 20 cuentas.
+
+### Token para comparar (Business Discovery)
+
+Usa [Business Discovery](https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/business_discovery), que Meta solo ofrece en la API con **inicio de sesión de Facebook**: necesita un token que empiece con `EAA` y el ID de tu cuenta de Instagram. Con un token `IGAA` (Instagram Login) la pestaña lo avisa y deja armar la lista igual.
+
+Para no tocar el token del resto de la app, ponlo aparte en `COMPARE_ACCESS_TOKEN` y `COMPARE_IG_USER_ID`. Si no están, se usan `IG_ACCESS_TOKEN` e `IG_USER_ID`.
+
+1. Tu Instagram tiene que ser profesional y estar **vinculado a una página de Facebook** que administres (Instagram → Configuración → Centro de cuentas, o en la página de Facebook → Configuración → Cuentas vinculadas).
+2. En [Meta for Developers](https://developers.facebook.com/), en tu app, agrega el producto o caso de uso de **Instagram con inicio de sesión de Facebook** (Facebook Login for Business).
+3. Abre el [Explorador de la API Graph](https://developers.facebook.com/tools/explorer/), elige tu app y en «Permisos» marca `instagram_basic`, `instagram_manage_insights`, `pages_read_engagement` y `pages_show_list`. Si tu rol en la página viene de un Business Manager, agrega también `ads_read`. Toca **Generate Access Token** y acepta con el usuario de Facebook que administra la página.
+4. Ese token dura alrededor de una hora. Pégalo en el [Depurador de tokens](https://developers.facebook.com/tools/debug/accesstoken/) y toca **Extend Access Token** para uno de unos 60 días (o crea un token de usuario del sistema en el Business Manager, que no vence).
+5. Saca el ID de Instagram en el Explorador: `GET me/accounts` (da el id de tu página) y luego `GET {id-de-la-página}?fields=instagram_business_account`. El número de `instagram_business_account.id` es el ID.
+6. En Railway → Variables pon `COMPARE_ACCESS_TOKEN` (el `EAA…` largo) y `COMPARE_IG_USER_ID` (el ID). Railway redespliega solo.
+
+Mientras la app de Meta esté en modo desarrollo, esto funciona para las personas con rol en la app (tú como administrador). Cuando el token de 60 días venza, repite los pasos 3 y 4.
+
+## Historias
+
+Responder › Historias (respuestas) y Medir › Publicaciones (métricas). Dos partes, las dos apagadas hasta que las enciendas:
+
+### Respuesta automática por DM
+
+Le manda un DM a quien **te menciona en su historia** o **responde una historia tuya**. Cada tipo se enciende por separado, con variantes de mensaje (`{username}` se cambia por su usuario) y, para las respuestas, una palabra clave opcional.
+
+- Empieza en **Modo prueba**: registra qué habría enviado, sin enviar.
+- Meta solo deja escribirle a esa persona **dentro de las 24 h** siguientes; los avisos más viejos se saltan.
+- **Un DM por persona**: un aviso repetido de Meta se procesa una vez, y a la misma persona no se le vuelve a escribir hasta que pasen los días elegidos (1 a 30, por defecto 7), aunque te mencione otra vez.
+- Máximo `STORY_MAX_PER_HOUR` DMs por hora (por defecto 30) y la misma pausa entre mensajes que el resto (`SEND_DELAY_MS`). Si Meta limita, espera 15 min y reintenta mientras siga dentro de las 24 h.
+- La lista «Últimos avisos» muestra cada mención o respuesta que llegó y qué se hizo (enviado, en prueba, sin enviar y por qué, fallido).
+- Queda en `data/story-replies.json`. Los avisos que estaban en cola al reiniciar se retoman.
+
+Funciona con **avisos de Meta (webhook)**, no revisando la bandeja. Para activarlo:
+
+1. Variables en Railway: `PUBLIC_URL` (ya la tienes si resubes reels), `IG_WEBHOOK_VERIFY_TOKEN` (una cadena que inventas) y `IG_APP_SECRET` (en tu app de Meta: **Instagram → Configuración de la API con inicio de sesión de Instagram → Secreto de la app de Instagram**; si la firma no calza, prueba con el secreto de **Configuración → Básica** en `META_APP_SECRET`).
+2. En tu app de Meta: **Instagram → Webhooks** (o *Webhooks → Instagram*): URL de devolución `https://<tu-servicio>.up.railway.app/webhooks/instagram`, el mismo token de verificación, y suscribe el campo **`messages`**.
+3. La app de Meta tiene que estar en modo **Live** para que Meta mande avisos.
+4. Token `IGAA`: botón «Activar avisos en mi cuenta» en Ajustes (llama a `POST /me/subscribed_apps?subscribed_fields=messages`). Token `EAA`: se activa suscribiendo la página de Facebook conectada a la app.
+5. En la app de Instagram activa **«Permitir acceso a los mensajes»** (en los controles de mensajes, *Herramientas conectadas*; el lugar exacto cambia según la versión). Sin eso Meta no entrega los mensajes a la API.
+
+Permisos: los de mensajes que ya usas (`instagram_business_manage_messages`, o `instagram_manage_messages` con `EAA`). Las menciones solo llegan si la cuenta que te menciona es pública o te sigue.
+
+### Métricas de historias
+
+Meta entrega las métricas de una historia **solo mientras está activa (24 h)**. Con «Guardar métricas cada hora» encendido, el servidor pide tus historias activas cada hora y guarda: alcance, vistas, respuestas, compartidas, visitas al perfil, seguidores, y cuántos **salieron**, pasaron a la **siguiente** o **volvieron** (con el % sobre el alcance). Así quedan después de que la historia vence. Con menos de 5 vistas Meta no muestra métricas. Queda en `data/story-insights.json`.
+
+Requiere el permiso de métricas: `instagram_business_manage_insights` (o `instagram_manage_insights` + `pages_read_engagement` con `EAA`).
 
 ## Uso rápido (sin token, datos simulados)
 
@@ -66,10 +165,12 @@ Abre http://localhost:5180. Nada se envía ni se llama a Meta.
 ## Uso real
 
 1. Necesitas una cuenta de Instagram **profesional** y una app en [Meta for Developers](https://developers.facebook.com/) con el producto *Instagram API con Instagram Login*.
-2. Genera un token de acceso con los permisos de comentarios y mensajes (`instagram_business_basic`, `instagram_business_manage_comments`, `instagram_business_manage_messages`). Verifica los nombres exactos en la documentación de Meta, pueden cambiar.
+2. Genera un token de acceso con los permisos de comentarios y mensajes (`instagram_business_basic`, `instagram_business_manage_comments`, `instagram_business_manage_messages`), más `instagram_business_manage_insights` si quieres ver las métricas de la cuenta. Verifica los nombres exactos en la documentación de Meta, pueden cambiar.
 3. Copia `.env.example` a `.env` y pon el token en `IG_ACCESS_TOKEN`.
-   - Si el token empieza con `EAA` (Facebook / usuario del sistema, caso de apps con login unificado), pon también `IG_USER_ID` con el ID de la cuenta de Instagram. Se obtiene con `GET https://graph.facebook.com/v23.0/me/assigned_instagram_accounts`. Permisos: `instagram_basic`, `instagram_manage_comments`, `instagram_manage_messages`.
+   - Si el token empieza con `EAA` (Facebook / usuario del sistema, caso de apps con login unificado), pon también `IG_USER_ID` con el ID de la cuenta de Instagram. Se obtiene con `GET https://graph.facebook.com/v23.0/me/assigned_instagram_accounts`. Permisos: `instagram_basic`, `instagram_manage_comments`, `instagram_manage_messages` (y `instagram_manage_insights` + `pages_read_engagement` para las métricas de la cuenta).
    - Si empieza con `IGAA`, deja `IG_USER_ID` vacío.
+   - El panel «Instagram API setup with Unified login» (caso de uso de Instagram) entrega un token `EAA`: va con `IG_USER_ID` y usa los permisos `instagram_*` de Facebook (para las métricas, `instagram_manage_insights`, no `instagram_business_manage_insights`). Al arrancar, el registro dice si el token funciona y qué permiso le falta.
+   - Si el token empieza con `IGAA`, la app ignora `IG_USER_ID` aunque esté puesto.
 4. `npm install && npm run dev` y abre http://localhost:5180.
 
 El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gitignore`).
@@ -81,6 +182,18 @@ El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gi
 - `data/sent.json` registra los envíos reales para no repetir comentario ni usuario. Está fuera de git.
 - `data/settings.json` guarda lo que escribes en la página (mensajes, botón, filtro, intervalo y la última publicación), así no hay que rellenar todo al reiniciar. El Modo prueba siempre empieza activado y el envío automático no se reactiva solo.
 - Envía solo a personas que comentaron pidiendo el enlace. Meta pide opt-in para escribir por mensajes.
+
+## Publicar y programar
+
+Crear › **Publicar**. Sube un **reel**, una **foto**, un **carrusel** (2 a 10 fotos o videos) o una **historia**, escribe la descripción y elige **Publicar ahora** o **Programar** (día y hora de Chile, `REPOST_TZ`). En Crear › Programadas están las programadas, con «Cancelar», y el historial con el enlace a Instagram; si una falla se puede reintentar o descartar. «Revisar sin publicar» revisa todo y el cupo de Meta sin publicar nada.
+
+- **Instagram no tiene agenda por API**: el servidor guarda la publicación en `data/publish.json` (en el volumen) y la publica él mismo a la hora. Sigue programada después de reiniciar o desplegar. Si el servidor estuvo apagado más de 12 h después de la hora, no la publica solo: queda como «No salió a su hora» para que decidas.
+- **Reinicios a mitad**: si se reinicia antes de pedirle a Meta que publique, se reintenta sola; si fue justo después, queda como fallida con el aviso de revisar en Instagram, para no publicarla dos veces.
+- **Archivos**: Meta descarga cada foto o video desde una URL pública. Los que subes quedan en `data/publish-media/` y se ofrecen en `PUBLIC_URL/publish-media/<nombre aleatorio>` hasta publicarse o cancelarse; después se borran (los que nadie usó, a las 24 h). **Sin `PUBLIC_URL` solo se puede publicar con enlaces https.**
+- **Lo que pide Meta** (la pantalla avisa antes de subir): fotos JPG de hasta 8 MB, entre 4:5 y 1.91:1 (PNG y WebP se convierten a JPG en el navegador; HEIC hay que exportarlo como JPG); reels de 3 s a 15 min y hasta 300 MB; historias de video hasta 60 s y 100 MB; carrusel recortado a la proporción del primero; descripción de hasta 2.200 caracteres y 30 hashtags.
+- **Lo que la API no permite**: historias con texto, stickers, música, enlaces o encuestas; filtros; música de la biblioteca de Instagram en reels; etiquetas de productos. Eso hay que hacerlo desde la app.
+- Cupo de Meta: 100 publicaciones por API cada 24 h (un carrusel cuenta como una; las resubidas también cuentan). Si está lleno, la publicación espera y se reintenta cada hora.
+- Requiere el permiso de publicar contenido: `instagram_business_content_publish` (o `instagram_content_publish` con token `EAA`), el mismo de la resubida.
 
 ## API del servidor
 
@@ -106,6 +219,28 @@ El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gi
 | GET | `/api/reposts/metrics` | Métricas del original y de cada resubida |
 | GET/PUT | `/api/reposts/schedule` | Resubida automática diaria `{enabled, time, dryRun, graduation, queue, hooks}` |
 | POST | `/api/reposts/schedule/run` | Revisar y resubir ahora, con las mismas reglas |
+| GET / POST | `/api/gates` | Páginas de descarga (con números) / crear `{title, artist, soundcloudUrl, downloadUrl, artworkUrl, description, commentPrompt, steps, askEmail, showPlayer, enabled, slug}` |
+| PUT / DELETE | `/api/gates/:id` | Editar o borrar una página |
+| GET | `/api/gates/soundcloud-info?url=` | Título, artista y carátula de un tema (oEmbed de SoundCloud) |
+| GET | `/api/fans` | Lista de fans unida (descargas + comentarios) |
+| DELETE | `/api/fans/:id` | Borra los datos que un fan dejó al descargar |
+| GET | `/d/:slug` | Página pública de descarga (sin contraseña) |
+| POST | `/d/:slug/click/:action` | Cuenta un toque en `comment`, `like`, `repost` o `follow` |
+| GET / POST | `/d/:slug/download` | Cuenta la descarga, guarda los datos si aceptó y redirige al archivo |
+| GET | `/api/publish` | Publicaciones programadas e historial |
+| POST | `/api/publish/media` | Sube una foto o video (el archivo tal cual en el cuerpo) |
+| POST | `/api/publish` | Publica o programa `{kind, items, caption, shareToFeed, thumbOffsetSec, when, scheduledLocal, dryRun}` |
+| POST | `/api/publish/:id/cancel` | Cancela una programada o descarta una fallida |
+| POST | `/api/publish/:id/retry` | Reintenta una fallida |
+| GET | `/api/compare` | Tu cuenta y las de la lista con sus números, el historial y si el token sirve (`?fresh=1` salta la caché de 30 min) |
+| POST | `/api/compare/accounts` | Agrega `{username}` (también acepta `@usuario` o un enlace); la revisa en Meta antes de guardarla |
+| DELETE | `/api/compare/accounts/:username` | Quita la cuenta y su historial |
+| GET | `/api/stories` | Historias: configuración, últimos avisos, métricas guardadas y estado del webhook |
+| PUT | `/api/stories/replies` | Guarda la respuesta automática `{enabled, dryRun, cooldownDays, mention, reply}` |
+| POST | `/api/stories/subscribe` | Suscribe tu cuenta a los avisos de mensajes (token `IGAA`) |
+| PUT | `/api/stories/insights` | Enciende o apaga la captura de métricas `{enabled}` |
+| POST | `/api/stories/insights/run` | Captura las métricas ahora |
+| GET / POST | `/webhooks/instagram` | Verificación y avisos de Meta (firmados con `X-Hub-Signature-256`) |
 
 ## Pruebas
 
@@ -129,10 +264,14 @@ Así el envío automático sigue aunque apagues la Mac.
    | `SESSION_SECRET` | una cadena aleatoria larga (si falta, las sesiones se pierden en cada reinicio) |
    | `IG_ACCESS_TOKEN` | el token (mismo que en `.env`) |
    | `IG_USER_ID` | el ID de la cuenta de Instagram |
+   | `COMPARE_ACCESS_TOKEN` | opcional: token de Facebook (`EAA…`) solo para «Comparar cuentas» |
+   | `COMPARE_IG_USER_ID` | opcional: el ID de tu cuenta de Instagram para ese token |
    | `IG_API_VERSION` | `v23.0` |
    | `SEND_DELAY_MS` | `3000` |
    | `RESUME_AUTOMATION` | `1` (reactiva el automático tras cada despliegue o reinicio) |
-   | `PUBLIC_URL` | la URL del servicio, p. ej. `https://<tu-servicio>.up.railway.app` (respaldo para resubir reels) |
+   | `PUBLIC_URL` | la URL del servicio, p. ej. `https://<tu-servicio>.up.railway.app` (respaldo para resubir reels y avisos de historias) |
+   | `IG_WEBHOOK_VERIFY_TOKEN` | una cadena que inventas, la misma que pones en el webhook de tu app de Meta (historias) |
+   | `IG_APP_SECRET` | el secreto de la app de Instagram, para verificar los avisos de Meta (historias) |
 
 4. **Settings → Networking → Generate Domain** para obtener la URL. Entra con `APP_PASSWORD`.
 5. **Pasa el registro de la Mac**: en la app local, «Descargar respaldo»; en la de Railway, «Importar respaldo». Solo agrega lo que falta, nunca pisa ni borra. Sin esto, quienes ya recibieron mensaje volverían a aparecer como enviables.

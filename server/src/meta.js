@@ -3,8 +3,41 @@
 
 // Con IG_USER_ID (token de Facebook / usuario del sistema) se usa graph.facebook.com;
 // sin él, el flujo clásico de Instagram Login usa graph.instagram.com y /me.
-const IG_ID = process.env.IG_USER_ID || '';
+// Un token de Instagram Login (empieza con IGAA) solo sirve en graph.instagram.com con /me: si quedó un
+// IG_USER_ID de un token de Facebook anterior, se ignora, porque con él todas las llamadas fallan
+// («Unsupported get request… does not exist… missing permissions» o «Invalid OAuth access token»).
+const TOKEN = () => (process.env.IG_ACCESS_TOKEN || '').trim();
+export const isInstagramLoginToken = (token = TOKEN()) => /^IG/.test(token);
+const IG_ID = isInstagramLoginToken() ? '' : (process.env.IG_USER_ID || '').trim();
 const BASE = process.env.META_BASE_URL || (IG_ID ? 'https://graph.facebook.com' : 'https://graph.instagram.com');
+
+// Permisos que tiene el token, para avisar al arrancar cuál falta (GET /me/permissions; solo token de Facebook/EAA).
+// Con el login unificado (token EAA del panel «Instagram API setup with Unified login») las métricas piden
+// instagram_manage_insights; instagram_business_manage_insights es de Instagram Login (IGAA) y ahí no sirve.
+export const NEEDED_PERMISSIONS = {
+  instagram_basic: 'leer la cuenta y las publicaciones',
+  instagram_manage_comments: 'leer y responder comentarios',
+  instagram_manage_messages: 'mandar DMs',
+  instagram_content_publish: 'publicar y resubir',
+  instagram_manage_insights: 'ver métricas',
+};
+export async function missingPermissions() {
+  if (isMock() || isInstagramLoginToken()) return null;
+  const res = await request(apiUrl('me/permissions'));
+  const granted = new Set((res.data || []).filter((p) => p.status === 'granted').map((p) => p.permission));
+  return Object.keys(NEEDED_PERMISSIONS).filter((p) => !granted.has(p));
+}
+
+// Para el registro al arrancar: qué tipo de token hay y a dónde se llama (nunca el token).
+export function tokenSetup(env = process.env) {
+  const token = (env.IG_ACCESS_TOKEN || '').trim();
+  const igLogin = isInstagramLoginToken(token);
+  const userId = (env.IG_USER_ID || '').trim();
+  const notes = [];
+  if (igLogin && userId) notes.push('IG_USER_ID se ignora porque el token es de Instagram Login (IGAA…). Puedes borrar IG_USER_ID en Railway.');
+  if (token && !igLogin && !userId) notes.push('El token no es de Instagram Login (IGAA…) y falta IG_USER_ID: con un token de Facebook (EAA…) hay que poner IG_USER_ID.');
+  return { kind: !token ? 'none' : igLogin ? 'instagram' : 'facebook', host: new URL(BASE).host, path: IG_ID ? 'IG_USER_ID' : '/me', notes };
+}
 const VER = process.env.IG_API_VERSION || 'v23.0';
 
 export const isMock = () => process.env.MOCK_META === '1';
@@ -14,7 +47,7 @@ async function request(url, { method = 'GET', body } = {}) {
   const res = await fetch(url, {
     method,
     headers: {
-      Authorization: `Bearer ${process.env.IG_ACCESS_TOKEN}`,
+      Authorization: `Bearer ${TOKEN()}`, // sin espacios ni saltos de línea pegados por error
       ...(body ? { 'Content-Type': 'application/json' } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
@@ -98,6 +131,41 @@ export function getMe() {
     throw e;
   });
   return meOnce;
+}
+
+// Para explicar un error 10 de Meta en las métricas: qué permisos tiene el token, con qué app se generó y qué
+// páginas de Facebook ve (con las tareas del usuario en cada una y la cuenta de Instagram conectada). Solo lee.
+export async function getTokenFacts() {
+  if (isMock() || isInstagramLoginToken()) return null;
+  const safe = (p) => p.then((v) => v, (e) => ({ error: e.message }));
+  const [permissions, app, pages] = await Promise.all([
+    safe(request(apiUrl('me/permissions'))),
+    safe(request(apiUrl('app', { fields: 'id,name' }))),
+    safe(getAll('me/accounts', { fields: 'name,tasks,instagram_business_account{id,username}', limit: '50' }, 4)),
+  ]);
+  return {
+    host: new URL(BASE).host,
+    version: VER,
+    igUserId: IG_ID,
+    app: app?.error ? null : { id: app.id, name: app.name },
+    permissions: permissions?.error ? null : (permissions.data || []).map((p) => ({ permission: p.permission, status: p.status })),
+    pages: Array.isArray(pages) ? pages.map((p) => ({ name: p.name, tasks: p.tasks || [], igId: p.instagram_business_account?.id || null, igUsername: p.instagram_business_account?.username || null })) : null,
+    errors: [permissions, app, pages].filter((x) => x?.error).map((x) => x.error),
+  };
+}
+
+// Datos básicos de la cuenta para la pestaña de métricas (seguidores y publicaciones de hoy).
+export function getAccountInfo() {
+  if (isMock()) return Promise.resolve({ user_id: '1784000000000000', username: 'cuenta_demo', followers_count: 15120, media_count: 412 });
+  return IG_ID
+    ? request(apiUrl(IG_ID, { fields: 'id,username,followers_count,media_count' })).then(({ id, ...rest }) => ({ user_id: id, ...rest }))
+    : request(apiUrl('me', { fields: 'user_id,username,followers_count,media_count' }));
+}
+
+// Métricas de la cuenta (GET {ig-user-id}/insights). Requiere instagram_business_manage_insights
+// (token IGAA) o instagram_manage_insights + pages_read_engagement (token EAA).
+export function getUserInsights(igUserId, query) {
+  return request(apiUrl(`${igUserId}/insights`, query));
 }
 
 // Caché corta por cantidad de páginas (1 = últimas 25; para resubir se piden más, hasta 100).
@@ -232,7 +300,8 @@ export async function createReelContainer(igUserId, { videoUrl, caption, thumbOf
 export async function getContainerStatus(containerId) {
   if (isMock()) {
     const c = mockContainers.get(containerId);
-    return { status_code: c && Date.now() - c.at > 3000 ? 'FINISHED' : 'IN_PROGRESS' };
+    if (c?.error) return { status_code: 'ERROR', status: c.error };
+    return { status_code: c && Date.now() - c.at > (c.readyMs ?? 3000) ? 'FINISHED' : 'IN_PROGRESS' };
   }
   return request(apiUrl(containerId, { fields: 'status_code,status' }));
 }
@@ -242,8 +311,9 @@ export async function publishContainer(igUserId, containerId) {
   if (isMock()) {
     const c = mockContainers.get(containerId);
     const id = `mock_reel_${Date.now()}`;
+    const [mediaType, product] = MOCK_PUBLISHED[c?.mediaType] || ['VIDEO', 'REELS'];
     mockMedia.set(id, {
-      id, caption: c?.caption || '', media_type: 'VIDEO', media_product_type: 'REELS', comments_count: 0,
+      id, caption: c?.caption || '', media_type: mediaType, media_product_type: product, comments_count: 0,
       permalink: `https://www.instagram.com/reel/${id}/`, timestamp: new Date().toISOString(), media_url: 'https://example.com/mock.mp4',
     });
     return { id };
@@ -283,4 +353,125 @@ export async function getInsights(mediaId) {
     if (!Object.keys(out).length) throw e;
     return out;
   }
+}
+
+// ---------- Publicar fotos, carruseles, historias y reels (pestaña «Publicar», server/src/publish.js) ----------
+// Lo que la simulación guarda al publicar cada tipo de contenedor.
+const MOCK_PUBLISHED = { STORIES: ['IMAGE', 'STORY'], CAROUSEL: ['CAROUSEL_ALBUM', 'FEED'], IMAGE: ['IMAGE', 'FEED'], REELS: ['VIDEO', 'REELS'] };
+let mockSeq = 0;
+
+// Crea un contenedor con los parámetros tal cual los pide Meta (POST /{ig-user-id}/media); se omiten los vacíos.
+// En simulación, un enlace que contenga «mock-error» queda con estado ERROR, para probar los fallos.
+export async function createContainer(igUserId, params) {
+  const body = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== ''));
+  if (isMock()) {
+    const id = `mock_container_${Date.now()}_${++mockSeq}`;
+    const url = body.image_url || body.video_url || '';
+    mockContainers.set(id, {
+      at: Date.now(),
+      caption: body.caption,
+      mediaType: body.media_type || (body.image_url ? 'IMAGE' : 'VIDEO'),
+      readyMs: Number(process.env.MOCK_PROCESSING_MS ?? 1500),
+      error: /mock-error/.test(url) ? 'Simulado: Meta no pudo descargar el archivo' : '',
+    });
+    return { id };
+  }
+  return request(apiUrl(`${igUserId}/media`), { method: 'POST', body });
+}
+
+// ---------- Historias (server/src/storyReplies.js y storyInsights.js) ----------
+
+// DM a una persona por su IGSID (el `sender.id` del aviso de Meta). Solo funciona dentro de la ventana
+// de 24 h desde que esa persona te escribió, te mencionó o respondió tu historia.
+// Requiere instagram_business_manage_messages (o instagram_manage_messages con token EAA).
+export async function sendDirectMessage(igUserId, recipientId, text) {
+  if (isMock()) {
+    if (String(recipientId).endsWith('13')) throw Object.assign(new Error('Error simulado de Meta'), { status: 400 });
+    return { recipient_id: recipientId, message_id: `mock_dm_${recipientId}_${Date.now()}` };
+  }
+  return request(apiUrl(`${igUserId}/messages`), { method: 'POST', body: { recipient: { id: String(recipientId) }, message: { text } } });
+}
+
+// Nombre de usuario de quien te escribió (solo para la variable {username} del mensaje).
+export async function getSenderUsername(igsid) {
+  if (isMock()) return `fan_${String(igsid).slice(-4)}`;
+  const r = await request(apiUrl(String(igsid), { fields: 'username' }));
+  return r.username || '';
+}
+
+// Historias activas (las últimas 24 h). Meta no devuelve historias vencidas.
+export async function listStories() {
+  if (isMock()) {
+    const hour = 3600 * 1000;
+    return [1, 5, 20].map((h) => ({
+      id: `mock_story_${h}`, media_type: h === 5 ? 'VIDEO' : 'IMAGE', media_product_type: 'STORY',
+      permalink: `https://www.instagram.com/stories/cuenta_demo/${h}/`, timestamp: new Date(Date.now() - h * hour).toISOString(),
+    }));
+  }
+  return getAll(`${IG_ID || 'me'}/stories`, { fields: 'id,media_type,media_product_type,permalink,timestamp,thumbnail_url,media_url' }, 4);
+}
+
+// Métricas de una historia. `navigation` va aparte porque lleva desglose (tocar para seguir, volver,
+// salir, deslizar a la siguiente) y el desglose no se puede pedir junto con las demás.
+export const STORY_METRICS = ['reach', 'views', 'replies', 'shares', 'follows', 'profile_visits', 'total_interactions'];
+const NAV_KEYS = { tap_forward: 'tapForward', tap_back: 'tapBack', tap_exit: 'tapExit', swipe_forward: 'swipeForward' };
+
+// Error #10 de Meta: menos de 5 personas la vieron y no muestra métricas.
+export const tooFewViewers = (e) => e?.code === 10 || /not enough viewers/i.test(e?.message || '');
+
+export function parseNavigation(res) {
+  const out = {};
+  for (const m of res?.data || []) {
+    for (const b of m.total_value?.breakdowns || []) {
+      for (const r of b.results || []) {
+        const key = NAV_KEYS[String(r.dimension_values?.[0] || '').toLowerCase()];
+        if (key) out[key] = r.value ?? 0;
+      }
+    }
+    if (m.total_value?.value != null) out.total = m.total_value.value;
+  }
+  return out;
+}
+
+export async function getStoryInsights(storyId) {
+  if (isMock()) {
+    const h = mockHash(storyId);
+    const reach = 150 + (h % 600);
+    return {
+      metrics: { reach, views: reach + (h % 200), replies: h % 9, shares: h % 7, follows: h % 4, profile_visits: h % 30, total_interactions: h % 25 },
+      navigation: { tapForward: 40 + (h % 120), tapBack: h % 20, tapExit: 10 + (h % 60), swipeForward: h % 40 },
+    };
+  }
+  const parse = (res) => Object.fromEntries((res.data || []).map((m) => [m.name, m.values?.[0]?.value ?? m.total_value?.value ?? null]));
+  let metrics = {};
+  try {
+    metrics = parse(await request(apiUrl(`${storyId}/insights`, { metric: STORY_METRICS.join(',') })));
+  } catch (e) {
+    if (e.status !== 400 || tooFewViewers(e)) throw e;
+    // Una métrica que Meta ya no acepta hace fallar todas: se piden de a una y se guardan las que existan.
+    for (const metric of STORY_METRICS) {
+      try {
+        Object.assign(metrics, parse(await request(apiUrl(`${storyId}/insights`, { metric }))));
+      } catch (err) {
+        if (err.status !== 400 || tooFewViewers(err)) throw err;
+      }
+    }
+    if (!Object.keys(metrics).length) throw e;
+  }
+  let navigation = {};
+  try {
+    navigation = parseNavigation(await request(apiUrl(`${storyId}/insights`, { metric: 'navigation', breakdown: 'story_navigation_action_type' })));
+  } catch (e) {
+    if (e.status !== 400) throw e; // sin desglose de navegación quedan igual las demás métricas
+  }
+  return { metrics, navigation };
+}
+
+// Activa los avisos de mensajes (menciones y respuestas a historias) para tu cuenta.
+// Con token de Instagram (IGAA) es una llamada; con token EAA se activan desde la página de Facebook.
+export const canSubscribeWebhooks = () => !IG_ID;
+export async function subscribeMessagesWebhook() {
+  if (isMock()) return { success: true };
+  if (IG_ID) throw Object.assign(new Error('Con token EAA los avisos se activan en la página de Facebook conectada (ver README).'), { status: 400 });
+  return request(apiUrl('me/subscribed_apps', { subscribed_fields: 'messages' }), { method: 'POST' });
 }

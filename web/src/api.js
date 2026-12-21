@@ -19,7 +19,7 @@ const setToken = (t) => {
 
 export const apiServer = BASE || null;
 
-async function call(path, options) {
+export async function call(path, options) {
   const token = getToken();
   const res = await fetch(`${BASE}/api${path}`, {
     ...options,
@@ -33,6 +33,33 @@ async function call(path, options) {
   }
   if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
   return data;
+}
+
+// Sube un archivo tal cual (sin formulario) e informa el avance en `onProgress(0..1)`.
+// Con XMLHttpRequest porque fetch no informa cuánto se ha subido.
+export function uploadFile(path, file, onProgress = () => {}) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${BASE}/api${path}`);
+    const token = getToken();
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    xhr.onload = () => {
+      let data = {};
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {}
+      if (xhr.status === 401 && data.auth) {
+        setToken('');
+        window.dispatchEvent(new Event('auth-required'));
+      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+      else reject(new Error(data.error || (xhr.status === 413 ? 'El archivo es demasiado grande.' : `Error ${xhr.status}`)));
+    };
+    xhr.onerror = () => reject(new Error('Se cortó la conexión mientras se subía el archivo.'));
+    xhr.send(file);
+  });
 }
 
 export const api = {
@@ -55,6 +82,12 @@ export const api = {
   markManual: (body) => call('/manual', { method: 'POST', body }),
   unmarkManual: (id, mediaId) => call(`/manual/${encodeURIComponent(id)}?mediaId=${encodeURIComponent(mediaId)}`, { method: 'DELETE' }),
   log: () => call('/log'),
+  publishList: () => call('/publish'),
+  publishCheck: (body) => call('/publish', { method: 'POST', body: { ...body, dryRun: true } }),
+  publishCreate: (body) => call('/publish', { method: 'POST', body: { ...body, dryRun: false } }),
+  publishCancel: (id) => call(`/publish/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+  publishRetry: (id) => call(`/publish/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
+  publishDeleteFile: (name) => call(`/publish/media/${encodeURIComponent(name)}`, { method: 'DELETE' }),
   importLog: (entries) => call('/log/import', { method: 'POST', body: entries }),
   settings: () => call('/settings'),
   saveReel: (mediaId, body) => call(`/settings/reels/${encodeURIComponent(mediaId)}`, { method: 'PUT', body }),
@@ -72,4 +105,14 @@ export const api = {
   repostSchedule: () => call('/reposts/schedule'),
   saveRepostSchedule: (body) => call('/reposts/schedule', { method: 'PUT', body }),
   runRepostSchedule: () => call('/reposts/schedule/run', { method: 'POST' }),
+  compare: ({ fresh = false } = {}) => call(`/compare${fresh ? '?fresh=1' : ''}`),
+  addCompareAccount: (username) => call('/compare/accounts', { method: 'POST', body: { username } }),
+  removeCompareAccount: (username) => call(`/compare/accounts/${encodeURIComponent(username)}`, { method: 'DELETE' }),
+  accountInsights: (days = 28, fresh = false) => call(`/account-insights?days=${days}${fresh ? '&fresh=1' : ''}`),
+  stories: () => call('/stories'),
+  saveStoryReplies: (body) => call('/stories/replies', { method: 'PUT', body }),
+  subscribeStories: () => call('/stories/subscribe', { method: 'POST' }),
+  setStoryInsights: (enabled) => call('/stories/insights', { method: 'PUT', body: { enabled } }),
+  runStoryInsights: () => call('/stories/insights/run', { method: 'POST' }),
+  simulateStory: (kind, sameSender = false) => call('/stories/simulate', { method: 'POST', body: { kind, sameSender } }),
 };

@@ -2,7 +2,7 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
-import { getMe, listMedia, listMediaPage, listComments, isMock } from './meta.js';
+import { getMe, listMedia, listMediaPage, listComments, isMock, tokenSetup, missingPermissions, NEEDED_PERMISSIONS } from './meta.js';
 import { getLog, record, remove, isDone, importEntries, flush } from './store.js';
 import { createJob, getJob, cancelJob } from './jobs.js';
 import { annotateComments, parseKeywords, isReplied } from './comments.js';
@@ -10,12 +10,20 @@ import { parseMessages } from './messages.js';
 import { getAutomations, startAutomation, stopAutomation, stopAllAutomations, resumeAutomation } from './automation.js';
 import { getSettings, saveReel, removeReel, setLastMedia, saveSnapshots, sanitizeMedia, validMediaId } from './settings.js';
 import { getRules, getReposts, getCurrent, startRepost, getRepostMetrics, publicVideoPath } from './reposts.js';
+import { listPosts, createPost, cancelPost, retryPost, saveUpload, deleteUpload, mediaFilePath, startPublishScheduler } from './publish.js';
 import { getSchedule, saveSchedule, runScheduleNow, startScheduler } from './repostSchedule.js';
+import { mountGates } from './gateRoutes.js';
+import { getCompare, addAccount, removeAccount } from './compare.js';
+import { getAccountInsights, friendlyMessage } from './accountInsights.js';
+import { getStoryReplies, saveConfig as saveStoryConfig, handleWebhook, verifySignature, webhookSecrets, startStoryReplies } from './storyReplies.js';
+import { getStoryInsightsView, setCapture, captureNow, startStoryInsights } from './storyInsights.js';
+import { subscribeMessagesWebhook, canSubscribeWebhooks } from './meta.js';
 import { authRequired, isAuthenticated, checkPassword, createSessionToken, createSessionCookie, clearSessionCookie } from './auth.js';
 
 const app = express();
 app.set('trust proxy', 1); // detrás del proxy de Railway: req.secure y req.ip correctos
-app.use(express.json({ limit: '1mb' }));
+// Los avisos de Meta se verifican con la firma del cuerpo tal cual llegó: se guarda una copia.
+app.use(express.json({ limit: '1mb', verify: (req, res, buf) => { if (req.url.startsWith('/webhooks/')) req.rawBody = buf; } }));
 app.use((req, res, next) => {
   res.set({ 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' });
   next();
@@ -41,11 +49,48 @@ app.use((req, res, next) => {
 
 app.get('/healthz', (req, res) => res.json({ ok: true }));
 
+// Páginas de descarga públicas (/d/:slug) y su administración (/api/gates, /api/fans; con sesión).
+mountGates(app);
+
+// ---------- Avisos de Meta (webhook): menciones y respuestas a tus historias ----------
+// Meta verifica la URL una vez con un GET y luego manda cada aviso firmado por POST.
+app.get('/webhooks/instagram', (req, res) => {
+  const expected = (process.env.IG_WEBHOOK_VERIFY_TOKEN || '').trim();
+  if (expected && req.query['hub.mode'] === 'subscribe' && req.query['hub.verify_token'] === expected) {
+    return res.type('text/plain').send(String(req.query['hub.challenge'] ?? ''));
+  }
+  res.sendStatus(403);
+});
+
+let warnedNoSecret = false;
+app.post('/webhooks/instagram', (req, res) => {
+  const secrets = webhookSecrets();
+  if (!secrets.length) {
+    if (!warnedNoSecret) console.error('Llegó un aviso de Meta pero falta IG_APP_SECRET: se ignora (no se puede verificar la firma).');
+    warnedNoSecret = true;
+    return res.sendStatus(503);
+  }
+  if (!verifySignature(req.rawBody, req.get('x-hub-signature-256'), secrets)) return res.sendStatus(403);
+  res.sendStatus(200); // Meta espera respuesta rápida; el DM sale en segundo plano
+  handleWebhook(req.body).catch((e) => console.error(`Aviso de Meta: ${e.message}`));
+});
+
 // Copia temporal de un video para que Meta la descargue al resubir (solo existe mientras se publica).
 app.get('/repost-video/:name', (req, res) => {
   const file = publicVideoPath(req.params.name);
   if (!file) return res.sendStatus(404);
   res.sendFile(file, { headers: { 'Content-Type': 'video/mp4', 'Cache-Control': 'no-store' } });
+});
+
+// Fotos y videos subidos en la pestaña «Publicar»: Meta los descarga de aquí al publicar.
+// Nombre aleatorio de 32 caracteres, imposible de adivinar; se borran al publicarse o cancelarse.
+const PUBLISH_TYPES = { jpg: 'image/jpeg', mp4: 'video/mp4', mov: 'video/quicktime' };
+app.get('/publish-media/:name', (req, res) => {
+  const file = mediaFilePath(req.params.name);
+  if (!file) return res.sendStatus(404);
+  res.sendFile(file, { headers: { 'Content-Type': PUBLISH_TYPES[req.params.name.split('.').pop()], 'Cache-Control': 'no-store' } }, (e) => {
+    if (e && !res.headersSent) res.sendStatus(404);
+  });
 });
 
 // ---------- Sesión ----------
@@ -72,6 +117,22 @@ app.use('/api', (req, res, next) => {
 });
 
 const hasToken = () => isMock() || Boolean(process.env.IG_ACCESS_TOKEN);
+
+// Al arrancar: dice en el registro qué token hay y si Meta lo acepta. Si no, el servidor sigue arriba
+// (la app muestra el error) y el registro explica qué revisar, en vez de solo el error de Meta.
+function checkToken() {
+  const t = tokenSetup();
+  console.log(`Token de ${t.kind === 'instagram' ? 'Instagram Login' : 'Facebook'}: se usa ${t.host} con ${t.path}.`);
+  for (const n of t.notes) console.warn(n);
+  getMe()
+    .then((me) => {
+      console.log(`Token OK: conectado como @${me.username}.`);
+      return missingPermissions().then((missing) => {
+        if (missing?.length) console.warn(`Al token le faltan permisos: ${missing.map((p) => `${p} (${NEEDED_PERMISSIONS[p]})`).join(', ')}. Agrégalos al caso de uso de Instagram en tu app de Meta y genera el token de nuevo.`);
+      }, () => {}); // si Meta no deja consultar los permisos, no se avisa nada
+    })
+    .catch((e) => console.error(`El token no funciona (${e.message}). El servidor sigue funcionando, pero nada que hable con Instagram va a andar hasta corregirlo. Revisa IG_ACCESS_TOKEN${t.kind === 'facebook' ? ' e IG_USER_ID' : ''} en Railway.`));
+}
 const wrap = (fn) => (req, res) =>
   fn(req, res).catch((e) => res.status(e.status && e.status < 600 ? e.status : 500).json({ error: e.message }));
 
@@ -251,10 +312,63 @@ app.post('/api/reposts', wrap(async (req, res) => {
 
 app.get('/api/reposts/metrics', wrap(async (req, res) => res.json(await getRepostMetrics())));
 
+// ---------- Publicar y programar (server/src/publish.js) ----------
+app.get('/api/publish', wrap(async (req, res) => res.json(await listPosts())));
+// El archivo llega tal cual en el cuerpo (sin formulario), para no cargarlo entero en memoria.
+app.post('/api/publish/media', wrap(async (req, res) => res.json(await saveUpload(req))));
+app.delete('/api/publish/media/:name', wrap(async (req, res) => res.json(await deleteUpload(req.params.name))));
+app.post('/api/publish', wrap(async (req, res) => res.json(await createPost(req.body, { dryRun: req.body?.dryRun !== false }))));
+app.post('/api/publish/:id/cancel', wrap(async (req, res) => res.json(await cancelPost(req.params.id))));
+app.post('/api/publish/:id/retry', wrap(async (req, res) => res.json(await retryPost(req.params.id))));
+
 // Resubida automática diaria (server/src/repostSchedule.js).
 app.get('/api/reposts/schedule', wrap(async (req, res) => res.json(await getSchedule())));
 app.put('/api/reposts/schedule', wrap(async (req, res) => res.json(await saveSchedule(req.body))));
 app.post('/api/reposts/schedule/run', wrap(async (req, res) => res.json(await runScheduleNow())));
+
+// ---------- Comparar con otras cuentas (Business Discovery, server/src/compare.js) ----------
+app.get('/api/compare', wrap(async (req, res) => res.json(await getCompare({ fresh: req.query.fresh === '1' }))));
+app.post('/api/compare/accounts', wrap(async (req, res) => res.json(await addAccount(req.body?.username))));
+app.delete('/api/compare/accounts/:username', wrap(async (req, res) => res.json(await removeAccount(req.params.username))));
+// Métricas de la cuenta (server/src/accountInsights.js). ?days=7|14|28 · ?fresh=1 salta la caché de 10 min.
+app.get('/api/account-insights', wrap(async (req, res) => {
+  try {
+    res.json(await getAccountInsights({ days: req.query.days, fresh: req.query.fresh === '1' }));
+  } catch (e) {
+    throw Object.assign(new Error(friendlyMessage(e)), { status: e.status });
+  }
+}));
+// ---------- Historias: respuestas automáticas y métricas ----------
+const webhookInfo = () => {
+  const base = (process.env.PUBLIC_URL || '').trim().replace(/\/$/, '');
+  return {
+    url: base ? `${base}/webhooks/instagram` : null,
+    verifyToken: Boolean((process.env.IG_WEBHOOK_VERIFY_TOKEN || '').trim()),
+    secret: webhookSecrets().length > 0,
+    canSubscribe: canSubscribeWebhooks(),
+  };
+};
+app.get('/api/stories', wrap(async (req, res) => {
+  res.json({ replies: await getStoryReplies(), insights: await getStoryInsightsView(), webhook: webhookInfo(), mock: isMock() });
+}));
+// Solo con datos simulados: un aviso falso, para probar la pantalla sin Meta.
+app.post('/api/stories/simulate', wrap(async (req, res) => {
+  if (!isMock()) return res.status(404).json({ error: 'Solo con datos simulados' });
+  const kind = req.body?.kind === 'reply' ? 'reply' : 'mention';
+  const n = Date.now();
+  const message = kind === 'reply' ? { mid: `sim_${n}`, text: 'Temazo 🔥', reply_to: { story: { id: 'mock_story_1', url: 'https://example.com' } } } : { mid: `sim_${n}`, attachments: [{ type: 'story_mention', payload: { url: 'https://example.com' } }] };
+  const sender = req.body?.sameSender ? '17840000000000001' : `1784${String(n).slice(-11)}`;
+  await handleWebhook({ object: 'instagram', entry: [{ id: '1784000000000000', time: n, messaging: [{ sender: { id: sender }, recipient: { id: '1784000000000000' }, timestamp: n, message }] }] });
+  await new Promise((r) => setTimeout(r, 300));
+  res.json(await getStoryReplies());
+}));
+app.put('/api/stories/replies', wrap(async (req, res) => res.json(await saveStoryConfig(req.body))));
+app.post('/api/stories/subscribe', wrap(async (req, res) => {
+  await subscribeMessagesWebhook();
+  res.json({ ok: true });
+}));
+app.put('/api/stories/insights', wrap(async (req, res) => res.json(await setCapture(req.body?.enabled === true))));
+app.post('/api/stories/insights/run', wrap(async (req, res) => res.json(await captureNow())));
 
 // En producción local, sirve el frontend compilado.
 const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
@@ -283,7 +397,13 @@ if (!local && !process.env.SESSION_SECRET) {
 }
 const server = app.listen(port, host, () => {
   console.log(`Servidor en http://${host}:${port}${isMock() ? ' (datos simulados)' : ''}${authRequired() ? ' · con contraseña' : ''}`);
-  if (hasToken()) startScheduler();
+  if (hasToken() && !isMock()) checkToken();
+  if (hasToken()) {
+    startScheduler();
+    startPublishScheduler();
+    startStoryReplies().catch((e) => console.error(`Historias: ${e.message}`));
+    startStoryInsights().catch((e) => console.error(`Métricas de historias: ${e.message}`));
+  }
   if (/^(1|true|si|sí|yes)$/i.test((process.env.RESUME_AUTOMATION || '').trim())) {
     resumeAutomation().catch((e) => console.error(`No se pudo reactivar el envío automático: ${e.message}`));
   }
