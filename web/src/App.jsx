@@ -250,85 +250,95 @@ function Thumb({ m, onError }) {
 
 // Pantalla de inicio: tabla con los reels con automático (primero los activos) y los configurados.
 // Usa la ficha guardada de cada reel, así no hace falta pedirle el listado a Meta al entrar.
-function ReelsTable({ ids, reels, autos, mediaById, stopping, disabled, onOpen, onStop, onStopAll, onForget, onThumbError }) {
+function ReelsTable({ ids, reels, autos, mediaById, stopping, disabled, onConfigure, onOpen, onStop, onStopAll, onForget, onThumbError }) {
   if (!ids.length) return null;
   const autoOf = (id) => autos.find((a) => a.mediaId === id);
   const running = (id) => autoOf(id)?.status === 'running';
   const active = ids.filter(running);
   const sorted = [...active, ...ids.filter((id) => !running(id))];
   return (
-    <Card id="reels" className="page-section my-4">
-      <CardHeader>
-        <CardTitle>Tus reels <span className="ml-1 text-sm font-normal text-muted-foreground">{ids.length}</span></CardTitle>
-        {active.length > 1 && (
-          <CardAction className="row-span-1">
-            <Button size="sm" variant="outline" disabled={Boolean(stopping)} onClick={onStopAll}>
-              {stopping === 'all' ? 'Deteniendo…' : 'Detener todos'}
-            </Button>
-          </CardAction>
-        )}
-      </CardHeader>
-      <CardContent>
-        <Table className="max-sm:block">
-          <TableHeader className="max-sm:sr-only">
-            <TableRow>
-              <TableHead>Reel</TableHead>
-              <TableHead>Automático</TableHead>
-              <TableHead className="hidden lg:table-cell">Próxima revisión</TableHead>
-              <TableHead className="hidden text-right md:table-cell">Respuestas</TableHead>
-              <TableHead className="text-right"><span className="sr-only">Acciones</span></TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody className="max-sm:block">
-            {sorted.map((id) => {
-              const m = mediaById(id);
-              const a = autoOf(id);
-              const title = m ? m.caption || '(sin texto)' : `Publicación ${id}`;
-              const next = running(id) && a.nextCheck ? time(a.nextCheck) : '';
-              const err = a?.status === 'error' ? a.error : a?.status === 'running' ? a.lastError : '';
-              return (
-                <TableRow key={id} className="max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:items-center max-sm:py-2">
-                  <TableCell className="w-full max-sm:col-span-2 max-sm:px-0 sm:max-w-0">
-                    <button type="button" className="group flex w-full min-w-0 items-center gap-3 rounded-md text-left disabled:opacity-60" disabled={disabled} onClick={() => onOpen(id)}>
-                      <Thumb m={m} onError={onThumbError} />
-                      <div className="min-w-0">
-                        <div className="truncate font-medium group-hover:underline" title={title}>{title}</div>
-                        {err
-                          ? <div className="truncate text-xs text-destructive" title={err}>{err}</div>
-                          : <div className="truncate text-xs text-muted-foreground">
-                              {!reels[id] ? 'Sin configuración guardada' : (running(id) ? a.mode : reels[id].mode) === 'reply' ? 'Respuesta pública' : 'DM'}
-                              {next && <span className="lg:hidden"> · {next}</span>}
-                            </div>}
-                      </div>
-                    </button>
-                  </TableCell>
-                  <TableCell className="max-sm:px-0"><AutoBadge a={a} /></TableCell>
-                  <TableCell className="hidden text-muted-foreground tabular-nums lg:table-cell">{next || '—'}</TableCell>
-                  <TableCell className="hidden text-right tabular-nums md:table-cell">
-                    {a ? `${a.sent}${a.dryRun ? ' en prueba' : ''}${a.failed ? ` (${a.failed} fallidos)` : ''}` : '—'}
-                  </TableCell>
-                  <TableCell className="text-right max-sm:px-0">
-                    <div className="flex items-center justify-end gap-1">
-                      <Button size="sm" variant="ghost" onClick={() => onOpen(id)} disabled={disabled}>Abrir</Button>
-                      {(running(id) || reels[id] || m?.permalink) && (
-                        <ActionsMenu label={`Acciones de ${title}`}>
-                          {m?.permalink && <DropdownMenuItem asChild><a href={m.permalink} target="_blank" rel="noreferrer"><ExternalLink />Ver en Instagram</a></DropdownMenuItem>}
-                          {running(id) ? (
-                            <DropdownMenuItem onSelect={() => onStop(id)} disabled={Boolean(stopping)}><Square />Detener automático</DropdownMenuItem>
-                          ) : reels[id] && (
-                            <DropdownMenuItem variant="destructive" onSelect={() => onForget(id)}><Trash2 />Olvidar configuración</DropdownMenuItem>
-                          )}
-                        </ActionsMenu>
-                      )}
+    <section id="reels" aria-labelledby="reels-title" className="@container/reels my-6">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 id="reels-title" className="flex items-center gap-2 font-semibold">
+          Tus reels
+          <Badge variant="secondary" className="min-w-6 tabular-nums">{ids.length}</Badge>
+        </h2>
+        <div className="flex items-center gap-2">
+          {active.length > 1 && (
+            <ActionsMenu label="Acciones de todos los reels" disabled={Boolean(stopping)}>
+              <DropdownMenuItem onSelect={onStopAll}><Square />Detener todos</DropdownMenuItem>
+            </ActionsMenu>
+          )}
+          <Button size="sm" onClick={onConfigure} disabled={disabled}><Plus />Configurar reel</Button>
+        </div>
+      </div>
+      <Table aria-labelledby="reels-title" className="max-sm:block sm:table-fixed">
+        <TableHeader className="max-sm:sr-only">
+          <TableRow>
+            <TableHead>
+              <span className="flex items-center gap-2"><Clapperboard aria-hidden="true" />Publicación</span>
+            </TableHead>
+            <TableHead className="w-28 @3xl/reels:w-[16%]">
+              <span className="flex items-center gap-2"><Zap aria-hidden="true" />Automático</span>
+            </TableHead>
+            <TableHead className="hidden w-[20%] @3xl/reels:table-cell">
+              <span className="flex items-center gap-2"><Clock3 aria-hidden="true" />Próxima revisión</span>
+            </TableHead>
+            <TableHead className="hidden w-32 @2xl/reels:table-cell @3xl/reels:w-[16%]">
+              <span className="flex items-center justify-end gap-2"><MessagesSquare aria-hidden="true" />Respuestas</span>
+            </TableHead>
+            <TableHead className="w-28 text-right @3xl/reels:w-32">Acciones</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody className="max-sm:block">
+          {sorted.map((id) => {
+            const m = mediaById(id);
+            const a = autoOf(id);
+            const title = m ? m.caption || '(sin texto)' : `Publicación ${id}`;
+            const next = running(id) && a.nextCheck ? time(a.nextCheck) : '';
+            const err = a?.status === 'error' ? a.error : a?.status === 'running' ? a.lastError : '';
+            return (
+              <TableRow key={id} className="max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:items-center max-sm:py-2">
+                <TableCell className="min-w-0 max-sm:col-span-2 max-sm:px-0">
+                  <button type="button" className="group flex w-full min-w-0 items-center gap-3 rounded-md text-left disabled:opacity-60" disabled={disabled} onClick={() => onOpen(id)}>
+                    <Thumb m={m} onError={onThumbError} />
+                    <div className="min-w-0">
+                      <div className="truncate font-medium group-hover:underline" title={title}>{title}</div>
+                      {err
+                        ? <div className="truncate text-xs text-destructive" title={err}>{err}</div>
+                        : <div className="truncate text-xs text-muted-foreground">
+                            {!reels[id] ? 'Sin configuración guardada' : (running(id) ? a.mode : reels[id].mode) === 'reply' ? 'Respuesta pública' : 'DM'}
+                            {next && <span className="@3xl/reels:hidden"> · {next}</span>}
+                          </div>}
                     </div>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </CardContent>
-    </Card>
+                  </button>
+                </TableCell>
+                <TableCell className="max-sm:px-0"><AutoBadge a={a} /></TableCell>
+                <TableCell className="hidden text-muted-foreground tabular-nums @3xl/reels:table-cell">{next || '—'}</TableCell>
+                <TableCell className="hidden text-right whitespace-normal tabular-nums @2xl/reels:table-cell">
+                  {a ? `${a.sent}${a.dryRun ? ' en prueba' : ''}${a.failed ? ` (${a.failed} fallidos)` : ''}` : '—'}
+                </TableCell>
+                <TableCell className="text-right max-sm:px-0">
+                  <div className="flex items-center justify-end gap-1">
+                    <Button size="sm" variant="ghost" onClick={() => onOpen(id)} disabled={disabled}>Abrir</Button>
+                    {(running(id) || reels[id] || m?.permalink) && (
+                      <ActionsMenu label={`Acciones de ${title}`}>
+                        {m?.permalink && <DropdownMenuItem asChild><a href={m.permalink} target="_blank" rel="noreferrer"><ExternalLink />Ver en Instagram</a></DropdownMenuItem>}
+                        {running(id) ? (
+                          <DropdownMenuItem onSelect={() => onStop(id)} disabled={Boolean(stopping)}><Square />Detener automático</DropdownMenuItem>
+                        ) : reels[id] && (
+                          <DropdownMenuItem variant="destructive" onSelect={() => onForget(id)}><Trash2 />Olvidar configuración</DropdownMenuItem>
+                        )}
+                      </ActionsMenu>
+                    )}
+                  </div>
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </section>
   );
 }
 
@@ -1081,7 +1091,6 @@ export default function App({ onLogout }) {
               {{ saving: 'Guardando…', saved: 'Guardado', error: 'No se pudo guardar' }[saveState]}
             </span>
           )}
-          {screen === 'dms' && view === 'home' && hasReels && <Button onClick={choosePost} disabled={busy}><Plus />Configurar reel</Button>}
           {screen === 'inicio' && me && <span className="text-sm text-muted-foreground">@{me.username}</span>}
         </div>
       </header>
@@ -1167,6 +1176,7 @@ export default function App({ onLogout }) {
             mediaById={mediaById}
             stopping={stopping}
             disabled={busy}
+            onConfigure={choosePost}
             onOpen={openReel}
             onStopAll={stopAll}
             onStop={stopAuto}

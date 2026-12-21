@@ -196,3 +196,22 @@
 .workspace [data-slot="select-trigger"] { max-width: 100%; }
 .workspace [data-slot="select-value"] { display: block; overflow: hidden; text-overflow: ellipsis; }
 .workspace .page-section [data-slot="card-description"] { max-width: 75ch; }
+
+#reels [data-slot="table-head"] {
+  height: 2.5rem;
+  font-size: .8125rem;
+  font-weight: 500;
+  color: var(--color-foreground);
+}
+#reels [data-slot="table-head"] svg {
+  width: .875rem;
+  height: .875rem;
+  color: var(--color-muted-foreground);
+}
+#reels thead tr { border: 0; }
+#reels th:first-child { border-radius: .5rem 0 0 .5rem; }
+#reels th:last-child { border-radius: 0 .5rem .5rem 0; }
+@media (min-width: 40rem) {
+  #reels :is(th, td):first-child { padding-left: 1rem; }
+  #reels th:last-child { padding-right: 1rem; }
+}
