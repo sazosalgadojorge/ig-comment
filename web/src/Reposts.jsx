@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
+import { Panel } from '@/components/panel';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Button } from '@/components/ui/button';
 
 const METRIC_NAMES = { views: 'Vistas', reach: 'Alcance', likes: 'Me gusta', comments: 'Comentarios', shares: 'Compartidos', saved: 'Guardados' };
 const GRADUATION = {
@@ -63,7 +67,7 @@ function Schedule({ reels, repostIds, onRan }) {
     setDirty(false);
   };
   useEffect(() => { api.repostSchedule().then(apply).catch((e) => setError(e.message)); }, []);
-  if (!s) return error ? <section><h2>Resubida automática diaria</h2><p className="error">{error}</p></section> : null;
+  if (!s) return error ? <Panel><h2>Resubida automática diaria</h2><p className="error">{error}</p></Panel> : null;
 
   const change = (k, v) => { setS((p) => ({ ...p, [k]: v })); setDirty(true); };
   const hooks = hooksText.split('\n').map((h) => h.trim()).filter(Boolean);
@@ -108,7 +112,7 @@ function Schedule({ reels, repostIds, onRan }) {
   const available = reels.filter((m) => !repostIds.has(m.id) && !s.queue.includes(m.id));
 
   return (
-    <section>
+    <Panel>
       <h2>Resubida automática diaria {s.enabled ? (s.dryRun ? '· activa (prueba)' : '· activa') : '· apagada'}</h2>
       <p className="muted">
         Una vez al día toma el primer reel de la cola que las reglas de arriba permitan y lo resube como reel de prueba con
@@ -120,7 +124,7 @@ function Schedule({ reels, repostIds, onRan }) {
       <div className="actions">
         <label className="check">
           A las
-          <input type="time" value={s.time} onChange={(e) => change('time', e.target.value)} />
+          <Input type="time" value={s.time} onChange={(e) => change('time', e.target.value)} />
         </label>
         <label className="check">
           <input type="checkbox" checked={s.dryRun} onChange={(e) => change('dryRun', e.target.checked)} />
@@ -133,7 +137,7 @@ function Schedule({ reels, repostIds, onRan }) {
 
       <label className="field">
         Ganchos <span className="muted">(uno por línea; van como primera línea antes de la descripción original)</span>
-        <textarea rows={4} value={hooksText} placeholder={'Nadie habla de esto 👀\nGuarda esto para después'} onChange={(e) => { setHooksText(e.target.value); setDirty(true); }} />
+        <Textarea rows={4} value={hooksText} placeholder={'Nadie habla de esto 👀\nGuarda esto para después'} onChange={(e) => { setHooksText(e.target.value); setDirty(true); }} />
       </label>
 
       <div className="field">
@@ -143,9 +147,20 @@ function Schedule({ reels, repostIds, onRan }) {
             {s.queue.map((id, i) => (
               <li key={id}>
                 <span className="queue-caption">{byId(id) ? (byId(id).caption || '(sin texto)').slice(0, 70) : `Reel ${id}`}</span>
-                <button title="Subir" onClick={() => move(i, -1)} disabled={i === 0}>↑</button>
-                <button title="Bajar" onClick={() => move(i, 1)} disabled={i === s.queue.length - 1}>↓</button>
-                <button title="Quitar" onClick={() => change('queue', s.queue.filter((x) => x !== id))}>✕</button>
+                <Button
+                  variant="outline"
+                  title="Subir"
+                  onClick={() => move(i, -1)}
+                  disabled={i === 0}>↑</Button>
+                <Button
+                  variant="outline"
+                  title="Bajar"
+                  onClick={() => move(i, 1)}
+                  disabled={i === s.queue.length - 1}>↓</Button>
+                <Button
+                  variant="outline"
+                  title="Quitar"
+                  onClick={() => change('queue', s.queue.filter((x) => x !== id))}>✕</Button>
               </li>
             ))}
           </ol>
@@ -157,16 +172,27 @@ function Schedule({ reels, repostIds, onRan }) {
               <option key={m.id} value={m.id}>{new Date(m.timestamp).toLocaleDateString()} · {(m.caption || '(sin texto)').slice(0, 60)}</option>
             ))}
           </select>
-          <button onClick={() => { if (add) { change('queue', [...s.queue, add]); setAdd(''); } }} disabled={!add}>Agregar</button>
+          <Button
+            variant="outline"
+            onClick={() => { if (add) { change('queue', [...s.queue, add]); setAdd(''); } }}
+            disabled={!add}>Agregar</Button>
         </div>
       </div>
 
       <div className="actions">
-        <button onClick={() => save()} disabled={Boolean(busy) || !dirty}>{busy === 'save' ? 'Guardando…' : 'Guardar cambios'}</button>
+        <Button
+          variant="outline"
+          onClick={() => save()}
+          disabled={Boolean(busy) || !dirty}>{busy === 'save' ? 'Guardando…' : 'Guardar cambios'}</Button>
         {s.enabled
-          ? <button className={s.dryRun ? '' : 'danger'} onClick={() => save({ enabled: false })} disabled={Boolean(busy)}>Apagar</button>
-          : <button className="primary" onClick={() => save({ enabled: true })} disabled={Boolean(busy) || !s.queue.length || !hooks.length}>{s.dryRun ? 'Activar en modo prueba' : 'Activar (publica de verdad)'}</button>}
-        <button onClick={runNow} disabled={Boolean(busy) || !s.queue.length || !hooks.length}>{busy === 'run' ? 'Revisando…' : 'Probar ahora'}</button>
+          ? <Button variant={s.dryRun ? 'outline' : 'destructive'} onClick={() => save({ enabled: false })} disabled={Boolean(busy)}>Apagar</Button>
+          : <Button
+          onClick={() => save({ enabled: true })}
+          disabled={Boolean(busy) || !s.queue.length || !hooks.length}>{s.dryRun ? 'Activar en modo prueba' : 'Activar (publica de verdad)'}</Button>}
+        <Button
+          variant="outline"
+          onClick={runNow}
+          disabled={Boolean(busy) || !s.queue.length || !hooks.length}>{busy === 'run' ? 'Revisando…' : 'Probar ahora'}</Button>
       </div>
 
       {last && (
@@ -183,7 +209,7 @@ function Schedule({ reels, repostIds, onRan }) {
           )}
         </div>
       )}
-    </section>
+    </Panel>
   );
 }
 
@@ -289,7 +315,7 @@ export default function Reposts({ part }) {
 
   return (
     <>
-      {showRepost && <section>
+      {showRepost && <Panel>
         <h2>Resubir como reel de prueba</h2>
         <p className="muted">
           El reel se sube de nuevo como <strong>reel de prueba</strong>: Instagram lo muestra primero solo a personas que <strong>no te siguen</strong>,
@@ -319,14 +345,14 @@ export default function Reposts({ part }) {
 
         {original && (
           <>
-            {original.permalink && <p><a className="button" href={original.permalink} target="_blank" rel="noreferrer">Ver original en Instagram ↗</a></p>}
+            {original.permalink && <p><Button variant="outline" asChild><a href={original.permalink} target="_blank" rel="noreferrer">Ver original en Instagram ↗</a></Button></p>}
             <label className="field">
               Descripción nueva <span className="muted">({caption.length}/2200)</span>
-              <textarea rows={5} maxLength={2200} value={caption} onChange={(e) => setCaption(e.target.value)} disabled={running} />
+              <Textarea rows={5} maxLength={2200} value={caption} onChange={(e) => setCaption(e.target.value)} disabled={running} />
             </label>
             <label className="field">
               Portada: segundo del video <span className="muted">(opcional; usar otro cuadro que el original ayuda a que no se vea igual)</span>
-              <input type="text" inputMode="decimal" value={thumb} placeholder="p. ej. 2.5" onChange={(e) => setThumb(e.target.value.replace(',', '.'))} disabled={running} />
+              <Input type="text" inputMode="decimal" value={thumb} placeholder="p. ej. 2.5" onChange={(e) => setThumb(e.target.value.replace(',', '.'))} disabled={running} />
             </label>
             <fieldset className="field">
               <legend>¿Cuándo lo ven tus seguidores?</legend>
@@ -342,9 +368,9 @@ export default function Reposts({ part }) {
               Modo prueba (revisa las reglas sin publicar nada)
             </label>
             <div className="actions">
-              <button className="primary" onClick={submit} disabled={busy || running}>
+              <Button onClick={submit} disabled={busy || running}>
                 {dryRun ? 'Revisar' : 'Publicar reel de prueba'}
-              </button>
+              </Button>
             </div>
           </>
         )}
@@ -369,14 +395,14 @@ export default function Reposts({ part }) {
           {data && (data.publicUrl ? ' (configurada).' : ' (no está configurada).')}
           {' '}Los reels con música de la biblioteca de Instagram pueden no traer el audio.
         </p>
-      </section>}
+      </Panel>}
 
       {showRepost && <Schedule reels={reels} repostIds={repostIds} onRan={() => refresh().catch(() => {})} />}
 
-      {showMetrics && <section>
+      {showMetrics && <Panel>
         <h2>Métricas: cuánto suman las resubidas</h2>
         <div className="actions">
-          <button onClick={loadMetrics} disabled={loadingMetrics}>{loadingMetrics ? 'Cargando…' : 'Actualizar métricas'}</button>
+          <Button variant="outline" onClick={loadMetrics} disabled={loadingMetrics}>{loadingMetrics ? 'Cargando…' : 'Actualizar métricas'}</Button>
         </div>
         {metrics && !metrics.groups.length && <p className="muted">Todavía no hay resubidas publicadas.</p>}
         {metrics?.groups.length > 0 && (
@@ -401,10 +427,10 @@ export default function Reposts({ part }) {
             <p className="muted">Las métricas se guardan 10 minutos; Meta puede tardar en actualizarlas.</p>
           </>
         )}
-      </section>}
+      </Panel>}
 
       {showRepost && data?.entries.length > 0 && (
-        <section>
+        <Panel>
           <h2>Historial de resubidas</h2>
           <ul className="results">
             {data.entries.map((e) => (
@@ -416,7 +442,7 @@ export default function Reposts({ part }) {
               </li>
             ))}
           </ul>
-        </section>
+        </Panel>
       )}
     </>
   );
