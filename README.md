@@ -189,7 +189,13 @@ El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gi
 
 ## Publicar y programar
 
-Crear › **Publicar**. Sube un **reel**, una **foto**, un **carrusel** (2 a 10 fotos o videos) o una **historia**, escribe la descripción y elige **Publicar ahora** o **Programar** (día y hora de Chile, `REPOST_TZ`). En Crear › Programadas están las programadas, con «Cancelar», y el historial con el enlace a Instagram; si una falla se puede reintentar o descartar. «Revisar sin publicar» revisa todo y el cupo de Meta sin publicar nada.
+En **Crear › Publicar › Instagram** puedes preparar la publicación y sus respuestas en el mismo flujo.
+
+1. **Publicación**. Sube un reel, una foto o un carrusel de 2 a 10 archivos. Añade la descripción y elige publicar ahora o programar en la zona horaria configurada con `REPOST_TZ`.
+2. **Automatización**. Puedes omitir este paso. Si lo activas, elige las palabras clave, la frecuencia y la respuesta. El botón del DM puede llevar a una página de descarga activa. El modo prueba simula solo las respuestas. La publicación sí saldrá en Instagram. Las historias pasan directo a la revisión.
+3. **Revisar**. Comprueba el contenido, la hora, el cupo y la vista previa. Puedes volver a editar antes de confirmar.
+
+Al recibir el identificador de Instagram, el servidor activa la regla y la guarda en **Comentarios y DMs**. Si falla la activación, en **Crear › Programadas › Historial** puedes usar **Reintentar envío**. Esto revisa los comentarios desde la publicación original sin volver a publicarla. Las programadas se pueden cancelar y las publicaciones fallidas se pueden reintentar o descartar.
 
 - **Instagram no tiene agenda por API**: el servidor guarda la publicación en `data/publish.json` (en el volumen) y la publica él mismo a la hora. Sigue programada después de reiniciar o desplegar. Si el servidor estuvo apagado más de 12 h después de la hora, no la publica solo: queda como «No salió a su hora» para que decidas.
 - **Reinicios a mitad**: si se reinicia antes de pedirle a Meta que publique, se reintenta sola; si fue justo después, queda como fallida con el aviso de revisar en Instagram, para no publicarla dos veces.
@@ -251,9 +257,10 @@ Crear › **Publicar › TikTok**. Conectas tu cuenta de TikTok una vez («Conec
 | GET / POST | `/d/:slug/download` | Cuenta la descarga, guarda los datos si aceptó y redirige al archivo |
 | GET | `/api/publish` | Publicaciones programadas e historial |
 | POST | `/api/publish/media` | Sube una foto o video (el archivo tal cual en el cuerpo) |
-| POST | `/api/publish` | Publica o programa `{kind, items, caption, shareToFeed, thumbOffsetSec, when, scheduledLocal, dryRun}`; para TikTok, `{network: "tiktok", items, caption, tiktok: {privacy, allowComment, allowDuet, allowStitch, disclose, yourBrand, branded}, …}` |
+| POST | `/api/publish` | Publica o programa `{kind, items, caption, shareToFeed, thumbOffsetSec, when, scheduledLocal, dryRun}` con `automation: { prefs, dryRun }` opcional para Instagram. Para TikTok, `{network: "tiktok", items, caption, tiktok: {privacy, allowComment, allowDuet, allowStitch, disclose, yourBrand, branded}, …}` |
 | POST | `/api/publish/:id/cancel` | Cancela una programada o descarta una fallida |
-| POST | `/api/publish/:id/retry` | Reintenta una fallida |
+| POST | `/api/publish/:id/retry` | Reintenta una publicación fallida |
+| POST | `/api/publish/:id/automation/retry` | Reintenta solo la activación del envío de una publicación confirmada |
 | GET | `/api/tiktok` | Si TikTok está configurado y conectado, y las opciones actuales de la cuenta |
 | POST | `/api/tiktok/connect` | Devuelve la dirección para autorizar en TikTok `{returnTo}` |
 | POST | `/api/tiktok/disconnect` | Revoca el acceso y olvida los tokens |

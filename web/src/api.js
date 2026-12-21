@@ -87,6 +87,7 @@ export const api = {
   publishCreate: (body) => call('/publish', { method: 'POST', body: { ...body, dryRun: false } }),
   publishCancel: (id) => call(`/publish/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
   publishRetry: (id) => call(`/publish/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
+  publishRetryAutomation: (id) => call(`/publish/${encodeURIComponent(id)}/automation/retry`, { method: 'POST' }),
   publishDeleteFile: (name) => call(`/publish/media/${encodeURIComponent(name)}`, { method: 'DELETE' }),
   tiktokStatus: () => call('/tiktok'),
   tiktokConnect: (returnTo) => call('/tiktok/connect', { method: 'POST', body: { returnTo } }),

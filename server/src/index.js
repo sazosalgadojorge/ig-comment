@@ -10,7 +10,7 @@ import { parseMessages } from './messages.js';
 import { getAutomations, startAutomation, stopAutomation, stopAllAutomations, resumeAutomation } from './automation.js';
 import { getSettings, saveReel, removeReel, setLastMedia, saveSnapshots, sanitizeMedia, validMediaId } from './settings.js';
 import { getRules, getReposts, getCurrent, startRepost, getRepostMetrics, publicVideoPath } from './reposts.js';
-import { listPosts, createPost, cancelPost, retryPost, saveUpload, deleteUpload, mediaFilePath, startPublishScheduler } from './publish.js';
+import { listPosts, createPost, cancelPost, retryPost, retryPostAutomation, saveUpload, deleteUpload, mediaFilePath, startPublishScheduler } from './publish.js';
 import * as tiktok from './tiktok.js';
 import { getSchedule, saveSchedule, runScheduleNow, startScheduler } from './repostSchedule.js';
 import { mountGates } from './gateRoutes.js';
@@ -333,6 +333,7 @@ app.delete('/api/publish/media/:name', wrap(async (req, res) => res.json(await d
 app.post('/api/publish', wrap(async (req, res) => res.json(await createPost(req.body, { dryRun: req.body?.dryRun !== false }))));
 app.post('/api/publish/:id/cancel', wrap(async (req, res) => res.json(await cancelPost(req.params.id))));
 app.post('/api/publish/:id/retry', wrap(async (req, res) => res.json(await retryPost(req.params.id))));
+app.post('/api/publish/:id/automation/retry', wrap(async (req, res) => res.json(await retryPostAutomation(req.params.id))));
 
 // Resubida automática diaria (server/src/repostSchedule.js).
 app.get('/api/reposts/schedule', wrap(async (req, res) => res.json(await getSchedule())));

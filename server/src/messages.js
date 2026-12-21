@@ -50,3 +50,17 @@ export function parseMessages({ mode, template, templates, publicReplies, button
   if (btn.button && dm.some((t) => t.length > LIMITS.buttonText)) return { error: `Con botón, el mensaje no puede superar ${LIMITS.buttonText} caracteres` };
   return { mode: 'dm', templates: dm, publicReplies: pub, button: btn.button };
 }
+
+// La vista previa y el envío usan las mismas variantes válidas.
+export function draftMessages(prefs) {
+  if (prefs.mode === 'reply') return parseMessages({ mode: 'reply', publicReplies: prefs.commentReplies });
+  if (prefs.publicOn && !clean(prefs.publicReplies).length) {
+    return { error: 'Escribe una respuesta pública o desactiva esa opción.' };
+  }
+  return parseMessages({
+    mode: 'dm',
+    templates: prefs.templates,
+    publicReplies: prefs.publicOn ? prefs.publicReplies : [],
+    button: prefs.buttonOn ? { title: prefs.buttonTitle, url: prefs.buttonUrl } : null,
+  });
+}

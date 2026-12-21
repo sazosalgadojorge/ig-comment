@@ -6,12 +6,17 @@
 // Archivos subidos en data/publish-media/: Meta los descarga desde PUBLIC_URL/publish-media/<nombre aleatorio>.
 import { randomBytes, randomUUID } from 'node:crypto';
 import { promises as fs, createWriteStream } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { dataDir } from './store.js';
 import { isMock, getMe, getMedia, createContainer, getContainerStatus, publishContainer, getPublishingLimit, clearMediaCache } from './meta.js';
 import { timeZone } from './repostSchedule.js';
+import { draftMessages } from './messages.js';
+import { parseKeywords } from './keywords.js';
+import { sanitizeConfig, saveReel } from './settings.js';
+import { automationLimitWarning, getAutomations, startAutomation } from './automation.js';
 import * as tiktok from './tiktok.js';
 
 const MINUTE = 60 * 1000;
@@ -129,9 +134,31 @@ export function checkCaption(caption, kind) {
   return '';
 }
 
+// La prueba de respuestas es independiente de la revisión sin publicar.
+function prepareAutomation(input) {
+  const prefs = sanitizeConfig(input.prefs);
+  delete prefs.media;
+  delete prefs.updatedAt;
+  if (!prefs.mode || typeof prefs.keywords !== 'string' || typeof prefs.includeMedia !== 'boolean' || !prefs.intervalMin) {
+    throw err('Revisa el tipo de respuesta, el filtro y la frecuencia del envío automático.');
+  }
+  if (prefs.keywords !== input.prefs.keywords || (prefs.keywords.trim() && !parseKeywords(prefs.keywords).length)) {
+    throw err('Revisa las palabras clave del envío automático.');
+  }
+  const messages = draftMessages(input.prefs);
+  if (messages.error) throw err(messages.error);
+  if (messages.button && messages.button.url.length > 2000) throw err('El enlace del botón es demasiado largo.');
+  // No permitir que el recorte de campos cambie el mensaje que se revisó.
+  if (!isDeepStrictEqual(messages, draftMessages(prefs))) throw err('Revisa los mensajes del envío automático.');
+  return { prefs, dryRun: input.dryRun !== false, status: 'pending' };
+}
+
 // Limpia y revisa lo que manda la pantalla. Devuelve { post } listo para guardar o lanza un error con el motivo.
 export async function validatePost(input, { now = Date.now(), tz = timeZone(), fileInfo = statUpload } = {}) {
   const v = input && typeof input === 'object' ? input : {};
+  if (v.automation != null && (v.network === 'tiktok' || v.kind === 'story')) {
+    throw err('El envío automático solo está disponible para reels, fotos y carruseles de Instagram.');
+  }
   if (v.network === 'tiktok') return validateTikTok(v, { now, tz, fileInfo });
   const kind = KINDS.includes(v.kind) ? v.kind : null;
   if (!kind) throw err('Elige qué quieres publicar: reel, foto, carrusel o historia.');
@@ -190,6 +217,7 @@ export async function validatePost(input, { now = Date.now(), tz = timeZone(), f
   return {
     post: {
       kind, items, caption,
+      ...(v.automation != null && { automation: prepareAutomation(v.automation) }),
       ...(shareToFeed !== undefined && { shareToFeed }),
       ...(thumbOffsetMs !== undefined && { thumbOffsetMs }),
       scheduledAt: new Date(scheduledAt).toISOString(),
@@ -266,6 +294,10 @@ async function load() {
   }
   let changed = false;
   for (const p of cache) {
+    if (p.status === 'published' && p.automation?.status === 'starting') {
+      Object.assign(p.automation, { status: 'failed', error: 'El servidor se reinició durante la activación. Revisa el envío en Comentarios y DMs.' });
+      changed = true;
+    }
     if (p.status !== 'publishing') continue;
     changed = true;
     if (p.phase === 'publish') {
@@ -318,7 +350,10 @@ export async function createPost(input, { dryRun = true, now = Date.now() } = {}
   } else {
     limit = await getPublishingLimit((await getMe()).user_id).catch(() => null);
   }
-  if (dryRun) return { dryRun: true, ok: true, post, limit };
+  if (dryRun) {
+    const warning = post.automation && automationLimitWarning();
+    return { dryRun: true, ok: true, post, limit, ...(warning && { automationWarning: warning }) };
+  }
   const posts = await load();
   const entry = { id: randomUUID(), ...post, status: 'scheduled', createdAt: new Date(now).toISOString(), attempts: 0 };
   delete entry.now;
@@ -435,9 +470,51 @@ async function publishTikTok(p) {
   }
 }
 
+// La publicación ya está confirmada. Ningún fallo aquí debe volver a enviarla a Meta.
+async function activateResponses(p, account) {
+  const a = p.automation;
+  Object.assign(a, { status: 'starting', error: '' });
+  await persist();
+  try {
+    const me = account || await getMe();
+    const { prefs, dryRun } = a;
+    const messages = draftMessages(prefs);
+    if (messages.error) throw err(messages.error);
+    const media = {
+      media_type: { reel: 'VIDEO', image: 'IMAGE', carousel: 'CAROUSEL_ALBUM' }[p.kind],
+      caption: p.caption, permalink: p.permalink, thumbnail_url: p.thumb, timestamp: p.doneAt,
+    };
+    await saveReel(p.mediaId, { ...prefs, media }, { onlyIfNew: true });
+    // startAutomation reemplaza la regla existente. No pisar una que se activó a mano.
+    if (getAutomations().some((x) => x.mediaId === p.mediaId && x.status === 'running')) {
+      throw err('Ya hay un envío activo para esta publicación. Revísalo en Comentarios y DMs.');
+    }
+    startAutomation({
+      igUserId: me.user_id, ownUsername: me.username, mediaId: p.mediaId, ...messages,
+      keywords: parseKeywords(prefs.keywords), includeMedia: prefs.includeMedia,
+      intervalMin: prefs.intervalMin, dryRun, since: Date.parse(p.doneAt),
+    });
+    a.status = 'started';
+  } catch (e) {
+    Object.assign(a, { status: 'failed', error: e.message });
+  }
+  await persist();
+}
+
+export async function retryPostAutomation(id) {
+  const p = (await load()).find((x) => x.id === id);
+  if (!p) throw err('No existe', 404);
+  if (p.status !== 'published' || !p.mediaId || p.automation?.status !== 'failed') {
+    throw err('Solo puedes reintentar un envío que no se pudo activar al publicar.', 409);
+  }
+  await activateResponses(p);
+  return view(p);
+}
+
 async function publishOne(p) {
   if (p.network === 'tiktok') return publishTikTok(p);
-  const { user_id: igUserId } = await getMe();
+  const account = await getMe();
+  const igUserId = account.user_id;
   const limit = await getPublishingLimit(igUserId).catch(() => null);
   if (limit?.total && limit.used >= limit.total) {
     Object.assign(p, { status: 'scheduled', step: '', deferred: true, notBefore: Date.now() + LIMIT_WAIT, error: `Meta ya no permite más publicaciones por API hoy (${limit.used}/${limit.total} en 24 h). Se reintenta en 1 h.` });
@@ -465,15 +542,15 @@ async function publishOne(p) {
     Object.assign(p, { phase: 'publish', step: 'Publicando' });
     await persist();
     const { id } = await publishContainer(igUserId, containerId);
+    if (!id) throw err('Instagram no confirmó el identificador de la publicación.');
+    const doneAt = new Date().toISOString();
     const published = await getMedia(id).catch(() => ({}));
     clearMediaCache();
     Object.assign(p, {
       status: 'published', phase: '', step: '', mediaId: id, permalink: published.permalink || '',
       thumb: published.thumbnail_url || published.media_url || '', // miniatura de Instagram para el historial (vence en unos días)
-      doneAt: new Date().toISOString(),
+      doneAt: Number.isFinite(Date.parse(published.timestamp)) ? new Date(published.timestamp).toISOString() : doneAt,
     });
-    await persist();
-    await dropFiles(p);
   } catch (e) {
     const message = explain(e);
     if (p.phase === 'containers' && transient(e) && p.attempts < MAX_ATTEMPTS) {
@@ -482,8 +559,11 @@ async function publishOne(p) {
       const unsure = p.phase === 'publish' ? ' Revisa en Instagram si salió antes de reintentar.' : '';
       Object.assign(p, { status: 'failed', phase: '', step: '', error: `${message}${unsure}`, doneAt: new Date().toISOString() });
     }
-    await persist();
+    return persist();
   }
+  if (p.automation) await activateResponses(p, account);
+  else await persist();
+  await dropFiles(p);
 }
 
 // Archivos subidos que ninguna publicación usa (p. ej. se subió y no se programó), después de 24 h.

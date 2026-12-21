@@ -20,6 +20,8 @@ import { ErrorAlert, Loading, Notice } from '@/components/notice';
 import { useConfirm } from '@/components/confirm';
 import { cn } from '@/lib/utils';
 import { Thumb, fmtWhen, fromNow, localInput, readVideo, tomorrowAt7pm } from './publishShared.jsx';
+import { newRule, PublishAutomation, PublishReview, PublishSteps } from './PublishAutomation.jsx';
+import { draftMessages } from './reelDelivery.js';
 import TikTokComposer from './PublishTikTok.jsx';
 
 // Publicar y programar reels, fotos, carruseles e historias (server/src/publish.js).
@@ -99,22 +101,45 @@ function review(kind, items, caption) {
   return problems;
 }
 
-// Qué pasó con lo que se acaba de publicar o programar (se actualiza con la lista).
-function Outcome({ post, tz }) {
-  if (post.status === 'published') {
-    return <Notice title="Publicada">{post.permalink && <a href={post.permalink} target="_blank" rel="noreferrer" className="underline">Ver en Instagram</a>}</Notice>;
-  }
-  if (post.status === 'failed' || post.status === 'missed') {
-    return <ErrorAlert title="No se pudo publicar">{post.error} Abajo, en el historial, puedes reintentar.</ErrorAlert>;
-  }
-  if (post.status === 'canceled') return null;
-  if (post.status === 'publishing' || Date.parse(post.scheduledAt) <= Date.now() + 60 * 1000) {
-    return <Loading>Publicando…{post.step ? ` ${post.step}.` : ''}</Loading>;
-  }
-  return <Notice title={`Programada para el ${fmtWhen(post.scheduledAt, tz)}`}>La ves en Crear › Programadas y puedes cancelarla hasta esa hora.</Notice>;
+function AutomationResult({ post, busy, onAction }) {
+  const a = post.automation;
+  if (!a || !['scheduled', 'publishing', 'published'].includes(post.status)) return null;
+  if (a.status === 'failed') return (
+    <div className="grid justify-items-start gap-1 whitespace-normal text-xs text-destructive">
+      <span>No se activó el envío. {a.error}</span>
+      <Button size="sm" variant="outline" disabled={busy} onClick={() => onAction('automation', post)}>Reintentar envío</Button>
+    </div>
+  );
+  const state = { pending: 'Envío al publicar', starting: 'Activando envío…', started: 'Envío activado al publicar' };
+  return <div className="text-xs whitespace-normal text-muted-foreground">{state[a.status]} · {a.dryRun ? 'Modo prueba' : 'Real'}</div>;
 }
 
-function Composer({ me, info, onCreated }) {
+function Outcome({ post, tz, onAction, busy }) {
+  if (post.status === 'failed' || post.status === 'missed') {
+    return <ErrorAlert title="No se pudo publicar">{post.error} Puedes reintentar en <a className="underline" href="#/programadas">Programadas</a>.</ErrorAlert>;
+  }
+  if (post.status === 'canceled') return null;
+  const published = post.status === 'published';
+  if (!published && (post.status === 'publishing' || Date.parse(post.scheduledAt) <= Date.now() + 60 * 1000)) {
+    return <Loading>Publicando…{post.step ? ` ${post.step}.` : ''}</Loading>;
+  }
+  return (
+    <Notice title={published ? 'Publicada' : `Programada para el ${fmtWhen(post.scheduledAt, tz)}`}>
+      <AutomationResult post={post} onAction={onAction} busy={busy} />
+      <div className="flex flex-wrap gap-3">
+        {post.permalink && <a href={post.permalink} target="_blank" rel="noreferrer" className="underline">Ver en Instagram</a>}
+        {post.automation?.status === 'started' && <a href="#/dms" className="underline">Ver en Comentarios y DMs</a>}
+        {!published && <a className="underline" href="#/programadas">Ver en Programadas</a>}
+      </div>
+    </Notice>
+  );
+}
+
+function Composer({ me, info, onCreated, onAction, actionBusy }) {
+  const [step, setStep] = useState(0);
+  const [rule, setRule] = useState(newRule);
+  const top = useRef(null);
+  const messages = draftMessages(rule.prefs);
   const tz = info.timeZone;
   const [kind, setKind] = useState('reel');
   const [items, setItems] = useState([]);
@@ -143,6 +168,13 @@ function Composer({ me, info, onCreated }) {
   const problems = useMemo(() => review(kind, items, caption), [kind, items, caption]);
   const ready = items.length > 0 && !uploading && problems.length === 0 && !(kind === 'carousel' && items.length < 2);
   const patch = (key, changes) => setItems((list) => list.map((it) => (it.key === key ? { ...it, ...changes } : it)));
+
+  function go(next) {
+    setStep(next);
+    setError('');
+    setResult(null);
+    requestAnimationFrame(() => top.current?.focus());
+  }
 
   async function addFiles(fileList) {
     setError('');
@@ -197,6 +229,7 @@ function Composer({ me, info, onCreated }) {
     }
     if (url.protocol !== 'https:') return setError('El enlace tiene que empezar con https://');
     setError('');
+    setResult(null);
     const type = kind === 'reel' ? 'video' : kind === 'image' ? 'image' : linkType;
     const item = { key: `${Date.now()}`, name: url.pathname.split('/').pop() || url.host, type, url: url.href, status: 'ready' };
     if (!k.multiple) items.forEach((it) => removeItem(it, { silent: true }));
@@ -225,6 +258,7 @@ function Composer({ me, info, onCreated }) {
     shareToFeed,
     thumbOffsetSec: thumbSec,
     when,
+    automation: rule.enabled && kind !== 'story' ? { prefs: rule.prefs, dryRun: rule.dryRun } : undefined,
     scheduledLocal: when === 'later' ? at : undefined,
   });
 
@@ -234,6 +268,11 @@ function Composer({ me, info, onCreated }) {
     setCaption('');
     setThumbSec('');
     setWhen('now');
+    setRule(newRule());
+    setShareToFeed(true);
+    setLinkOpen(false);
+    setLink('');
+    go(0);
   }
 
   async function check() {
@@ -242,7 +281,9 @@ function Composer({ me, info, onCreated }) {
     setResult(null);
     try {
       const r = await api.publishCheck(body());
-      setResult({ kind: 'check', limit: r.limit, at: r.post.scheduledAt, now: r.post.now });
+      if (rule.enabled && !r.post.automation) throw new Error('El servidor todavía no admite el envío al publicar. Actualízalo o desactiva la automatización.');
+      go(2);
+      setResult({ kind: 'check', warning: r.automationWarning, limit: r.limit, at: r.post.scheduledAt, now: r.post.now });
     } catch (e) {
       setError(e.message);
     } finally {
@@ -252,18 +293,17 @@ function Composer({ me, info, onCreated }) {
 
   async function submit() {
     const target = me?.username ? `@${me.username}` : 'tu cuenta';
-    if (when === 'now' && !(await confirm({
-      title: '¿Publicar ahora?',
-      description: `Se publicará ${kind === 'story' ? 'una historia' : `este ${KIND_LABEL[kind].toLowerCase()}`} ahora en ${target}.`,
-      confirmLabel: 'Publicar',
+    const live = rule.enabled && !rule.dryRun;
+    if ((when === 'now' || live) && !(await confirm({
+      title: when === 'now' ? '¿Publicar ahora?' : '¿Programar con envío real?',
+      description: `Se publicará en ${target} ${when === 'now' ? 'ahora' : fmtWhen(result.at, tz)}.${live ? ' Se responderá automáticamente a los comentarios que coincidan.' : rule.enabled ? ' Las respuestas solo se simularán.' : ''}`,
+      confirmLabel: when === 'now' ? 'Publicar' : 'Programar',
     }))) return;
     setBusy('submit');
     setError('');
-    setResult(null);
     try {
       const r = await api.publishCreate(body());
       // Los archivos ya pertenecen a la publicación: no se borran al limpiar el formulario.
-      setItems([]);
       reset();
       setResult({ kind: 'done', post: r.post });
       onCreated();
@@ -276,6 +316,7 @@ function Composer({ me, info, onCreated }) {
 
   const changeKind = (next) => {
     setKind(next);
+    if (next === 'story') setRule(newRule());
     setResult(null);
     setError('');
   };
@@ -294,154 +335,174 @@ function Composer({ me, info, onCreated }) {
     <Card className="page-section my-4">
       {confirmDialog}
       <CardHeader>
-        <CardTitle>Publicar en {me?.username ? `@${me.username}` : 'tu cuenta'}</CardTitle>
+        <CardTitle><span ref={top} tabIndex={-1} className="outline-none">Publicar en {me?.username ? `@${me.username}` : 'tu cuenta'}</span></CardTitle>
       </CardHeader>
       <CardContent className="grid gap-6">
-        <div className="grid gap-2">
-          <Tabs value={kind} onValueChange={changeKind}>
-            <TabsList aria-label="Qué vas a publicar">
-              {Object.entries(KINDS).map(([key, v]) => <TabsTrigger key={key} value={key}>{v.label}</TabsTrigger>)}
-            </TabsList>
-          </Tabs>
-          <p className="m-0 text-sm text-muted-foreground">{k.hint}</p>
-        </div>
-        {kind === 'story' && (
-          <Notice title="Historias sin texto">Por la API de Instagram las historias salen sin texto, stickers, música ni enlaces. Si quieres texto, ponlo en la imagen o el video antes de subirlo.</Notice>
-        )}
-        {!info.publicUrl && (
-          <Notice title="Falta PUBLIC_URL">Para subir archivos falta PUBLIC_URL en el servidor (la dirección pública de la app; Meta descarga los archivos desde ahí). Mientras tanto puedes usar un enlace https.</Notice>
-        )}
-
-        <div
-          className="grid gap-4"
-          onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
-          onDragLeave={() => setDrag(false)}
-          onDrop={(e) => { e.preventDefault(); setDrag(false); addFiles(e.dataTransfer.files); }}
-        >
-          {items.length > 0 ? (
-            <Table>
-              <TableBody>
-                {items.map((it, i) => (
-                  <TableRow key={it.key}>
-                    <TableCell className="w-14"><Thumb item={it} /></TableCell>
-                    <TableCell className="max-w-0 w-full">
-                      <div className="truncate font-medium" title={it.name}>{kind === 'carousel' && `${i + 1}. `}{it.name}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {[it.status === 'uploading' && `Subiendo ${Math.round((it.progress || 0) * 100)}%`, it.converted && 'Convertida a JPG', it.duration > 0 && `${Math.round(it.duration)} s`].filter(Boolean).join(' · ')}
-                      </div>
-                      {it.status === 'uploading' && <Progress className="mt-1" value={Math.round((it.progress || 0) * 100)} />}
-                      {it.status === 'error' && <div className="text-xs text-destructive">{it.error}</div>}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end gap-1">
-                        {kind === 'carousel' && <Button variant="ghost" size="icon" title="Mover antes" aria-label="Mover antes" onClick={() => move(i, -1)} disabled={i === 0}><ArrowLeft /></Button>}
-                        {kind === 'carousel' && <Button variant="ghost" size="icon" title="Mover después" aria-label="Mover después" onClick={() => move(i, 1)} disabled={i === items.length - 1}><ArrowRight /></Button>}
-                        <Button variant="ghost" size="icon" title="Quitar" aria-label={`Quitar ${it.name}`} onClick={() => removeItem(it)}><X /></Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          ) : (
-            <Empty className={cn('border border-dashed', drag && 'border-primary')}>
-              <EmptyHeader>
-                <EmptyMedia variant="icon"><Upload /></EmptyMedia>
-                <EmptyTitle>Elige {kind === 'carousel' ? 'las fotos o videos' : kind === 'reel' ? 'el video' : kind === 'image' ? 'la foto' : 'la foto o el video'}</EmptyTitle>
-                <EmptyDescription>O arrástralo aquí.</EmptyDescription>
-              </EmptyHeader>
-              <EmptyContent>{fileButton}</EmptyContent>
-            </Empty>
-          )}
-          <div className="flex flex-wrap items-center gap-2">
-            {items.length > 0 && fileButton}
-            <Button variant="ghost" onClick={() => setLinkOpen((o) => !o)}>{linkOpen ? 'Cerrar enlace' : 'Usar un enlace'}</Button>
-          </div>
-          {linkOpen && (
-            <div className="flex flex-wrap gap-2">
-              <Input type="text" inputMode="url" className="min-w-0 flex-1" placeholder="https://…/foto.jpg" value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addLink()} aria-label="Enlace al archivo" />
-              {kind !== 'reel' && kind !== 'image' && (
-                <Select value={linkType} onValueChange={setLinkType}>
-                  <SelectTrigger className="w-32" aria-label="Tipo de archivo del enlace"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="image">Foto (JPG)</SelectItem>
-                    <SelectItem value="video">Video</SelectItem>
-                  </SelectContent>
-                </Select>
-              )}
-              <Button variant="outline" onClick={addLink} disabled={!link.trim()}>Agregar</Button>
-            </div>
-          )}
-        </div>
-
-        {kind !== 'story' && (
-          <div className="grid gap-2">
-            <div className="flex items-center justify-between gap-2">
-              <Label htmlFor="pub-caption">Descripción</Label>
-              <span className={cn('text-xs text-muted-foreground', (caption.length > MAX_CAPTION || hashtags(caption) > 30) && 'text-destructive')}>
-                {caption.length}/{MAX_CAPTION} · {hashtags(caption)}/30 hashtags
-              </span>
-            </div>
-            <Textarea id="pub-caption" rows={5} value={caption} placeholder="Escribe la descripción. La primera línea es la que se ve sin tocar «más»." onChange={(e) => setCaption(e.target.value)} />
-          </div>
-        )}
-
-        {kind === 'reel' && (
-          <details>
-            <summary className="text-sm font-medium">Portada y visibilidad en el feed</summary>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <div className="flex items-center gap-3">
-              <Switch id="pub-feed" checked={shareToFeed} onCheckedChange={setShareToFeed} />
-              <Label htmlFor="pub-feed">Mostrar también en tu feed</Label>
-            </div>
+        {result?.kind === 'done' && <Outcome post={[...info.scheduled, ...info.history].find((x) => x.id === result.post.id) || result.post} tz={tz} onAction={onAction} busy={actionBusy} />}
+        <PublishSteps step={step} story={kind === 'story'} go={go} busy={Boolean(busy)} />
+        {step === 0 && (
+          <fieldset className="grid min-w-0 gap-6" disabled={Boolean(busy)}>
             <div className="grid gap-2">
-              <Label htmlFor="pub-thumb">Portada en el segundo (opcional)</Label>
-              <Input id="pub-thumb" type="number" min="0" step="0.5" className="w-24" value={thumbSec} placeholder="0" onChange={(e) => setThumbSec(e.target.value)} />
+              <Tabs value={kind} onValueChange={changeKind}>
+                <TabsList aria-label="Qué vas a publicar">
+                  {Object.entries(KINDS).map(([key, v]) => <TabsTrigger key={key} value={key}>{v.label}</TabsTrigger>)}
+                </TabsList>
+              </Tabs>
+              <p className="m-0 text-sm text-muted-foreground">{k.hint}</p>
             </div>
+            {kind === 'story' && (
+              <Notice title="Historias sin texto">Por la API de Instagram las historias salen sin texto, stickers, música ni enlaces. Si quieres texto, ponlo en la imagen o el video antes de subirlo.</Notice>
+            )}
+            {!info.publicUrl && (
+              <Notice title="Falta PUBLIC_URL">Para subir archivos falta PUBLIC_URL en el servidor (la dirección pública de la app; Meta descarga los archivos desde ahí). Mientras tanto puedes usar un enlace https.</Notice>
+            )}
+
+            <div
+              className="grid gap-4"
+              onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
+              onDragLeave={() => setDrag(false)}
+              onDrop={(e) => { e.preventDefault(); setDrag(false); addFiles(e.dataTransfer.files); }}
+            >
+              {items.length > 0 ? (
+                <Table>
+                  <TableBody>
+                    {items.map((it, i) => (
+                      <TableRow key={it.key}>
+                        <TableCell className="w-14"><Thumb item={it} /></TableCell>
+                        <TableCell className="max-w-0 w-full">
+                          <div className="truncate font-medium" title={it.name}>{kind === 'carousel' && `${i + 1}. `}{it.name}</div>
+                          <div className="text-xs text-muted-foreground">
+                            {[it.status === 'uploading' && `Subiendo ${Math.round((it.progress || 0) * 100)}%`, it.converted && 'Convertida a JPG', it.duration > 0 && `${Math.round(it.duration)} s`].filter(Boolean).join(' · ')}
+                          </div>
+                          {it.status === 'uploading' && <Progress className="mt-1" value={Math.round((it.progress || 0) * 100)} />}
+                          {it.status === 'error' && <div className="text-xs text-destructive">{it.error}</div>}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex justify-end gap-1">
+                            {kind === 'carousel' && <Button variant="ghost" size="icon" title="Mover antes" aria-label="Mover antes" onClick={() => move(i, -1)} disabled={i === 0}><ArrowLeft /></Button>}
+                            {kind === 'carousel' && <Button variant="ghost" size="icon" title="Mover después" aria-label="Mover después" onClick={() => move(i, 1)} disabled={i === items.length - 1}><ArrowRight /></Button>}
+                            <Button variant="ghost" size="icon" title="Quitar" aria-label={`Quitar ${it.name}`} onClick={() => removeItem(it)}><X /></Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              ) : (
+                <Empty className={cn('border border-dashed', drag && 'border-primary')}>
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon"><Upload /></EmptyMedia>
+                    <EmptyTitle>Elige {kind === 'carousel' ? 'las fotos o videos' : kind === 'reel' ? 'el video' : kind === 'image' ? 'la foto' : 'la foto o el video'}</EmptyTitle>
+                    <EmptyDescription>O arrástralo aquí.</EmptyDescription>
+                  </EmptyHeader>
+                  <EmptyContent>{fileButton}</EmptyContent>
+                </Empty>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {items.length > 0 && fileButton}
+                <Button variant="ghost" onClick={() => setLinkOpen((o) => !o)}>{linkOpen ? 'Cerrar enlace' : 'Usar un enlace'}</Button>
+              </div>
+              {linkOpen && (
+                <div className="flex flex-wrap gap-2">
+                  <Input type="text" inputMode="url" className="min-w-0 flex-1" placeholder="https://…/foto.jpg" value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addLink()} aria-label="Enlace al archivo" />
+                  {kind !== 'reel' && kind !== 'image' && (
+                    <Select value={linkType} onValueChange={setLinkType}>
+                      <SelectTrigger className="w-32" aria-label="Tipo de archivo del enlace"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="image">Foto (JPG)</SelectItem>
+                        <SelectItem value="video">Video</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  )}
+                  <Button variant="outline" onClick={addLink} disabled={!link.trim()}>Agregar</Button>
+                </div>
+              )}
             </div>
-          </details>
+
+            {kind !== 'story' && (
+              <div className="grid gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="pub-caption">Descripción</Label>
+                  <span className={cn('text-xs text-muted-foreground', (caption.length > MAX_CAPTION || hashtags(caption) > 30) && 'text-destructive')}>
+                    {caption.length}/{MAX_CAPTION} · {hashtags(caption)}/30 hashtags
+                  </span>
+                </div>
+                <Textarea id="pub-caption" rows={5} value={caption} placeholder="Escribe la descripción. La primera línea es la que se ve sin tocar «más»." onChange={(e) => setCaption(e.target.value)} />
+              </div>
+            )}
+
+            {kind === 'reel' && (
+              <details>
+                <summary className="text-sm font-medium">Portada y visibilidad en el feed</summary>
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                <div className="flex items-center gap-3">
+                  <Switch id="pub-feed" checked={shareToFeed} onCheckedChange={setShareToFeed} />
+                  <Label htmlFor="pub-feed">Mostrar también en tu feed</Label>
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="pub-thumb">Portada en el segundo (opcional)</Label>
+                  <Input id="pub-thumb" type="number" min="0" step="0.5" className="w-24" value={thumbSec} placeholder="0" onChange={(e) => setThumbSec(e.target.value)} />
+                </div>
+                </div>
+              </details>
+            )}
+
+            <div className="grid gap-3 border-t pt-5">
+              <Label>Cuándo publicar</Label>
+              <RadioGroup className="flex flex-wrap gap-5" value={when} onValueChange={setWhen}>
+                <div className="flex items-center gap-3">
+                  <RadioGroupItem id="pub-now" value="now" />
+                  <Label htmlFor="pub-now" className="font-normal">Publicar ahora</Label>
+                </div>
+                <div className="flex items-center gap-3">
+                  <RadioGroupItem id="pub-later" value="later" />
+                  <Label htmlFor="pub-later" className="font-normal">Programar</Label>
+                </div>
+              </RadioGroup>
+              {when === 'later' && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input type="datetime-local" className="w-auto" value={at} min={localInput(Date.now(), tz)} onChange={(e) => setAt(e.target.value)} aria-label="Día y hora" />
+                  <span className="text-sm text-muted-foreground">Hora de {tz === 'America/Santiago' ? 'Chile' : tz}</span>
+                </div>
+              )}
+            </div>
+
+            {problems.length > 0 && (
+              <ErrorAlert title="Instagram la rechazaría">
+                <ul className="m-0 list-disc pl-4">{problems.map((pr) => <li key={pr}>{pr}</li>)}</ul>
+              </ErrorAlert>
+            )}
+          </fieldset>
         )}
-
-        <div className="grid gap-3 border-t pt-5">
-          <Label>Cuándo publicar</Label>
-          <RadioGroup className="flex flex-wrap gap-5" value={when} onValueChange={setWhen}>
-            <div className="flex items-center gap-3">
-              <RadioGroupItem id="pub-now" value="now" />
-              <Label htmlFor="pub-now" className="font-normal">Publicar ahora</Label>
-            </div>
-            <div className="flex items-center gap-3">
-              <RadioGroupItem id="pub-later" value="later" />
-              <Label htmlFor="pub-later" className="font-normal">Programar</Label>
-            </div>
-          </RadioGroup>
-          {when === 'later' && (
-            <div className="flex flex-wrap items-center gap-2">
-              <Input type="datetime-local" className="w-auto" value={at} min={localInput(Date.now(), tz)} onChange={(e) => setAt(e.target.value)} aria-label="Día y hora" />
-              <span className="text-sm text-muted-foreground">Hora de {tz === 'America/Santiago' ? 'Chile' : tz}</span>
-            </div>
-          )}
-        </div>
-
-        {problems.length > 0 && (
-          <ErrorAlert title="Instagram la rechazaría">
-            <ul className="m-0 list-disc pl-4">{problems.map((pr) => <li key={pr}>{pr}</li>)}</ul>
-          </ErrorAlert>
+        {step === 1 && <PublishAutomation account={me?.username} rule={rule} setRule={setRule} messages={messages} busy={Boolean(busy)} />}
+        {step === 2 && (
+          <>
+            <PublishReview account={me?.username} kind={kind} label={k.label} items={items} caption={caption}
+              shareToFeed={shareToFeed} thumbSec={thumbSec} rule={rule} messages={messages} go={go} busy={Boolean(busy)}
+              timing={result.now ? 'Ahora' : `${fmtWhen(result.at, tz)} · ${tz === 'America/Santiago' ? 'Chile' : tz}`} />
+            {result.warning && <Notice title="Sin cupo para el envío automático">{result.warning} Si sigue sin cupo al publicar, podrás reintentar el envío en Programadas.</Notice>}
+            <p className="text-xs text-muted-foreground" role="status">
+              Revisión completa. Aún no se ha publicado nada.
+              {result.limit?.total ? ` Llevas ${result.limit.used} de ${result.limit.total} publicaciones por API en las últimas 24 h.` : ''}
+            </p>
+          </>
         )}
         <ErrorAlert>{error}</ErrorAlert>
-        {result?.kind === 'check' && (
-          <Notice title="Todo en orden: Meta debería aceptarla">
-            {result.now ? 'Se publicaría ahora' : `Se publicaría el ${fmtWhen(result.at, tz)}`}.
-            {result.limit?.total ? ` Llevas ${result.limit.used} de ${result.limit.total} publicaciones por API en las últimas 24 h.` : ''} No se publicó nada.
-          </Notice>
-        )}
-        {result?.kind === 'done' && <Outcome post={[...info.scheduled, ...info.history].find((x) => x.id === result.post.id) || result.post} tz={tz} />}
       </CardContent>
-      <CardFooter className="flex-wrap gap-2">
-        <Button variant="outline" onClick={check} disabled={!ready || Boolean(busy)}>{busy === 'check' ? 'Revisando…' : 'Revisar sin publicar'}</Button>
-        <Button onClick={submit} disabled={!ready || Boolean(busy)}>
-          {busy === 'submit' ? 'Guardando…' : when === 'now' ? 'Publicar ahora' : 'Programar'}
-        </Button>
+      <CardFooter className="flex-wrap justify-end gap-2 border-t pt-4">
+        {step > 0 && <Button variant="ghost" className="mr-auto" disabled={Boolean(busy)} onClick={() => go(kind === 'story' ? 0 : step - 1)}><ArrowLeft />Atrás</Button>}
         {uploading && <span className="text-sm text-muted-foreground">Espera a que terminen de subir los archivos.</span>}
+        {step === 0 && kind !== 'story' ? (
+          <Button onClick={() => go(1)} disabled={!ready || (when === 'later' && !at)}>Continuar <ArrowRight /></Button>
+        ) : step < 2 ? (
+          <Button onClick={check} disabled={!ready || Boolean(busy) || (when === 'later' && !at) || (rule.enabled && Boolean(messages.error))}>
+            {busy ? 'Revisando…' : step === 1 && !rule.enabled ? 'Omitir y revisar' : 'Revisar sin publicar'} <ArrowRight />
+          </Button>
+        ) : (
+          <Button onClick={submit} disabled={Boolean(busy)}>
+            {busy === 'submit' ? 'Guardando…' : when === 'now' ? 'Publicar ahora' : 'Programar'}
+          </Button>
+        )}
       </CardFooter>
     </Card>
   );
@@ -471,6 +532,7 @@ function PostsTable({ posts, tz, onAction, busy }) {
                     <div className="truncate font-medium">{p.caption ? p.caption.replace(/\s*\n+\s*/g, ' · ') : p.kind === 'story' ? 'Historia (sin texto)' : 'Sin descripción'}</div>
                     <div className="text-xs text-muted-foreground">{NETWORK_LABEL[netOf(p)]} · {KIND_LABEL[p.kind]}{p.kind === 'carousel' ? ` · ${p.items.length}` : ''}<span className="md:hidden"> · {whenText}</span></div>
                     {p.status === 'publishing' && p.step && <div className="text-xs text-muted-foreground">{p.step}</div>}
+                    <AutomationResult post={p} busy={busy} onAction={onAction} />
                     {p.error && <div className={cn('truncate text-xs', p.status === 'scheduled' ? 'text-muted-foreground' : 'text-destructive')} title={p.error}>{p.error}</div>}
                   </div>
                 </div>
@@ -525,13 +587,18 @@ export default function Publish({ me, part, onCreated }) {
   useEffect(() => { load(); }, []);
 
   // Mientras algo se publica o está por salir, se actualiza seguido; si no, cada 30 s.
-  const soon = info?.scheduled.some((p) => p.status === 'publishing' || Date.parse(p.scheduledAt) - Date.now() < 2 * 60 * 1000);
+  const soon = info?.history.some((p) => p.automation?.status === 'starting') || info?.scheduled.some((p) => p.status === 'publishing' || Date.parse(p.scheduledAt) - Date.now() < 2 * 60 * 1000);
   useEffect(() => {
     const t = setInterval(load, soon ? 3000 : 30000);
     return () => clearInterval(t);
   }, [soon]);
 
   async function onAction(action, p) {
+    if (action === 'automation' && !(await confirm({
+      title: '¿Reintentar solo el envío automático?',
+      description: `La publicación ya está en Instagram. ${p.automation.dryRun ? 'Se simularán las respuestas' : 'Se enviarán respuestas reales'} a los comentarios que coincidan desde que se publicó.`,
+      confirmLabel: 'Reintentar envío',
+    }))) return;
     if (action === 'cancel' && p.status === 'scheduled' && !(await confirm({
       title: `¿Cancelar ${p.kind === 'story' ? 'la historia' : `el ${KIND_LABEL[p.kind].toLowerCase()}`} programado para el ${fmtWhen(p.scheduledAt, info.timeZone)}?`,
       confirmLabel: 'Cancelar publicación', destructive: true,
@@ -541,7 +608,9 @@ export default function Publish({ me, part, onCreated }) {
       : { title: '¿Publicarla ahora?', confirmLabel: 'Publicar' }))) return;
     setBusy(true);
     try {
-      await (action === 'cancel' ? api.publishCancel(p.id) : api.publishRetry(p.id));
+      if (action === 'automation') await api.publishRetryAutomation(p.id);
+      else if (action === 'cancel') await api.publishCancel(p.id);
+      else await api.publishRetry(p.id);
       await load();
     } catch (e) {
       setError(e.message);
@@ -553,7 +622,7 @@ export default function Publish({ me, part, onCreated }) {
   if (!info) {
     return error ? <ErrorAlert className="my-4">{error}</ErrorAlert> : <Loading className="my-4" />;
   }
-  const history = showAll ? info.history : info.history.slice(0, 8);
+  const history = showAll ? info.history : info.history.filter((p, i) => i < 8 || p.automation?.status === 'failed');
   const zone = info.timeZone === 'America/Santiago' ? 'Chile' : info.timeZone;
 
   return (
@@ -567,7 +636,8 @@ export default function Publish({ me, part, onCreated }) {
           </TabsList>
         </Tabs>
       )}
-      {part !== 'scheduled' && network === 'instagram' && <Composer me={me} info={info} onCreated={() => { load(); onCreated?.(); }} />}
+      {part === 'new' && <ErrorAlert>{error}</ErrorAlert>}
+      {part !== 'scheduled' && network === 'instagram' && <Composer me={me} info={info} onAction={onAction} actionBusy={busy} onCreated={() => { load(); onCreated?.(); }} />}
       {part !== 'scheduled' && network === 'tiktok' && <TikTokComposer info={info} onCreated={() => { load(); onCreated?.(); }} />}
 
       {part !== 'new' && (
@@ -589,7 +659,7 @@ export default function Publish({ me, part, onCreated }) {
         <Card className="page-section my-4">
           <CardHeader>
             <CardTitle>Historial</CardTitle>
-            {info.history.length > 8 && (
+            {(showAll || history.length < info.history.length) && (
               <CardAction><Button variant="ghost" size="sm" onClick={() => setShowAll((x) => !x)}>{showAll ? 'Ver menos' : `Ver las ${info.history.length}`}</Button></CardAction>
             )}
           </CardHeader>

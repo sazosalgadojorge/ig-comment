@@ -30,6 +30,7 @@ export default function Home({ autos, mediaById, schedule, busy, onOpen, go }) {
   }, []);
 
   const active = autos.filter((a) => a.status === 'running').sort((a, b) => Number(a.dryRun) - Number(b.dryRun));
+  const failedResponses = publish?.history?.some((p) => p.automation?.status === 'failed' && !active.some((a) => a.mediaId === p.mediaId));
   const pendingStories = stories?.replies?.totals?.pending || 0;
   const strip = weekStrip(insights);
   const hint = measureHint(insights);
@@ -82,6 +83,7 @@ export default function Home({ autos, mediaById, schedule, busy, onOpen, go }) {
               </li>
             ))}
             {!active.length && <li className="py-5 text-sm text-muted-foreground">No hay reels con respuestas automáticas activas.</li>}
+            {failedResponses && <li><button className="py-3 text-left text-sm text-destructive hover:underline" onClick={() => go('programadas')}>Hay envíos que no se activaron al publicar. Revisar historial</button></li>}
             {pendingStories > 0 && <li><Button className="px-0" variant="link" onClick={() => go('historias')}>{pendingStories} aviso{pendingStories > 1 ? 's' : ''} de historias por responder</Button></li>}
           </ul>
           <Button className="-ml-2" variant="ghost" size="sm" onClick={() => go('dms')}>Ver mis reels <ChevronRight /></Button>

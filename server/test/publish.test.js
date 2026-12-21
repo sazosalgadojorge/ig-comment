@@ -217,3 +217,116 @@ test('archivos subidos que nadie usó se borran después de 24 h', async () => {
   await pub.tick();
   assert.ok(!(await readdir(join(dataDir, 'publish-media'))).includes(img.file));
 });
+
+const { getAutomations, startAutomation, stopAutomation, stopAllAutomations, MAX_AUTOMATIONS } = await import('../src/automation.js');
+const { getSettings } = await import('../src/settings.js');
+const prefs = {
+  mode: 'dm', keywords: 'Remix, Música', includeMedia: false, intervalMin: 5, templates: ['Hola {username}'],
+  buttonOn: true, buttonTitle: 'Descargar', buttonUrl: 'https://example.test/d/remix?ig={username}',
+  publicOn: true, publicReplies: ['¡Enviado!'],
+};
+const withRule = { kind: 'image', items: [{ type: 'image', url: 'https://x.com/a.jpg' }], caption: 'Mi remix', automation: { prefs } };
+const running = () => getAutomations().filter((a) => a.status === 'running');
+
+test('revisar no guarda ni activa y no se permite una automatización inválida', async () => {
+  const before = await readStore();
+  const { post } = await pub.createPost(withRule);
+  assert.equal(post.automation.dryRun, true);
+  assert.equal(post.automation.status, 'pending');
+  for (const change of [{ templates: [''] }, { buttonUrl: 'http://inseguro.test' }, { intervalMin: 0 }, { keywords: ',,,' }]) {
+    await assert.rejects(pub.createPost({ ...withRule, automation: { prefs: { ...prefs, ...change } } }, { dryRun: false }), { status: 400 });
+  }
+  for (const change of [{ kind: 'story' }, { network: 'tiktok' }]) {
+    await assert.rejects(pub.createPost({ ...withRule, ...change }), /solo está disponible/);
+  }
+  assert.deepEqual(await readStore(), before);
+  assert.equal(running().length, 0);
+});
+
+test('una programada conserva el envío tras reiniciar y solo lo activa con el ID de Instagram', async (t) => {
+  t.after(stopAllAutomations);
+  const local = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Santiago', dateStyle: 'short', timeStyle: 'short' }).format(Date.now() + DAY).replace(' ', 'T');
+  const input = { ...withRule, kind: 'reel', items: [{ type: 'video', url: 'https://x.com/reel.mp4' }], when: 'later', scheduledLocal: local, automation: { prefs, dryRun: false } };
+  const { post } = await pub.createPost(input, { dryRun: false });
+  const other = await pub.createPost(input, { dryRun: false });
+  await pub.cancelPost(other.post.id);
+  pub._reload();
+  await pub.tick();
+  assert.equal(running().length, 0);
+  await pub.tick(Date.parse(post.scheduledAt) + 1000);
+  const p = await statusOf(post.id);
+  assert.equal(p.status, 'published');
+  assert.equal(p.automation.status, 'started');
+  assert.equal(running().length, 1);
+  const [a] = running();
+  assert.equal(a.mediaId, p.mediaId);
+  assert.equal(a.since, Date.parse(p.doneAt));
+  assert.equal(a.dryRun, false);
+  assert.equal(a.button.url, prefs.buttonUrl);
+  assert.deepEqual(a.publicReplies, prefs.publicReplies);
+  assert.deepEqual(a.keywords, ['remix', 'musica']);
+  assert.equal(a.intervalMs, 5 * MIN);
+  const saved = (await getSettings()).reels[p.mediaId];
+  assert.equal(saved.media.caption, input.caption);
+  assert.equal(saved.media.media_type, 'VIDEO');
+  assert.deepEqual(saved.templates, prefs.templates);
+});
+
+test('si falla la publicación no se activa el envío', async () => {
+  const { post } = await pub.createPost({ ...withRule, items: [{ type: 'image', url: 'https://x.com/mock-error.jpg' }] }, { dryRun: false });
+  await pub.tick(Date.now() + 1000);
+  assert.equal((await statusOf(post.id)).status, 'failed');
+  assert.equal(running().length, 0);
+  await assert.rejects(pub.retryPostAutomation(post.id), { status: 409 });
+});
+
+test('si faltan cupos se puede reintentar solo la activación, una vez y sin duplicar la publicación', async (t) => {
+  t.after(stopAllAutomations);
+  for (let i = 0; i < MAX_AUTOMATIONS; i++) {
+    startAutomation({ mediaId: `ocupado_${i}`, templates: ['demo'], dryRun: true, keywords: [], intervalMin: 1 });
+  }
+  const review = await pub.createPost(withRule);
+  assert.match(review.automationWarning, /activos/);
+  const { post } = await pub.createPost({ ...withRule, automation: { prefs: { ...prefs, mode: 'reply', commentReplies: ['Gracias'] } } }, { dryRun: false });
+  await pub.tick(Date.now() + 1000);
+  const p = await statusOf(post.id);
+  assert.equal(p.status, 'published');
+  assert.equal(p.automation.status, 'failed');
+  assert.match(p.automation.error, /activos/);
+  await assert.rejects(pub.retryPost(post.id), { status: 409 });
+  stopAutomation('ocupado_0');
+  const results = await Promise.allSettled([pub.retryPostAutomation(post.id), pub.retryPostAutomation(post.id)]);
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+  const retried = await statusOf(post.id);
+  assert.equal(retried.mediaId, p.mediaId);
+  assert.equal(retried.attempts, 1);
+  assert.equal(retried.automation.status, 'started');
+  const a = running().find((x) => x.mediaId === p.mediaId);
+  assert.equal(a.dryRun, true);
+  assert.equal(a.mode, 'reply');
+  assert.deepEqual(a.publicReplies, ['Gracias']);
+  assert.equal(a.button, null);
+  await assert.rejects(pub.retryPostAutomation(post.id), { status: 409 });
+});
+
+test('una activación interrumpida no reemplaza un envío iniciado manualmente', async (t) => {
+  t.after(stopAllAutomations);
+  const { post } = await pub.createPost(withRule, { dryRun: false });
+  await pub.tick(Date.now() + 1000);
+  const entries = await readStore();
+  const entry = entries.find((p) => p.id === post.id);
+  assert.equal(entry.automation.status, 'started');
+  assert.equal(running()[0].dryRun, true);
+  entry.automation.status = 'starting';
+  await writeFile(storeFile(), JSON.stringify(entries));
+  pub._reload();
+  const p = await statusOf(post.id);
+  assert.equal(p.status, 'published');
+  assert.equal(p.automation.status, 'failed');
+  const manual = startAutomation({ mediaId: p.mediaId, templates: ['Manual'], dryRun: true, keywords: [], intervalMin: 2 });
+  const retried = await pub.retryPostAutomation(post.id);
+  assert.equal(retried.automation.status, 'failed');
+  assert.match(retried.automation.error, /envío activo/);
+  assert.equal(running()[0].id, manual.id);
+  assert.equal(running().length, 1);
+});
