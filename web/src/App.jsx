@@ -635,7 +635,8 @@ export default function App({ onLogout }) {
   function openReel(id) {
     if (!id) return;
     setView('reel');
-    setStep('mensaje');
+    // Si el reel ya tuvo automático, abre en Enviar, donde están los botones para activarlo o detenerlo.
+    setStep(autos.some((a) => a.mediaId === id) ? 'enviar' : 'mensaje');
     setPicking(false);
     loadComments(id);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1308,11 +1309,13 @@ export default function App({ onLogout }) {
             )}
             <Results results={auto.recent} />
           </CardContent>
-          {autoRunning && (
-            <CardFooter>
-              <Button variant={auto.dryRun ? 'outline' : 'destructive'} onClick={() => stopAuto(mediaId)} disabled={Boolean(stopping)}>{stopping === mediaId ? 'Deteniendo…' : 'Detener automático'}</Button>
-            </CardFooter>
-          )}
+          {/* El botón para volver a activarlo queda en el mismo lugar donde estaba «Detener», para no tener que buscarlo arriba. */}
+          <CardFooter className="flex-wrap gap-2">
+            {autoRunning
+              ? <Button variant={auto.dryRun ? 'outline' : 'destructive'} onClick={() => stopAuto(mediaId)} disabled={Boolean(stopping)}>{stopping === mediaId ? 'Deteniendo…' : 'Detener automático'}</Button>
+              : <Button variant={dryRun ? 'default' : 'destructive'} onClick={startAuto} disabled={!hasMessage}>{dryRun ? 'Activar de nuevo en modo prueba' : 'Activar de nuevo (envío real)'}</Button>}
+            {!autoRunning && !hasMessage && <span className="text-sm text-muted-foreground">Falta escribir el mensaje en el paso Mensaje.</span>}
+          </CardFooter>
         </Card>
       )}
       </>
