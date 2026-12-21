@@ -3,7 +3,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { call } from './api.js';
 import { Spinner } from './Flash.jsx';
-import './downloads.css';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Panel } from '@/components/panel';
 
 export const gatesApi = {
   list: () => call('/gates'),
@@ -60,8 +63,11 @@ function CopyField({ label, value, hint }) {
     <div className="dl-copy">
       <span className="muted small">{label}</span>
       <div className="dl-copy-row">
-        <input type="text" readOnly value={value} onFocus={(e) => e.target.select()} aria-label={label} />
-        <button type="button" onClick={async () => { setDone(await copy(value)); setTimeout(() => setDone(false), 1800); }}>{done ? 'Copiado ✓' : 'Copiar'}</button>
+        <Input type="text" readOnly value={value} onFocus={(e) => e.target.select()} aria-label={label} />
+        <Button
+          variant="outline"
+          type="button"
+          onClick={async () => { setDone(await copy(value)); setTimeout(() => setDone(false), 1800); }}>{done ? 'Copiado ✓' : 'Copiar'}</Button>
       </div>
       {hint && <span className="muted small">{hint}</span>}
     </div>
@@ -105,14 +111,18 @@ function GateForm({ initial, onSaved, onCancel }) {
   }
 
   return (
-    <section className="dl-form">
+    <Panel className="dl-form">
       <h2>{editing ? 'Editar página' : 'Nueva página de descarga'}</h2>
       <form onSubmit={save}>
         <label className="field">
           Enlace del tema en SoundCloud
           <div className="dl-copy-row">
-            <input type="url" inputMode="url" required value={g.soundcloudUrl} placeholder="https://soundcloud.com/doblesmusic/tu-remix" onChange={(e) => set('soundcloudUrl')(e.target.value)} />
-            <button type="button" onClick={fetchInfo} disabled={!g.soundcloudUrl.trim() || Boolean(busy)}>{busy === 'info' ? 'Buscando…' : 'Traer título y carátula'}</button>
+            <Input type="url" inputMode="url" required value={g.soundcloudUrl} placeholder="https://soundcloud.com/doblesmusic/tu-remix" onChange={(e) => set('soundcloudUrl')(e.target.value)} />
+            <Button
+              variant="outline"
+              type="button"
+              onClick={fetchInfo}
+              disabled={!g.soundcloudUrl.trim() || Boolean(busy)}>{busy === 'info' ? 'Buscando…' : 'Traer título y carátula'}</Button>
           </div>
           <span className="muted small">Los botones de comentar, like y repost abren este tema; «Seguir» abre tu perfil.</span>
         </label>
@@ -121,31 +131,31 @@ function GateForm({ initial, onSaved, onCancel }) {
         <div className="dl-grid">
           <label className="field">
             Título
-            <input type="text" required maxLength={120} value={g.title} placeholder="Tema (Doble S Remix)" onChange={(e) => set('title')(e.target.value)} />
+            <Input type="text" required maxLength={120} value={g.title} placeholder="Tema (Doble S Remix)" onChange={(e) => set('title')(e.target.value)} />
           </label>
           <label className="field">
             Artista <span className="muted">(cómo firmas)</span>
-            <input type="text" maxLength={80} value={g.artist} placeholder="Doble S" onChange={(e) => set('artist')(e.target.value)} />
+            <Input type="text" maxLength={80} value={g.artist} placeholder="Doble S" onChange={(e) => set('artist')(e.target.value)} />
           </label>
         </div>
 
         <label className="field">
           Enlace del archivo
-          <input type="url" inputMode="url" required value={g.downloadUrl} placeholder="https://drive.google.com/…" onChange={(e) => set('downloadUrl')(e.target.value)} />
+          <Input type="url" inputMode="url" required value={g.downloadUrl} placeholder="https://drive.google.com/…" onChange={(e) => set('downloadUrl')(e.target.value)} />
           <span className="muted small">Google Drive, Dropbox o donde lo tengas, con acceso para cualquiera que tenga el enlace. No se muestra en la página: se abre al tocar «Descargar».</span>
         </label>
 
         <div className="dl-grid">
           <label className="field">
             Carátula <span className="muted">(enlace a la imagen, opcional)</span>
-            <input type="url" inputMode="url" value={g.artworkUrl} placeholder="https://…jpg" onChange={(e) => set('artworkUrl')(e.target.value)} />
+            <Input type="url" inputMode="url" value={g.artworkUrl} placeholder="https://…jpg" onChange={(e) => set('artworkUrl')(e.target.value)} />
           </label>
           {g.artworkUrl.startsWith('https://') && <img className="dl-art-preview" src={g.artworkUrl} alt="Vista previa de la carátula" />}
         </div>
 
         <label className="field">
           Texto bajo el título <span className="muted">(opcional)</span>
-          <input type="text" maxLength={500} value={g.description} placeholder={g.artist ? `Descarga gratis de ${g.artist}` : 'Descarga gratis'} onChange={(e) => set('description')(e.target.value)} />
+          <Input type="text" maxLength={500} value={g.description} placeholder={g.artist ? `Descarga gratis de ${g.artist}` : 'Descarga gratis'} onChange={(e) => set('description')(e.target.value)} />
         </label>
 
         <fieldset className="field">
@@ -160,7 +170,7 @@ function GateForm({ initial, onSaved, onCancel }) {
           {g.steps.comment && (
             <label className="field">
               Frase que invita a comentar
-              <input type="text" maxLength={160} value={g.commentPrompt} placeholder="Déjame un comentario con lo que te pareció. Los leo todos." onChange={(e) => set('commentPrompt')(e.target.value)} />
+              <Input type="text" maxLength={160} value={g.commentPrompt} placeholder="Déjame un comentario con lo que te pareció. Los leo todos." onChange={(e) => set('commentPrompt')(e.target.value)} />
             </label>
           )}
         </fieldset>
@@ -181,7 +191,7 @@ function GateForm({ initial, onSaved, onCancel }) {
           <summary>Más opciones</summary>
           <label className="field">
             Nombre del enlace <span className="muted">(…/d/<b>{g.slug || 'se-crea-del-titulo'}</b>)</span>
-            <input type="text" maxLength={60} value={g.slug} placeholder="se crea del título" onChange={(e) => set('slug')(e.target.value.toLowerCase().replace(/\s+/g, '-'))} />
+            <Input type="text" maxLength={60} value={g.slug} placeholder="se crea del título" onChange={(e) => set('slug')(e.target.value.toLowerCase().replace(/\s+/g, '-'))} />
           </label>
           <label className="check">
             <input type="checkbox" checked={g.enabled} onChange={(e) => set('enabled')(e.target.checked)} />
@@ -191,11 +201,15 @@ function GateForm({ initial, onSaved, onCancel }) {
 
         {error && <p className="error" role="alert">{error}</p>}
         <div className="actions">
-          <button className="primary" disabled={Boolean(busy)}>{busy === 'save' ? 'Guardando…' : editing ? 'Guardar cambios' : 'Crear página'}</button>
-          <button type="button" onClick={onCancel} disabled={busy === 'save'}>Cancelar</button>
+          <Button disabled={Boolean(busy)}>{busy === 'save' ? 'Guardando…' : editing ? 'Guardar cambios' : 'Crear página'}</Button>
+          <Button
+            variant="outline"
+            type="button"
+            onClick={onCancel}
+            disabled={busy === 'save'}>Cancelar</Button>
         </div>
       </form>
-    </section>
+    </Panel>
   );
 }
 
@@ -214,7 +228,7 @@ function GateCard({ gate, base, justCreated, onEdit, onToggle, onDelete, busy })
   const url = `${base}/d/${gate.slug}`;
   const [confirming, setConfirming] = useState(false);
   return (
-    <section className={`dl-card${gate.enabled ? '' : ' off'}`}>
+    <Panel className={`dl-card${gate.enabled ? '' : ' off'}`}>
       <div className="dl-card-head">
         {gate.artworkUrl ? <img src={gate.artworkUrl} alt="" /> : <div className="dl-art-empty" aria-hidden="true">♪</div>}
         <div className="dl-card-title">
@@ -243,19 +257,19 @@ function GateCard({ gate, base, justCreated, onEdit, onToggle, onDelete, busy })
       <CopyField label="Enlace para compartir (bio, historias)" value={url} />
 
       <div className="actions">
-        <a className="button" href={url} target="_blank" rel="noreferrer">Ver página ↗</a>
-        <button onClick={onEdit} disabled={busy}>Editar</button>
-        <button onClick={onToggle} disabled={busy}>{gate.enabled ? 'Pausar' : 'Activar'}</button>
+        <Button variant="outline" asChild><a href={url} target="_blank" rel="noreferrer">Ver página ↗</a></Button>
+        <Button variant="outline" onClick={onEdit} disabled={busy}>Editar</Button>
+        <Button variant="outline" onClick={onToggle} disabled={busy}>{gate.enabled ? 'Pausar' : 'Activar'}</Button>
         {confirming ? (
           <>
-            <button className="danger" onClick={onDelete} disabled={busy}>Sí, borrar</button>
-            <button onClick={() => setConfirming(false)} disabled={busy}>No</button>
+            <Button variant="destructive" onClick={onDelete} disabled={busy}>Sí, borrar</Button>
+            <Button variant="outline" onClick={() => setConfirming(false)} disabled={busy}>No</Button>
           </>
         ) : (
-          <button onClick={() => setConfirming(true)} disabled={busy}>Borrar</button>
+          <Button variant="outline" onClick={() => setConfirming(true)} disabled={busy}>Borrar</Button>
         )}
       </div>
-    </section>
+    </Panel>
   );
 }
 
@@ -313,17 +327,17 @@ function Fans() {
   if (!rows) return error ? <p className="error">{error}</p> : <Spinner hint="tus fans" />;
   const emails = rows.filter((r) => r.email).length;
   return (
-    <section>
+    <Panel>
       <div className="section-head">
         <h2>Fans <span className="muted">({fmt(rows.length)})</span></h2>
-        <button onClick={exportCsv} disabled={!shown.length}>Exportar CSV</button>
+        <Button variant="outline" onClick={exportCsv} disabled={!shown.length}>Exportar CSV</Button>
       </div>
       <p className="muted">
         Quienes comentaron tus reels y recibieron algo desde FlashReply, más quienes dejaron sus datos al descargar. {fmt(emails)} con correo.
         La app no lee tu bandeja de DMs, así que quien solo te escribió por mensaje no aparece.
       </p>
       <div className="dl-filters">
-        <input type="search" value={q} placeholder="Buscar por usuario o correo" onChange={(e) => setQ(e.target.value)} aria-label="Buscar fans" />
+        <Input type="search" value={q} placeholder="Buscar por usuario o correo" onChange={(e) => setQ(e.target.value)} aria-label="Buscar fans" />
         <select value={only} onChange={(e) => setOnly(e.target.value)} aria-label="Filtrar">
           <option value="all">Todos</option>
           <option value="email">Con correo</option>
@@ -353,9 +367,13 @@ function Fans() {
                   <td data-label="Última vez">{day(r.lastSeen)}</td>
                   <td className="dl-row-action">
                     {r.id && (confirm === r.id ? (
-                      <span className="dl-confirm"><button className="danger" onClick={() => remove(r.id)}>Borrar datos</button><button onClick={() => setConfirm('')}>No</button></span>
+                      <span className="dl-confirm"><Button variant="destructive" onClick={() => remove(r.id)}>Borrar datos</Button><Button variant="outline" onClick={() => setConfirm('')}>No</Button></span>
                     ) : (
-                      <button className="link" onClick={() => setConfirm(r.id)} title="Borra correo, Instagram y SoundCloud que dejó al descargar">Borrar</button>
+                      <Button
+                        variant="link"
+                        onClick={() => setConfirm(r.id)}
+                        title="Borra correo, Instagram y SoundCloud que dejó al descargar"
+                        className="h-auto p-0 text-xs">Borrar</Button>
                     ))}
                   </td>
                 </tr>
@@ -365,7 +383,7 @@ function Fans() {
           {shown.length > 500 && <p className="muted small pad">Se muestran 500 de {fmt(shown.length)}. Exporta el CSV para ver todos.</p>}
         </div>
       )}
-    </section>
+    </Panel>
   );
 }
 
@@ -410,10 +428,14 @@ export default function Downloads({ part }) {
 
   return (
     <div className="downloads">
-      {!part && <nav className="tabs dl-subtabs" aria-label="Descargas y fans">
-        <button className={view === 'pages' ? 'active' : ''} onClick={() => setView('pages')}>Páginas de descarga</button>
-        <button className={view === 'fans' ? 'active' : ''} onClick={() => setView('fans')}>Fans</button>
-      </nav>}
+      {!part && (
+        <Tabs value={view} onValueChange={setView} className="mt-2">
+          <TabsList aria-label="Descargas y fans">
+            <TabsTrigger value="pages">Páginas de descarga</TabsTrigger>
+            <TabsTrigger value="fans">Fans</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      )}
 
       {view === 'fans' && <Fans />}
 
@@ -430,16 +452,16 @@ export default function Downloads({ part }) {
               }}
             />
           ) : (
-            <section className="dl-intro">
+            <Panel className="dl-intro">
               <div className="section-head">
                 <h2>Páginas de descarga</h2>
-                <button className="primary" onClick={() => { setCreated(''); setEditing({}); }}>+ Nueva página</button>
+                <Button onClick={() => { setCreated(''); setEditing({}); }}>+ Nueva página</Button>
               </div>
               <p className="muted">
                 Cada remix tiene su página: primero invita a comentar, dar like o repostear en SoundCloud, y abajo está la descarga.
                 Mándala desde el botón del DM de tu reel. SoundCloud no permite exigir esos pasos, así que la descarga nunca se bloquea.
               </p>
-            </section>
+            </Panel>
           )}
           {error && <p className="error">{error}</p>}
           {!data && !error && <Spinner hint="tus páginas" />}
