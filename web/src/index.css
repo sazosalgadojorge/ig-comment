@@ -114,6 +114,9 @@
 /* Reinicio mínimo, solo para los elementos de shadcn/ui (los que llevan data-slot). */
 @layer base {
   [data-slot], [data-slot]::before, [data-slot]::after { box-sizing: border-box; border: 0 solid var(--ui-border); }
+  /* Sin el reinicio de Tailwind, un borde de utilidad (border, divide-y) sale del color del texto: que salga del tema. */
+  *, ::before, ::after { border-color: var(--ui-border); }
+  table[data-slot] { border-collapse: collapse; text-indent: 0; }
   button[data-slot], input[data-slot], textarea[data-slot] {
     margin: 0; padding: 0; font: inherit; color: inherit; background: transparent; letter-spacing: inherit;
   }
