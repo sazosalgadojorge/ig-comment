@@ -11,6 +11,7 @@ import { getAutomations, startAutomation, stopAutomation, stopAllAutomations, re
 import { getSettings, saveReel, removeReel, setLastMedia, saveSnapshots, sanitizeMedia, validMediaId } from './settings.js';
 import { getRules, getReposts, getCurrent, startRepost, getRepostMetrics, publicVideoPath } from './reposts.js';
 import { listPosts, createPost, cancelPost, retryPost, saveUpload, deleteUpload, mediaFilePath, startPublishScheduler } from './publish.js';
+import * as tiktok from './tiktok.js';
 import { getSchedule, saveSchedule, runScheduleNow, startScheduler } from './repostSchedule.js';
 import { mountGates } from './gateRoutes.js';
 import { getCompare, addAccount, removeAccount } from './compare.js';
@@ -91,6 +92,13 @@ app.get('/publish-media/:name', (req, res) => {
   res.sendFile(file, { headers: { 'Content-Type': PUBLISH_TYPES[req.params.name.split('.').pop()], 'Cache-Control': 'no-store' } }, (e) => {
     if (e && !res.headersSent) res.sendStatus(404);
   });
+});
+
+// Regreso desde TikTok al conectar la cuenta (la dirección que va en «Redirect URI» de la app de TikTok).
+// Va fuera de /api porque TikTok no trae la cookie de sesión: se acepta solo con el `state` que se creó
+// con sesión iniciada en /api/tiktok/connect.
+app.get('/tiktok/callback', async (req, res) => {
+  res.redirect(303, await tiktok.finishConnect(req.query));
 });
 
 // ---------- Sesión ----------
@@ -311,6 +319,11 @@ app.post('/api/reposts', wrap(async (req, res) => {
 }));
 
 app.get('/api/reposts/metrics', wrap(async (req, res) => res.json(await getRepostMetrics())));
+
+// ---------- TikTok (server/src/tiktok.js) ----------
+app.get('/api/tiktok', wrap(async (req, res) => res.json(await tiktok.getStatus())));
+app.post('/api/tiktok/connect', wrap(async (req, res) => res.json(tiktok.startConnect({ returnTo: req.body?.returnTo }))));
+app.post('/api/tiktok/disconnect', wrap(async (req, res) => res.json(await tiktok.disconnect())));
 
 // ---------- Publicar y programar (server/src/publish.js) ----------
 app.get('/api/publish', wrap(async (req, res) => res.json(await listPosts())));

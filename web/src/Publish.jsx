@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, apiServer, uploadFile } from './api.js';
+import { api, uploadFile } from './api.js';
 import { ArrowLeft, ArrowRight, Upload, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -17,6 +17,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { ErrorAlert, Loading, Notice } from '@/components/notice';
 import { useConfirm } from '@/components/confirm';
 import { cn } from '@/lib/utils';
+import { Thumb, fmtWhen, fromNow, localInput, readVideo, tomorrowAt7pm } from './publishShared.jsx';
+import TikTokComposer from './PublishTikTok.jsx';
 
 // Publicar y programar reels, fotos, carruseles e historias (server/src/publish.js).
 
@@ -26,7 +28,9 @@ const KINDS = {
   carousel: { label: 'Carrusel', hint: 'De 2 a 10 fotos o videos. Todos se recortan a la proporción del primero.', accept: 'image/*,video/mp4,video/quicktime,.mp4,.mov', multiple: true },
   story: { label: 'Historia', hint: 'Una foto o un video de hasta 60 segundos, vertical (9:16).', accept: 'image/*,video/mp4,video/quicktime,.mp4,.mov' },
 };
-const KIND_LABEL = { reel: 'Reel', image: 'Foto', carousel: 'Carrusel', story: 'Historia' };
+const KIND_LABEL = { reel: 'Reel', image: 'Foto', carousel: 'Carrusel', story: 'Historia', video: 'Video' };
+const NETWORK_LABEL = { instagram: 'Instagram', tiktok: 'TikTok' };
+const netOf = (p) => p.network || 'instagram';
 const STATUS = {
   scheduled: 'Programada', publishing: 'Publicando…', published: 'Publicada', failed: 'Falló', missed: 'No salió a su hora', canceled: 'Cancelada',
 };
@@ -34,33 +38,7 @@ const MAX_CAPTION = 2200;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_ITEMS = 10;
 
-const mediaUrl = (file) => `${apiServer || ''}/publish-media/${file}`;
-const thumbOf = (it) => it.preview || (it.file ? mediaUrl(it.file) : it.url);
 const hashtags = (t) => (t.match(/#[^\s#]+/g) || []).length;
-
-// «2026-12-21T19:00» en la zona del servidor, para el campo de fecha y hora.
-function localInput(ts, tz) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
-    timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).formatToParts(new Date(ts)).map((x) => [x.type, x.value]));
-  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
-}
-const tomorrowAt7pm = (tz) => `${localInput(Date.now() + 24 * 3600 * 1000, tz).slice(0, 10)}T19:00`;
-
-function fmtWhen(iso, tz) {
-  if (!iso) return '';
-  return new Intl.DateTimeFormat('es-CL', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-    .format(new Date(iso)).replace(/\.$/, '');
-}
-function fromNow(iso) {
-  const ms = Date.parse(iso) - Date.now();
-  if (ms <= 60 * 1000) return 'ahora';
-  const min = Math.round(ms / 60000);
-  if (min < 60) return `en ${min} min`;
-  const h = Math.round(min / 60);
-  if (h < 48) return `en ${h} h`;
-  return `en ${Math.round(h / 24)} días`;
-}
 
 // Lee tamaño o duración en el navegador, para avisar antes de subir lo que Instagram va a rechazar.
 function readImage(blob) {
@@ -70,17 +48,6 @@ function readImage(blob) {
     img.onload = () => resolve({ img, url, width: img.naturalWidth, height: img.naturalHeight });
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('No se pudo abrir la foto.')); };
     img.src = url;
-  });
-}
-function readVideo(blob) {
-  return new Promise((resolve) => {
-    const v = document.createElement('video');
-    const url = URL.createObjectURL(blob);
-    v.preload = 'metadata';
-    v.muted = true;
-    v.onloadedmetadata = () => resolve({ url, width: v.videoWidth, height: v.videoHeight, duration: v.duration });
-    v.onerror = () => resolve({ url }); // algunos formatos no se previsualizan; igual se pueden subir
-    v.src = url;
   });
 }
 
@@ -128,16 +95,6 @@ function review(kind, items, caption) {
     if (hashtags(caption) > 30) problems.push('Instagram permite hasta 30 hashtags.');
   }
   return problems;
-}
-
-function Thumb({ item }) {
-  const [broken, setBroken] = useState(false);
-  const src = thumbOf(item);
-  const box = 'size-12 shrink-0 rounded-md bg-muted object-cover';
-  if (!src || broken) return <div className={cn(box, 'grid place-items-center text-xs text-muted-foreground')}>{item.type === 'video' ? 'Video' : 'Foto'}</div>;
-  return item.type === 'video'
-    ? <video className={box} src={src} muted playsInline preload="metadata" onError={() => setBroken(true)} />
-    : <img className={box} src={src} alt="" loading="lazy" onError={() => setBroken(true)} />;
 }
 
 // Qué pasó con lo que se acaba de publicar o programar (se actualiza con la lista).
@@ -508,7 +465,7 @@ function PostsTable({ posts, tz, onAction, busy }) {
                   {first ? <Thumb item={p.status === 'published' || p.status === 'canceled' ? { type: p.thumb ? 'image' : first.type, url: p.thumb || first.url } : first} /> : <div className="size-12 shrink-0 rounded-md bg-muted" />}
                   <div className="min-w-0">
                     <div className="truncate font-medium">{p.caption ? p.caption.replace(/\s*\n+\s*/g, ' · ') : p.kind === 'story' ? 'Historia (sin texto)' : 'Sin descripción'}</div>
-                    <div className="text-xs text-muted-foreground">{KIND_LABEL[p.kind]}{p.kind === 'carousel' ? ` · ${p.items.length}` : ''}<span className="md:hidden"> · {whenText}</span></div>
+                    <div className="text-xs text-muted-foreground">{NETWORK_LABEL[netOf(p)]} · {KIND_LABEL[p.kind]}{p.kind === 'carousel' ? ` · ${p.items.length}` : ''}<span className="md:hidden"> · {whenText}</span></div>
                     {p.status === 'publishing' && p.step && <div className="text-xs text-muted-foreground">{p.step}</div>}
                     {p.error && <div className={cn('truncate text-xs', p.status === 'scheduled' ? 'text-muted-foreground' : 'text-destructive')} title={p.error}>{p.error}</div>}
                   </div>
@@ -541,6 +498,21 @@ export default function Publish({ me, part, onCreated }) {
   const [busy, setBusy] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [confirm, confirmDialog] = useConfirm();
+  // Instagram o TikTok. Al volver de conectar TikTok (?tiktok=…) se abre TikTok.
+  const [network, setNetworkState] = useState(() => {
+    if (/[?&]tiktok=/.test(window.location.search)) return 'tiktok';
+    try {
+      return localStorage.getItem('publish-network') === 'tiktok' ? 'tiktok' : 'instagram';
+    } catch {
+      return 'instagram';
+    }
+  });
+  const setNetwork = (n) => {
+    setNetworkState(n);
+    try {
+      localStorage.setItem('publish-network', n);
+    } catch {}
+  };
 
   const load = () => api.publishList().then((d) => { setInfo(d); setError(''); }).catch((e) => setError(e.message));
   useEffect(() => { load(); }, []);
@@ -557,8 +529,8 @@ export default function Publish({ me, part, onCreated }) {
       title: `¿Cancelar ${p.kind === 'story' ? 'la historia' : `el ${KIND_LABEL[p.kind].toLowerCase()}`} programado para el ${fmtWhen(p.scheduledAt, info.timeZone)}?`,
       confirmLabel: 'Cancelar publicación', destructive: true,
     }))) return;
-    if (action === 'retry' && !(await confirm(p.error?.includes('Revisa en Instagram')
-      ? { title: '¿Publicar de nuevo?', description: 'Puede que ya se haya publicado. Revísalo en Instagram antes: si ya salió, quedaría repetida.', confirmLabel: 'Publicar de nuevo' }
+    if (action === 'retry' && !(await confirm(p.error?.includes(`Revisa en ${NETWORK_LABEL[netOf(p)]}`)
+      ? { title: '¿Publicar de nuevo?', description: `Puede que ya se haya publicado. Revísalo en ${NETWORK_LABEL[netOf(p)]} antes: si ya salió, quedaría repetida.`, confirmLabel: 'Publicar de nuevo' }
       : { title: '¿Publicarla ahora?', confirmLabel: 'Publicar' }))) return;
     setBusy(true);
     try {
@@ -580,7 +552,16 @@ export default function Publish({ me, part, onCreated }) {
   return (
     <>
       {confirmDialog}
-      {part !== 'scheduled' && <Composer me={me} info={info} onCreated={() => { load(); onCreated?.(); }} />}
+      {part !== 'scheduled' && (
+        <Tabs value={network} onValueChange={setNetwork} className="mt-4">
+          <TabsList aria-label="Dónde publicar">
+            <TabsTrigger value="instagram">Instagram</TabsTrigger>
+            <TabsTrigger value="tiktok">TikTok</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      )}
+      {part !== 'scheduled' && network === 'instagram' && <Composer me={me} info={info} onCreated={() => { load(); onCreated?.(); }} />}
+      {part !== 'scheduled' && network === 'tiktok' && <TikTokComposer info={info} onCreated={() => { load(); onCreated?.(); }} />}
 
       {part !== 'new' && (
         <Card className="my-4">
