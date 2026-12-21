@@ -222,7 +222,7 @@ export default function TikTokComposer({ info, onCreated }) {
 
   if (!status) {
     return (
-      <Card className="my-4">
+      <Card className="page-section my-4">
         <CardContent>{statusError ? <ErrorAlert>{statusError}</ErrorAlert> : <Loading />}</CardContent>
       </Card>
     );
@@ -230,7 +230,7 @@ export default function TikTokComposer({ info, onCreated }) {
 
   if (!status.configured || !status.connected) {
     return (
-      <Card className="my-4">
+      <Card className="page-section my-4">
         {confirmDialog}
         <CardHeader>
           <CardTitle>Publicar en TikTok</CardTitle>
@@ -266,7 +266,7 @@ export default function TikTokComposer({ info, onCreated }) {
   );
 
   return (
-    <Card className="my-4">
+    <Card className="page-section my-4">
       {confirmDialog}
       <CardHeader>
         <CardTitle>Nueva publicación en TikTok</CardTitle>

@@ -5,7 +5,7 @@ import { Bar, BarChart, CartesianGrid, Cell, XAxis } from 'recharts';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Progress } from '@/components/ui/progress';
@@ -127,7 +127,7 @@ const shortDay = (date) => new Date(`${date}T12:00:00`).toLocaleDateString([], {
 
 function StatCard({ label, value, children }) {
   return (
-    <Card>
+    <Card className="gap-2 border-0 bg-muted/70 py-4">
       <CardHeader>
         <CardDescription>{label}</CardDescription>
         <CardTitle className="text-2xl tabular-nums">{value}</CardTitle>
@@ -161,12 +161,11 @@ export function MetricsView({ data }) {
       <p className="m-0 text-sm text-muted-foreground">
         @{data.account.username} · {fmt(data.account.followers)} seguidores hoy · últimos {data.range.days} días
         {' '}· actualizado {new Date(data.fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.
-        Si el alcance a quienes no te siguen es bajo, Instagram casi no te está mostrando a gente nueva y es difícil ganar seguidores.
       </p>
 
       <Diagnosis diagnosis={data.diagnosis} />
 
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-3 lg:grid-cols-3">
         <StatCard label="Alcance a quienes no te siguen" value={reach?.splitError ? '—' : pctText(reach?.nonFollowers, reach?.total)}>
           {reach?.splitError ? (
             <>
@@ -186,7 +185,7 @@ export function MetricsView({ data }) {
         </StatCard>
       </div>
 
-      <Card>
+      <Card className="page-section">
         <CardHeader>
           <CardTitle>Seguidores nuevos por día</CardTitle>
           {daily.length > 0 && (
@@ -208,7 +207,7 @@ export function MetricsView({ data }) {
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="page-section">
         <CardHeader>
           <CardTitle>Mejor hora para publicar</CardTitle>
           {hours.length > 0 && (
@@ -234,7 +233,7 @@ export function MetricsView({ data }) {
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="page-section">
         <CardHeader>
           <CardTitle>De dónde son tus seguidores</CardTitle>
           {shares && <CardDescription>España: {shares.spain}% · Europa: {shares.europe}% de los países que muestra Meta (los 45 principales).</CardDescription>}
@@ -295,20 +294,14 @@ export default function AccountMetrics() {
 
   return (
     <div className="my-4 grid gap-4">
-      <Card>
-        <CardHeader>
-          <CardTitle>Métricas de la cuenta</CardTitle>
-          <CardDescription>Alcance, seguidores, mejor hora para publicar y de dónde es tu audiencia.</CardDescription>
-          <CardAction><Button variant="outline" size="sm" onClick={() => load(days, true)} disabled={loading}>{loading ? 'Cargando…' : 'Actualizar'}</Button></CardAction>
-        </CardHeader>
-        <CardContent>
+      <div className="flex flex-wrap items-center justify-between gap-2">
           <Tabs value={String(days)} onValueChange={(v) => setDays(Number(v))}>
             <TabsList aria-label="Período">
               {PERIODS.map((p) => <TabsTrigger key={p} value={String(p)} disabled={loading}>{p} días</TabsTrigger>)}
             </TabsList>
           </Tabs>
-        </CardContent>
-      </Card>
+          <Button variant="outline" size="sm" onClick={() => load(days, true)} disabled={loading}>{loading ? 'Cargando…' : 'Actualizar'}</Button>
+      </div>
 
       <ErrorAlert>{error}</ErrorAlert>
       {!data && loading && <Loading>Pidiendo tus métricas a Instagram…</Loading>}

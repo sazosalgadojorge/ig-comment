@@ -16,10 +16,10 @@ export default function Settings({ me, status, onExport, onBackup, onImport, onL
 
   return (
     <div className="mt-4 grid gap-4">
-      <Card>
+      <Card className="page-section">
         <CardHeader>
           <CardTitle>Conexión con Meta</CardTitle>
-          <CardDescription>Si falta el permiso de métricas, Medir › Tu cuenta muestra qué revisar del token.</CardDescription>
+          <CardDescription>Estado de la cuenta y los avisos de historias.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
           <div className="flex items-start gap-2 text-sm">
@@ -34,10 +34,10 @@ export default function Settings({ me, status, onExport, onBackup, onImport, onL
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="page-section">
         <CardHeader>
           <CardTitle>Registro de envíos</CardTitle>
-          <CardDescription>Guarda a quién ya se le mandó DM, para no repetir. Descarga un respaldo de vez en cuando.</CardDescription>
+          <CardDescription>El registro permite evitar envíos duplicados.</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={onExport}>Exportar envíos (CSV)</Button>
@@ -52,7 +52,7 @@ export default function Settings({ me, status, onExport, onBackup, onImport, onL
       </Card>
 
       {onLogout && (
-        <Card>
+        <Card className="page-section">
           <CardHeader>
             <CardTitle>Sesión</CardTitle>
             <CardDescription>{me ? `Iniciada como @${me.username}` : 'Sesión iniciada'}</CardDescription>

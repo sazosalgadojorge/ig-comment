@@ -1,9 +1,11 @@
+import { ActionsMenu } from '@/components/workspace';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { ArrowDown } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ErrorAlert, Loading, Notice } from '@/components/notice';
 import { useConfirm } from '@/components/confirm';
@@ -99,26 +101,19 @@ export default function Compare() {
   rows.sort((a, b) => (value(b) ?? -Infinity) - (value(a) ?? -Infinity));
 
   return (
-    <Card className="my-4">
+    <Card className="page-section my-4">
       {confirmDialog}
-      <CardHeader>
-        <CardTitle>Comparar cuentas</CardTitle>
-        <CardDescription>
-          Tus números públicos al lado de otros DJs o productores. Solo funciona con cuentas profesionales (Business o Creator)
-          y muestra lo que cualquiera ve en su perfil, no su alcance ni su audiencia.
-        </CardDescription>
-      </CardHeader>
       <CardContent className="grid gap-4">
+        <p className="text-sm text-muted-foreground">Compara las métricas públicas de cuentas profesionales de Instagram.</p>
         {mode && !mode.ok && (
           <Notice title="Con tu token actual no se puede comparar">
             {mode.message} El resto de la app sigue funcionando igual. Puedes ir armando la lista: los números aparecen cuando el token esté listo.
             Los pasos están en el README, en «Comparar cuentas».
           </Notice>
         )}
-        {mode?.mock && <p className="m-0 text-sm text-muted-foreground">Datos simulados (MOCK_META=1).</p>}
         <ErrorAlert>{error}</ErrorAlert>
 
-        <form className="flex flex-wrap gap-2" onSubmit={add}>
+        <form className="flex flex-wrap gap-2 [&_input]:basis-48" onSubmit={add}>
           <Input
             type="text"
             className="min-w-0 flex-1"
@@ -169,7 +164,9 @@ export default function Compare() {
                   ))}
                   <TableCell className="hidden lg:table-cell"><Spark list={data.history?.[r.username]} /></TableCell>
                   <TableCell className="text-right">
-                    {!r.own && <Button variant="ghost" size="sm" onClick={() => remove(r.username)} disabled={busy === `rm:${r.username}`}>Quitar</Button>}
+                    {!r.own && <ActionsMenu label={`Acciones de @${r.username}`} disabled={busy === `rm:${r.username}`}>
+                      <DropdownMenuItem variant="destructive" onSelect={() => remove(r.username)}>Quitar de la lista</DropdownMenuItem>
+                    </ActionsMenu>}
                   </TableCell>
                 </TableRow>
               ))}
@@ -177,11 +174,12 @@ export default function Compare() {
           </Table>
         )}
         {rows.length > 0 && mode?.ok && (
-          <p className="m-0 text-sm text-muted-foreground">
+          <details className="text-sm text-muted-foreground">
+            <summary className="mb-2">Cómo se calculan las métricas</summary>
             Promedios de las últimas 25 publicaciones de cada cuenta. «7 días», «30 días» y la tendencia salen de una foto por día
             que se guarda al abrir esta pestaña, así que se llenan con el uso. Los números se renuevan cada 30 minutos para no gastar
             el límite de consultas de Meta. Si una cuenta oculta los me gusta, su interacción queda en blanco.
-          </p>
+          </details>
         )}
       </CardContent>
     </Card>

@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
@@ -16,8 +17,8 @@ import { useConfirm } from '@/components/confirm';
 
 const METRIC_NAMES = { views: 'Vistas', reach: 'Alcance', likes: 'Me gusta', comments: 'Comentarios', shares: 'Compartidos', saved: 'Guardados' };
 const GRADUATION = {
-  MANUAL: 'Tú decides en la app de Instagram si se comparte con tus seguidores',
-  SS_PERFORMANCE: 'Instagram lo comparte con tus seguidores solo si le va bien',
+  MANUAL: 'Decidir en Instagram',
+  SS_PERFORMANCE: 'Compartir si tiene buen rendimiento',
 };
 const STATUS = { publishing: 'publicando…', published: 'publicado', failed: 'falló' };
 
@@ -91,7 +92,7 @@ function Schedule({ reels, repostIds, onRan }) {
     if (next.enabled && !next.dryRun && !(s.enabled && !s.dryRun) && !(await confirm({
       title: '¿Activar la resubida diaria real?',
       description: `Se publicará un reel de prueba REAL cada día a las ${next.time}, tomado de tu cola.`,
-      confirmLabel: 'Activar', destructive: true,
+      confirmLabel: 'Activar',
     }))) return;
     setBusy('save');
     setError('');
@@ -109,7 +110,7 @@ function Schedule({ reels, repostIds, onRan }) {
     if (!s.dryRun && !(await confirm({
       title: '¿Publicar ahora de verdad?',
       description: 'Modo prueba desactivado: si un reel de la cola cumple las reglas, se publicará DE VERDAD ahora y cuenta como la resubida de hoy.',
-      confirmLabel: 'Seguir', destructive: true,
+      confirmLabel: 'Seguir',
     }))) return;
     setBusy('run');
     setError('');
@@ -127,13 +128,12 @@ function Schedule({ reels, repostIds, onRan }) {
   const available = reels.filter((m) => !repostIds.has(m.id) && !s.queue.includes(m.id));
 
   return (
-    <Card className="my-4">
+    <Card className="page-section my-4">
       {confirmDialog}
       <CardHeader>
         <CardTitle>Resubida automática diaria</CardTitle>
         <CardDescription>
-          Una vez al día toma el primer reel de la cola que las reglas de arriba permitan y lo resube como reel de prueba con
-          un gancho de tu lista + la descripción original. Cada reel usa un gancho distinto cada vez y, al publicarse, pasa al final de la cola.
+          Cada día se publica el primer reel disponible con un gancho distinto y pasa al final de la cola.
           {s.next && <> Próxima: {s.next} ({s.timeZone}).</>}
         </CardDescription>
         <CardAction><Badge variant={!s.enabled ? 'outline' : s.dryRun ? 'secondary' : 'default'}>{s.enabled ? (s.dryRun ? 'Activa (prueba)' : 'Activa') : 'Apagada'}</Badge></CardAction>
@@ -141,12 +141,12 @@ function Schedule({ reels, repostIds, onRan }) {
       <CardContent className="grid gap-6">
         <ErrorAlert>{error}</ErrorAlert>
 
-        <div className="grid gap-4 sm:grid-cols-[auto_1fr]">
+        <div className="grid min-w-0 gap-4 sm:grid-cols-[auto_minmax(0,1fr)]">
           <div className="grid gap-2">
             <Label htmlFor="repost-time">Hora</Label>
             <Input id="repost-time" type="time" className="w-32" value={s.time} onChange={(e) => change('time', e.target.value)} />
           </div>
-          <div className="grid gap-2">
+          <div className="grid min-w-0 gap-2">
             <Label htmlFor="repost-graduation">Paso a seguidores</Label>
             <Select value={s.graduation} onValueChange={(v) => change('graduation', v)}>
               <SelectTrigger id="repost-graduation" className="w-full"><SelectValue /></SelectTrigger>
@@ -164,10 +164,10 @@ function Schedule({ reels, repostIds, onRan }) {
         <div className="grid gap-2">
           <Label htmlFor="repost-hooks">Ganchos</Label>
           <Textarea id="repost-hooks" rows={4} value={hooksText} placeholder={'Nadie habla de esto 👀\nGuarda esto para después'} onChange={(e) => { setHooksText(e.target.value); setDirty(true); }} />
-          <p className="m-0 text-sm text-muted-foreground">Uno por línea; van como primera línea antes de la descripción original.</p>
+          <p className="m-0 text-sm text-muted-foreground">Escribe uno por línea. Se agrega antes de la descripción original.</p>
         </div>
 
-        <div className="grid gap-2">
+        <div className="grid min-w-0 gap-2">
           <Label>Cola ({s.queue.length} reels, en orden)</Label>
           {s.queue.length > 0 && (
             <Table>
@@ -190,7 +190,7 @@ function Schedule({ reels, repostIds, onRan }) {
           )}
           <div className="flex flex-wrap gap-2">
             <Select value={add} onValueChange={setAdd}>
-              <SelectTrigger className="w-full sm:w-96" aria-label="Agregar un reel a la cola"><SelectValue placeholder="Agregar un reel a la cola…" /></SelectTrigger>
+              <SelectTrigger className="w-full min-w-0 sm:w-72" aria-label="Agregar un reel a la cola"><SelectValue placeholder="Agregar un reel a la cola…" /></SelectTrigger>
               <SelectContent>
                 {available.map((m) => (
                   <SelectItem key={m.id} value={m.id}>{new Date(m.timestamp).toLocaleDateString()} · {(m.caption || '(sin texto)').slice(0, 60)}</SelectItem>
@@ -217,8 +217,8 @@ function Schedule({ reels, repostIds, onRan }) {
       <CardFooter className="flex-wrap gap-2">
         <Button variant="outline" onClick={() => save()} disabled={Boolean(busy) || !dirty}>{busy === 'save' ? 'Guardando…' : 'Guardar cambios'}</Button>
         {s.enabled
-          ? <Button variant={s.dryRun ? 'outline' : 'destructive'} onClick={() => save({ enabled: false })} disabled={Boolean(busy)}>Apagar</Button>
-          : <Button variant={s.dryRun ? 'default' : 'destructive'} onClick={() => save({ enabled: true })} disabled={Boolean(busy) || !s.queue.length || !hooks.length}>{s.dryRun ? 'Activar en modo prueba' : 'Activar (publica de verdad)'}</Button>}
+          ? <Button variant="outline" onClick={() => save({ enabled: false })} disabled={Boolean(busy)}>Apagar</Button>
+          : <Button onClick={() => save({ enabled: true })} disabled={Boolean(busy) || !s.queue.length || !hooks.length}>{s.dryRun ? 'Activar en modo prueba' : 'Activar (publica de verdad)'}</Button>}
         <Button variant="outline" onClick={runNow} disabled={Boolean(busy) || !s.queue.length || !hooks.length}>{busy === 'run' ? 'Revisando…' : 'Probar ahora'}</Button>
       </CardFooter>
     </Card>
@@ -310,7 +310,7 @@ export default function Reposts({ part }) {
     if (!dryRun && !(await confirm({
       title: '¿Publicar el reel de prueba?',
       description: 'Se publicará un reel de prueba REAL en tu cuenta. Lo verán primero personas que no te siguen.',
-      confirmLabel: 'Publicar', destructive: true,
+      confirmLabel: 'Publicar',
     }))) return;
     setBusy(true);
     try {
@@ -334,100 +334,110 @@ export default function Reposts({ part }) {
     <>
       {confirmDialog}
       {showRepost && (
-        <Card className="my-4">
-          <CardHeader>
-            <CardTitle>Resubir como reel de prueba</CardTitle>
-            <CardDescription>
-              El reel se sube de nuevo como reel de prueba: Instagram lo muestra primero solo a personas que no te siguen,
-              así tus seguidores no ven contenido repetido. Lo que logre cada resubida (vistas, alcance, me gusta) lo ves sumado en Medir › Publicaciones.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-6">
-            {rules && (
-              <ul className="m-0 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-                <li>Máximo {rules.maxPerDay} resubidas cada 24 h y al menos {rules.minGapHours} h entre una y otra.</li>
-                <li>Solo reels con más de {rules.minAgeDays} días, para no competir con su primera vuelta.</li>
-                <li>El mismo reel, como mucho {rules.maxPerOriginal} veces y cada {rules.cooldownDays} días.</li>
-                <li>La descripción tiene que ser distinta a la original y a las resubidas anteriores (cambia el gancho de la primera línea).</li>
+        <Tabs defaultValue="now" className="mt-4">
+          <TabsList variant="line" aria-label="Tipo de resubida">
+            <TabsTrigger value="now">Una vez</TabsTrigger>
+            <TabsTrigger value="schedule">Automática</TabsTrigger>
+          </TabsList>
+          {rules && (
+            <details className="mt-3 text-sm text-muted-foreground">
+              <summary>Requisitos para resubir un reel</summary>
+              <ul className="mt-2 list-disc space-y-1 pl-5">
+                <li>Máximo {rules.maxPerDay} resubidas cada 24 h, separadas por al menos {rules.minGapHours} h.</li>
+                <li>El reel debe tener más de {rules.minAgeDays} días.</li>
+                <li>Un mismo reel se puede resubir hasta {rules.maxPerOriginal} veces, cada {rules.cooldownDays} días.</li>
+                <li>Usa una descripción distinta de la original y de las resubidas anteriores.</li>
               </ul>
-            )}
-            <ErrorAlert>{error}</ErrorAlert>
+            </details>
+          )}
+          <TabsContent value="now" forceMount className="data-[state=inactive]:hidden">
+            <Card className="page-section my-4">
+              <CardHeader>
+                <CardTitle>Resubir como reel de prueba</CardTitle>
+                <CardDescription>
+                  Instagram lo mostrará primero a personas que no te siguen.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-6">
+                <ErrorAlert>{error}</ErrorAlert>
 
-            <div className="grid gap-2">
-              <Label htmlFor="repost-original">Reel original</Label>
-              <Select value={originalId} onValueChange={choose} disabled={running}>
-                <SelectTrigger id="repost-original" className="w-full"><SelectValue placeholder="Selecciona un reel…" /></SelectTrigger>
-                <SelectContent>
-                  {reels.map((m) => (
-                    <SelectItem key={m.id} value={m.id} disabled={repostIds.has(m.id)}>
-                      {new Date(m.timestamp).toLocaleDateString()} · {repostIds.has(m.id) ? '(resubida) ' : ''}{(m.caption || '(sin texto)').slice(0, 60)}
-                    </SelectItem>
+                <div className="grid gap-2">
+                  <Label htmlFor="repost-original">Reel original</Label>
+                  <Select value={originalId} onValueChange={choose} disabled={running}>
+                    <SelectTrigger id="repost-original" className="w-full"><SelectValue placeholder="Selecciona un reel…" /></SelectTrigger>
+                    <SelectContent>
+                      {reels.map((m) => (
+                        <SelectItem key={m.id} value={m.id} disabled={repostIds.has(m.id)}>
+                          {new Date(m.timestamp).toLocaleDateString()} · {repostIds.has(m.id) ? '(resubida) ' : ''}{(m.caption || '(sin texto)').slice(0, 60)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {original?.permalink && <div><Button variant="outline" size="sm" asChild><a href={original.permalink} target="_blank" rel="noreferrer">Ver original en Instagram</a></Button></div>}
+                </div>
+
+                {original && (
+                  <>
+                    <div className="grid gap-2">
+                      <Label htmlFor="repost-caption">Descripción nueva ({caption.length}/2200)</Label>
+                      <Textarea id="repost-caption" rows={5} maxLength={2200} value={caption} onChange={(e) => setCaption(e.target.value)} disabled={running} />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="repost-thumb">Portada: segundo del video (opcional)</Label>
+                      <Input id="repost-thumb" type="text" inputMode="decimal" className="w-32" value={thumb} placeholder="p. ej. 2.5" onChange={(e) => setThumb(e.target.value.replace(',', '.'))} disabled={running} />
+                      <p className="m-0 text-sm text-muted-foreground">Usar otro cuadro que el original ayuda a que no se vea igual.</p>
+                    </div>
+                    <div className="grid gap-3">
+                      <Label>¿Cuándo lo ven tus seguidores?</Label>
+                      <RadioGroup value={graduation} onValueChange={setGraduation} disabled={running}>
+                        {Object.entries(GRADUATION).map(([k, label]) => (
+                          <div key={k} className="flex items-center gap-3">
+                            <RadioGroupItem id={`grad-${k}`} value={k} />
+                            <Label htmlFor={`grad-${k}`} className="font-normal">{label}{k === 'MANUAL' && ' (recomendado)'}</Label>
+                          </div>
+                        ))}
+                      </RadioGroup>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <Switch id="repost-now-dry" checked={dryRun} onCheckedChange={setDryRun} disabled={running} />
+                      <Label htmlFor="repost-now-dry">Modo prueba (revisa las reglas sin publicar nada)</Label>
+                    </div>
+                    <div>
+                      <Button onClick={submit} disabled={busy || running}>{dryRun ? 'Revisar' : 'Publicar reel de prueba'}</Button>
+                    </div>
+                  </>
+                )}
+
+                {preview && (
+                  <Notice title="Todo en orden: se puede resubir">
+                    {preview.limit?.total ? `Publicaciones por API en las últimas 24 h: ${preview.limit.used}/${preview.limit.total}. ` : ''}Quita el Modo prueba para publicarlo.
+                  </Notice>
+                )}
+                {current && (current.status === 'error'
+                  ? <ErrorAlert title={current.step}>{current.error}</ErrorAlert>
+                  : (
+                    <Notice title={current.step}>
+                      {current.status === 'running' && 'Puede tardar unos minutos. '}
+                      {current.error}
+                      {current.permalink && <a href={current.permalink} target="_blank" rel="noreferrer" className="underline">Ver reel de prueba</a>}
+                    </Notice>
                   ))}
-                </SelectContent>
-              </Select>
-              {original?.permalink && <div><Button variant="outline" size="sm" asChild><a href={original.permalink} target="_blank" rel="noreferrer">Ver original en Instagram</a></Button></div>}
-            </div>
-
-            {original && (
-              <>
-                <div className="grid gap-2">
-                  <Label htmlFor="repost-caption">Descripción nueva ({caption.length}/2200)</Label>
-                  <Textarea id="repost-caption" rows={5} maxLength={2200} value={caption} onChange={(e) => setCaption(e.target.value)} disabled={running} />
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="repost-thumb">Portada: segundo del video (opcional)</Label>
-                  <Input id="repost-thumb" type="text" inputMode="decimal" className="w-32" value={thumb} placeholder="p. ej. 2.5" onChange={(e) => setThumb(e.target.value.replace(',', '.'))} disabled={running} />
-                  <p className="m-0 text-sm text-muted-foreground">Usar otro cuadro que el original ayuda a que no se vea igual.</p>
-                </div>
-                <div className="grid gap-3">
-                  <Label>¿Cuándo lo ven tus seguidores?</Label>
-                  <RadioGroup value={graduation} onValueChange={setGraduation} disabled={running}>
-                    {Object.entries(GRADUATION).map(([k, label]) => (
-                      <div key={k} className="flex items-center gap-3">
-                        <RadioGroupItem id={`grad-${k}`} value={k} />
-                        <Label htmlFor={`grad-${k}`} className="font-normal">{label}{k === 'MANUAL' && ' (recomendado)'}</Label>
-                      </div>
-                    ))}
-                  </RadioGroup>
-                </div>
-                <div className="flex items-center gap-3">
-                  <Switch id="repost-now-dry" checked={dryRun} onCheckedChange={setDryRun} disabled={running} />
-                  <Label htmlFor="repost-now-dry">Modo prueba (revisa las reglas sin publicar nada)</Label>
-                </div>
-                <div>
-                  <Button variant={dryRun ? 'default' : 'destructive'} onClick={submit} disabled={busy || running}>{dryRun ? 'Revisar' : 'Publicar reel de prueba'}</Button>
-                </div>
-              </>
-            )}
-
-            {preview && (
-              <Notice title="Todo en orden: se puede resubir">
-                {preview.limit?.total ? `Publicaciones por API en las últimas 24 h: ${preview.limit.used}/${preview.limit.total}. ` : ''}Quita el Modo prueba para publicarlo.
-              </Notice>
-            )}
-            {current && (current.status === 'error'
-              ? <ErrorAlert title={current.step}>{current.error}</ErrorAlert>
-              : (
-                <Notice title={current.step}>
-                  {current.status === 'running' && 'Puede tardar unos minutos. '}
-                  {current.error}
-                  {current.permalink && <a href={current.permalink} target="_blank" rel="noreferrer" className="underline">Ver reel de prueba</a>}
-                </Notice>
-              ))}
-            {current?.status === 'running' && <Loading>Publicando…</Loading>}
-            <p className="m-0 text-sm text-muted-foreground">
-              Si Meta no puede descargar el video original, el servidor lo ofrece él mismo por un momento; para eso necesita la variable PUBLIC_URL
-              {data && (data.publicUrl ? ' (configurada).' : ' (no está configurada).')}
-              {' '}Los reels con música de la biblioteca de Instagram pueden no traer el audio.
-            </p>
-          </CardContent>
-        </Card>
+                {current?.status === 'running' && <Loading>Publicando…</Loading>}
+                <details className="text-sm text-muted-foreground">
+                  <summary>Disponibilidad del video y el audio</summary>
+                  <p className="mt-2">La música de la biblioteca de Instagram puede perderse. Si Meta no puede descargar el video, el servidor puede ofrecerlo temporalmente con PUBLIC_URL{data && (data.publicUrl ? ' (configurada)' : ' (sin configurar)')}.</p>
+                </details>
+              </CardContent>
+            </Card>
+          </TabsContent>
+          <TabsContent value="schedule" forceMount className="data-[state=inactive]:hidden">
+            <Schedule reels={reels} repostIds={repostIds} onRan={() => refresh().catch(() => {})} />
+          </TabsContent>
+        </Tabs>
       )}
 
-      {showRepost && <Schedule reels={reels} repostIds={repostIds} onRan={() => refresh().catch(() => {})} />}
-
       {showMetrics && (
-        <Card className="my-4">
+        <Card className="page-section my-4">
           <CardHeader>
             <CardTitle>Cuánto suman las resubidas</CardTitle>
             <CardDescription>Las métricas se guardan 10 minutos; Meta puede tardar en actualizarlas.</CardDescription>
@@ -460,7 +470,7 @@ export default function Reposts({ part }) {
       )}
 
       {showRepost && data?.entries.length > 0 && (
-        <Card className="my-4">
+        <Card className="page-section my-4">
           <CardHeader><CardTitle>Historial de resubidas</CardTitle></CardHeader>
           <CardContent>
             <Table>

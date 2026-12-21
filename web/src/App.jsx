@@ -11,8 +11,10 @@ import { AppSidebar, BottomNav, SubNav } from './Nav.jsx';
 import { SidebarProvider, SidebarInset, SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { X, ArrowLeft, Plus, Info, AlertCircle, MoreHorizontal, Zap, Send, Clock3, ExternalLink } from 'lucide-react';
-import { SCREENS, groupOf, screenFromHash, hashFor } from './nav.js';
+import { ActionsMenu, FlowStep } from '@/components/workspace';
+import { MessagePreview } from '@/components/MessagePreview';
+import { X, ArrowLeft, Plus, Info, AlertCircle, Zap, Send, Clock3, ExternalLink, MessageCircle, MessagesSquare, Clapperboard, ChevronDown, Trash2, Square, Check, FlaskConical } from 'lucide-react';
+import { SCREENS, screenFromHash, hashFor } from './nav.js';
 import { Spinner, StatusBar } from './Flash.jsx';
 import { audience, draftMessages, testedRule } from './reelDelivery.js';
 import { matchesKeywords } from '../../server/src/keywords.js';
@@ -23,7 +25,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Checkbox } from '@/components/ui/checkbox';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
@@ -72,7 +74,7 @@ function Presets({ presets, list, onPick, disabled }) {
   const same = (p) => p.length === list.length && p.every((t, i) => t === list[i]);
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="text-sm text-muted-foreground">Listas rápidas:</span>
+      <span className="text-xs text-muted-foreground">Plantillas</span>
       {presets.map(([name, p]) => (
         <Button key={name} size="sm" variant={same(p) ? 'secondary' : 'outline'} aria-pressed={same(p)} onClick={() => onPick(p)} disabled={disabled}>{name}</Button>
       ))}
@@ -99,7 +101,6 @@ const eligibleIn = (mode) => (c) => (mode === 'reply' ? !c.replied : c.eligible)
 // Enlace web al comentario a partir del permalink de la publicación.
 const commentUrl = (permalink, id) => (permalink ? `${permalink.replace(/\/?$/, '/')}c/${id}/` : '');
 
-const fill = (t, username) => t.replaceAll('{username}', username || 'usuario');
 const time = (iso) => (iso ? new Date(iso).toLocaleTimeString() : '—');
 
 function toCsv(rows) {
@@ -228,18 +229,22 @@ function PostCard({ m, auto, configured, disabled, onPick }) {
 // Miniatura de la publicación: en reels es `thumbnail_url`; `media_url` de un video es el mp4, no sirve como imagen.
 const thumbOf = (m) => m.thumbnail_url || (m.media_type !== 'VIDEO' ? m.media_url : null);
 
-// Estado del automático de un reel, como etiqueta: roja si envía de verdad.
 function AutoBadge({ a }) {
-  if (a?.status === 'running') return a.dryRun ? <Badge variant="secondary">En prueba</Badge> : <Badge variant="destructive">Activo</Badge>;
-  if (a?.status === 'error') return <Badge variant="destructive">Detenido por error</Badge>;
-  return <Badge variant="outline">Apagado</Badge>;
+  if (a?.status === 'error') return <Badge variant="destructive">Error</Badge>;
+  if (a?.status !== 'running') return <span className="text-xs text-muted-foreground">Inactivo</span>;
+  return (
+    <Badge variant="secondary" className="gap-1.5">
+      <span className={cn('size-1.5 rounded-full', a.dryRun ? 'bg-muted-foreground' : 'bg-emerald-500')} />
+      {a.dryRun ? 'En prueba' : 'Activo'}
+    </Badge>
+  );
 }
 
 // Miniatura; si Instagram ya venció el enlace, nada (el texto basta para reconocerlo).
 function Thumb({ m, onError }) {
   const [broken, setBroken] = useState(''); // las miniaturas de Instagram vencen con el tiempo
   const src = m && thumbOf(m);
-  if (!src || broken === src) return <div className="size-10 shrink-0 rounded-md bg-muted" />;
+  if (!src || broken === src) return <div className="grid size-10 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground"><Clapperboard className="size-4" /></div>;
   return <img src={src} alt="" referrerPolicy="no-referrer" className="size-10 shrink-0 rounded-md object-cover" onError={() => { setBroken(src); onError?.(); }} />;
 }
 
@@ -252,10 +257,9 @@ function ReelsTable({ ids, reels, autos, mediaById, stopping, disabled, onOpen, 
   const active = ids.filter(running);
   const sorted = [...active, ...ids.filter((id) => !running(id))];
   return (
-    <Card id="reels" className="my-4">
+    <Card id="reels" className="page-section my-4">
       <CardHeader>
-        <CardTitle>Tus reels</CardTitle>
-        <CardDescription className="col-span-full">Abre una publicación para editar sus respuestas o ver la actividad.</CardDescription>
+        <CardTitle>Tus reels <span className="ml-1 text-sm font-normal text-muted-foreground">{ids.length}</span></CardTitle>
         {active.length > 1 && (
           <CardAction className="row-span-1">
             <Button size="sm" variant="outline" disabled={Boolean(stopping)} onClick={onStopAll}>
@@ -270,7 +274,8 @@ function ReelsTable({ ids, reels, autos, mediaById, stopping, disabled, onOpen, 
             <TableRow>
               <TableHead>Reel</TableHead>
               <TableHead>Automático</TableHead>
-              <TableHead className="hidden md:table-cell">Enviados</TableHead>
+              <TableHead className="hidden lg:table-cell">Próxima revisión</TableHead>
+              <TableHead className="hidden text-right md:table-cell">Respuestas</TableHead>
               <TableHead className="text-right"><span className="sr-only">Acciones</span></TableHead>
             </TableRow>
           </TableHeader>
@@ -278,36 +283,43 @@ function ReelsTable({ ids, reels, autos, mediaById, stopping, disabled, onOpen, 
             {sorted.map((id) => {
               const m = mediaById(id);
               const a = autoOf(id);
+              const title = m ? m.caption || '(sin texto)' : `Publicación ${id}`;
+              const next = running(id) && a.nextCheck ? time(a.nextCheck) : '';
               const err = a?.status === 'error' ? a.error : a?.status === 'running' ? a.lastError : '';
               return (
                 <TableRow key={id} className="max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:items-center max-sm:py-2">
                   <TableCell className="w-full max-sm:col-span-2 max-sm:px-0 sm:max-w-0">
-                    <div className="flex items-center gap-3">
+                    <button type="button" className="group flex w-full min-w-0 items-center gap-3 rounded-md text-left disabled:opacity-60" disabled={disabled} onClick={() => onOpen(id)}>
                       <Thumb m={m} onError={onThumbError} />
                       <div className="min-w-0">
-                        <div className="truncate font-medium" title={m?.caption || undefined}>{m ? m.caption || '(sin texto)' : `Publicación ${id}`}</div>
+                        <div className="truncate font-medium group-hover:underline" title={title}>{title}</div>
                         {err
                           ? <div className="truncate text-xs text-destructive" title={err}>{err}</div>
                           : <div className="truncate text-xs text-muted-foreground">
                               {!reels[id] ? 'Sin configuración guardada' : (running(id) ? a.mode : reels[id].mode) === 'reply' ? 'Respuesta pública' : 'DM'}
-                              {a?.status === 'running' && a.nextCheck && ` · próxima revisión ${time(a.nextCheck)}`}
+                              {next && <span className="lg:hidden"> · {next}</span>}
                             </div>}
                       </div>
-                    </div>
+                    </button>
                   </TableCell>
                   <TableCell className="max-sm:px-0"><AutoBadge a={a} /></TableCell>
-                  <TableCell className="hidden md:table-cell">{a ? `${a.sent}${a.failed ? ` (${a.failed} fallidos)` : ''}` : '—'}</TableCell>
+                  <TableCell className="hidden text-muted-foreground tabular-nums lg:table-cell">{next || '—'}</TableCell>
+                  <TableCell className="hidden text-right tabular-nums md:table-cell">
+                    {a ? `${a.sent}${a.dryRun ? ' en prueba' : ''}${a.failed ? ` (${a.failed} fallidos)` : ''}` : '—'}
+                  </TableCell>
                   <TableCell className="text-right max-sm:px-0">
-                    <div className="flex justify-end gap-2">
-                      {a?.status === 'running' && (
-                        <Button size="sm" variant={a.dryRun ? 'outline' : 'destructive'} onClick={() => onStop(id)} disabled={Boolean(stopping)}>
-                          {stopping === id ? 'Deteniendo…' : 'Detener'}
-                        </Button>
+                    <div className="flex items-center justify-end gap-1">
+                      <Button size="sm" variant="ghost" onClick={() => onOpen(id)} disabled={disabled}>Abrir</Button>
+                      {(running(id) || reels[id] || m?.permalink) && (
+                        <ActionsMenu label={`Acciones de ${title}`}>
+                          {m?.permalink && <DropdownMenuItem asChild><a href={m.permalink} target="_blank" rel="noreferrer"><ExternalLink />Ver en Instagram</a></DropdownMenuItem>}
+                          {running(id) ? (
+                            <DropdownMenuItem onSelect={() => onStop(id)} disabled={Boolean(stopping)}><Square />Detener automático</DropdownMenuItem>
+                          ) : reels[id] && (
+                            <DropdownMenuItem variant="destructive" onSelect={() => onForget(id)}><Trash2 />Olvidar configuración</DropdownMenuItem>
+                          )}
+                        </ActionsMenu>
                       )}
-                      {a?.status !== 'running' && reels[id] && (
-                        <Button size="sm" variant="ghost" onClick={() => onForget(id)}>Olvidar</Button>
-                      )}
-                      <Button size="sm" variant="outline" onClick={() => onOpen(id)} disabled={disabled}>Abrir</Button>
                     </div>
                   </TableCell>
                 </TableRow>
@@ -337,7 +349,7 @@ function CommentsSkeleton({ hint }) {
 
 function ReelHeader({ m, id, configured, disabled, onBack, onChange, onSaveAsIs }) {
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-2 border-b pb-4">
+    <div className="mt-5 mb-3 flex flex-wrap items-center gap-2">
       <Button variant="ghost" size="icon" aria-label="Volver a tus reels" onClick={onBack}><ArrowLeft /></Button>
       <span className="hidden sm:block"><Thumb m={m} /></span>
       <div className="min-w-0 flex-1">
@@ -350,7 +362,7 @@ function ReelHeader({ m, id, configured, disabled, onBack, onChange, onSaveAsIs 
       <Button variant="outline" size="sm" onClick={onChange} disabled={disabled}>Cambiar<span className="hidden sm:inline">publicación</span></Button>
       {!configured && (
         <div className="flex w-full flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-          Borrador inicial · Se guarda al editar.
+          Se guarda al editar.
           <Button variant="link" size="sm" onClick={onSaveAsIs} className="h-auto p-0" disabled={disabled}>Guardar así</Button>
         </div>
       )}
@@ -371,25 +383,6 @@ function SwitchRow({ id, checked, onChange, disabled, label, hint }) {
   );
 }
 
-function MessagePreview({ messages, sample, active = false }) {
-  const bubble = (label, text) => (
-    <div className="grid min-w-0 gap-1.5">
-      <span className="text-xs font-medium text-muted-foreground">{label}</span>
-      <p className="whitespace-pre-wrap rounded-xl rounded-tl-sm bg-muted p-3 text-sm [overflow-wrap:anywhere]">{fill(text, sample)}</p>
-    </div>
-  );
-  return (
-    <div className="grid min-w-0 gap-3">
-      {active && (messages.templates?.length > 1 || messages.publicReplies?.length > 1) && (
-        <p className="text-xs text-muted-foreground">Ejemplo de una variante. Cada envío elige una al azar.</p>
-      )}
-      {messages.templates?.length > 0 && bubble('Mensaje privado', messages.templates[0])}
-      {messages.button && <div className="rounded-lg border p-2 text-center text-sm font-medium">{messages.button.title}</div>}
-      {messages.publicReplies?.length > 0 && bubble('Respuesta pública', messages.publicReplies[0])}
-    </div>
-  );
-}
-
 function AutomationActivity({ auto, stopping, starting, runningJob, onStop, onPromote }) {
   const active = auto.status === 'running';
   const values = [
@@ -399,7 +392,7 @@ function AutomationActivity({ auto, stopping, starting, runningJob, onStop, onPr
     ['Omitidos', auto.skipped],
   ];
   return (
-    <Card className="min-w-0 gap-4">
+    <Card className="page-section min-w-0 gap-4">
       <CardHeader>
         <div className="flex flex-wrap items-center gap-2">
           <CardTitle>{active ? 'Respuesta automática' : 'Última actividad'}</CardTitle>
@@ -442,12 +435,12 @@ function AutomationActivity({ auto, stopping, starting, runningJob, onStop, onPr
 function Variants({ list, onChange, disabled, multiline, maxLength }) {
   const set = (i, v) => onChange(list.map((t, j) => (j === i ? v : t)));
   return (
-    <div className="grid gap-2">
+    <div className="grid min-w-0 gap-2">
       {list.map((t, i) => (
         <div key={i} className="flex items-start gap-2">
           {multiline
             ? <Textarea rows={3} maxLength={maxLength} value={t} onChange={(e) => set(i, e.target.value)} disabled={disabled} aria-label={`Variante ${i + 1}`} />
-            : <Input type="text" maxLength={maxLength} value={t} onChange={(e) => set(i, e.target.value)} disabled={disabled} aria-label={`Variante ${i + 1}`} />}
+            : <Textarea rows={1} className="min-h-9 resize-y" maxLength={maxLength} value={t} onChange={(e) => set(i, e.target.value)} disabled={disabled} aria-label={`Variante ${i + 1}`} />}
           {list.length > 1 && (
             <Button variant="ghost" size="icon" aria-label="Quitar variante" title="Quitar variante"
               onClick={() => onChange(list.filter((_, j) => j !== i))} disabled={disabled}><X /></Button>
@@ -455,7 +448,7 @@ function Variants({ list, onChange, disabled, multiline, maxLength }) {
         </div>
       ))}
       {list.length < MAX_VARIANTS && (
-        <div><Button variant="outline" size="sm" onClick={() => onChange([...list, ''])} disabled={disabled}><Plus />Agregar variante</Button></div>
+        <div><Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground" onClick={() => onChange([...list, ''])} disabled={disabled}><Plus />Agregar variante</Button></div>
       )}
     </div>
   );
@@ -463,96 +456,93 @@ function Variants({ list, onChange, disabled, multiline, maxLength }) {
 
 function ResponseEditor({ prefs, setPref, setMode, busy, reloading, replyOnly }) {
   return (
-    <Card className="gap-4">
-      <CardHeader><CardTitle>Respuesta</CardTitle></CardHeader>
-      <CardContent className="grid gap-4">
+    <>
+      <FlowStep icon={Send} title="Enviar una respuesta" help="Usa {username} para incluir el nombre. Si hay varias versiones, se elige una al azar.">
         <RadioGroup aria-label="Tipo de respuesta" className="flex flex-wrap gap-x-6" value={prefs.mode} onValueChange={setMode} disabled={busy || reloading}>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             <RadioGroupItem id="mode-dm" value="dm" />
             <Label htmlFor="mode-dm">Mensaje privado (DM)</Label>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             <RadioGroupItem id="mode-reply" value="reply" />
             <Label htmlFor="mode-reply">Solo respuesta pública</Label>
           </div>
         </RadioGroup>
         {replyOnly ? (
           <>
-            <p className="text-sm text-muted-foreground">Se publica una variante al azar por comentario. Usa {'{username}'} para incluir el nombre.</p>
             <Presets presets={REPLY_PRESETS} list={prefs.commentReplies} onPick={setPref('commentReplies')} disabled={busy} />
             <Variants list={prefs.commentReplies} onChange={setPref('commentReplies')} disabled={busy} maxLength={300} />
           </>
         ) : (
           <>
-            <p className="text-sm text-muted-foreground">Usa {'{username}'} para incluir el nombre. Si agregas variantes, se elige una al azar.</p>
             <Variants list={prefs.templates} onChange={setPref('templates')} disabled={busy} multiline maxLength={prefs.buttonOn ? 640 : 1000} />
-            <SwitchRow id="button-on" checked={prefs.buttonOn} onChange={setPref('buttonOn')} disabled={busy}
-              label="Mandar el enlace como botón" hint="Si el botón no está disponible, el enlace se agrega al texto." />
+            <SwitchRow id="button-on" checked={prefs.buttonOn} onChange={setPref('buttonOn')} disabled={busy} label="Agregar botón con enlace" />
             {prefs.buttonOn && (
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-[2fr_3fr]">
                 <div className="grid gap-2">
-                  <Label htmlFor="button-title">Texto del botón ({prefs.buttonTitle.length}/20)</Label>
-                  <Input id="button-title" type="text" maxLength={20} value={prefs.buttonTitle} onChange={(e) => setPref('buttonTitle')(e.target.value)} disabled={busy} />
+                  <Label htmlFor="button-title">Texto ({prefs.buttonTitle.length}/20)</Label>
+                  <Input id="button-title" maxLength={20} value={prefs.buttonTitle} onChange={(e) => setPref('buttonTitle')(e.target.value)} disabled={busy} />
                 </div>
                 <div className="grid gap-2">
                   <Label htmlFor="button-url">Enlace</Label>
-                  <Input id="button-url" type="text" value={prefs.buttonUrl} placeholder="https://" onChange={(e) => setPref('buttonUrl')(e.target.value)} disabled={busy} />
+                  <Input id="button-url" value={prefs.buttonUrl} placeholder="https://" onChange={(e) => setPref('buttonUrl')(e.target.value)} disabled={busy} />
                 </div>
-                <p className="m-0 text-sm text-muted-foreground sm:col-span-2">
-                  Los botones solo se ven en la app de Instagram.
-                </p>
-              </div>
-            )}
-            <SwitchRow id="public-on" checked={prefs.publicOn} onChange={setPref('publicOn')} disabled={busy}
-              label="Responder también en público" hint="Solo si el DM salió bien. Queda visible para todos." />
-            {prefs.publicOn && (
-              <div className="grid gap-4">
-                <Presets presets={DM_PUBLIC_PRESETS} list={prefs.publicReplies} onPick={setPref('publicReplies')} disabled={busy} />
-                <Variants list={prefs.publicReplies} onChange={setPref('publicReplies')} disabled={busy} maxLength={300} />
+                <p className="text-xs text-muted-foreground sm:col-span-2">Si Meta rechaza el botón, el enlace se agrega al texto.</p>
               </div>
             )}
           </>
         )}
-      </CardContent>
-    </Card>
+      </FlowStep>
+      {!replyOnly && (
+        <FlowStep icon={MessagesSquare} title="Después del DM" help="Solo se publica si se entregó el mensaje privado.">
+          <SwitchRow id="public-on" checked={prefs.publicOn} onChange={setPref('publicOn')} disabled={busy} label="Responder también en público" />
+          {prefs.publicOn && (
+            <>
+              <Presets presets={DM_PUBLIC_PRESETS} list={prefs.publicReplies} onPick={setPref('publicReplies')} disabled={busy} />
+              <Variants list={prefs.publicReplies} onChange={setPref('publicReplies')} disabled={busy} maxLength={300} />
+            </>
+          )}
+        </FlowStep>
+      )}
+    </>
   );
 }
 
 function CommentFilter({ automatic, prefs, setPref, busy }) {
+  const [expanded, setExpanded] = useState(false);
   return (
-    <Card className="gap-4">
-      <CardHeader>
-        <CardTitle>{automatic ? 'Cuándo responder' : 'Filtrar comentarios'}</CardTitle>
-      </CardHeader>
-      <CardContent className="grid gap-4">
-        <div className={cn('grid gap-3', automatic && 'grid-cols-[minmax(0,1fr)_auto]')}>
-          <div className="grid gap-2">
-            <Label htmlFor="keywords">Palabras clave</Label>
-            <Input id="keywords" maxLength={500} disabled={busy} value={prefs.keywords} placeholder="Ej. link, info, quiero" onChange={(e) => setPref('keywords')(e.target.value)} />
+    <FlowStep icon={MessageCircle} title={automatic ? 'Cuando llega un comentario' : 'Filtrar comentarios'}
+      help="Separa las palabras con comas. Basta con que el texto contenga una. Deja el campo vacío para incluir todos los textos.">
+      <Label htmlFor="keywords">Palabras clave <span className="font-normal text-muted-foreground">(opcional)</span></Label>
+      <Input id="keywords" maxLength={500} disabled={busy} value={prefs.keywords} placeholder="Ej. link, info, quiero" onChange={(e) => setPref('keywords')(e.target.value)} />
+      <button type="button" className="flex w-fit flex-wrap items-center gap-1.5 rounded text-left text-xs text-muted-foreground hover:text-foreground"
+        aria-expanded={expanded} aria-controls="filter-options" onClick={() => setExpanded(!expanded)}>
+        {automatic && <><Clock3 className="size-3.5" />Cada {prefs.intervalMin} min · </>}
+        {prefs.includeMedia ? 'Incluye GIF y stickers' : 'Solo texto'}
+        <ChevronDown className={cn('size-3.5 transition-transform', expanded && 'rotate-180')} />
+      </button>
+      <div hidden={!expanded} id="filter-options" className="grid gap-4 rounded-lg bg-muted/60 p-3">
+        {automatic && (
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor="interval">Revisar cada</Label>
+            <Select value={String(prefs.intervalMin)} onValueChange={(v) => setPref('intervalMin')(Number(v))} disabled={busy}>
+              <SelectTrigger id="interval" className="w-24 bg-background"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {[1, 2, 5, 10].map((n) => <SelectItem key={n} value={String(n)}>{n} min</SelectItem>)}
+              </SelectContent>
+            </Select>
           </div>
-          {automatic && (
-            <div className="grid gap-2">
-              <Label htmlFor="interval">Revisar cada</Label>
-              <Select value={String(prefs.intervalMin)} onValueChange={(v) => setPref('intervalMin')(Number(v))} disabled={busy}>
-                <SelectTrigger id="interval" className="w-24"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {[1, 2, 5, 10].map((n) => <SelectItem key={n} value={String(n)}>{n} min</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-        </div>
-        <p className="-mt-2 text-sm text-muted-foreground">Separa con comas o deja en blanco para incluir todos los textos.</p>
+        )}
         <SwitchRow id="include-media" checked={prefs.includeMedia} onChange={setPref('includeMedia')} disabled={busy}
           label="Incluir GIF y stickers sin texto" />
-      </CardContent>
-    </Card>
+      </div>
+    </FlowStep>
   );
 }
 
 function JobProgress({ job, running, cancelJob }) {
   return (
-    <Card className="mb-4 min-w-0">
+    <Card className="page-section mb-4 min-w-0">
       <CardHeader>
         <CardTitle>Progreso {job.dryRun && '(simulación)'}</CardTitle>
         <CardDescription>
@@ -575,43 +565,45 @@ function JobProgress({ job, running, cancelJob }) {
   );
 }
 
-function DeliveryPanel({ automatic, messages, prefs, dryRun, setDryRun, busy, starting, chosen, reloading, startAuto, start }) {
+function DeliveryPanel({ account, automatic, messages, prefs, dryRun, setDryRun, busy, starting, chosen, reloading, startAuto, start }) {
   const sample = automatic ? undefined : chosen[0]?.username;
   const replyOnly = prefs.mode === 'reply';
   const verb = dryRun ? 'Simular' : replyOnly ? 'Responder' : 'Enviar';
   return (
-    <aside className="grid min-w-0 gap-4 lg:sticky lg:top-4">
-      <Card className="gap-4">
-        <CardHeader>
-          <CardTitle>{automatic ? 'Vista previa' : `${chosen.length} ${chosen.length === 1 ? 'comentario elegido' : 'comentarios elegidos'}`}</CardTitle>
-          {automatic ? <CardDescription className="[overflow-wrap:anywhere]">{audience(prefs)}</CardDescription> : (
-            <Button variant="link" className="h-auto justify-self-start p-0" disabled={reloading}
-              onClick={() => document.getElementById('comments')?.scrollIntoView({ block: 'start' })}>Revisar selección</Button>
-          )}
-        </CardHeader>
-        <CardContent className="grid gap-4">
-          {messages.error ? <p className="text-sm text-destructive" role="alert">{messages.error}</p> :
-            <div className="max-h-64 overflow-y-auto"><MessagePreview messages={messages} sample={sample} /></div>}
-          {automatic && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Clock3 className="size-4" />Cada {prefs.intervalMin} min</p>}
-          <div className="border-t pt-4">
-            <SwitchRow id="dry-run" checked={dryRun} onChange={setDryRun} disabled={busy} label="Modo prueba"
-              hint={dryRun ? 'Simula sin enviar nada.' : replyOnly ? 'Se publicarán respuestas reales.' : 'Se enviarán mensajes reales.'} />
-          </div>
-          {automatic ? (
-            <Button variant={dryRun ? 'default' : 'destructive'} disabled={busy || Boolean(messages.error)} onClick={() => startAuto()}>
-              <Zap />{starting ? 'Activando…' : dryRun ? 'Activar en modo prueba' : 'Activar envío real'}
-            </Button>
-          ) : (
-            <div className="grid gap-2">
-              {!chosen.length && !reloading && <p className="text-sm text-muted-foreground">Elige al menos un comentario para continuar.</p>}
-              <Button variant={dryRun ? 'default' : 'destructive'} disabled={busy || reloading || !chosen.length || Boolean(messages.error)} onClick={() => start()}>
-                <Send />{starting ? 'Iniciando…' : `${verb} a ${chosen.length}`}
-              </Button>
-              {chosen.length > 1 && <Button variant="outline" disabled={busy || reloading || Boolean(messages.error)} onClick={() => start(1)}>{verb} solo 1</Button>}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+    <aside className="grid min-w-0 gap-4 border-t pt-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold tracking-tight">Vista previa</h2>
+        {!automatic && (
+          <Button variant="link" className="h-auto p-0" disabled={reloading}
+            onClick={() => document.getElementById('comments')?.scrollIntoView({ block: 'start' })}>Revisar selección</Button>
+        )}
+      </div>
+      {messages.error ? <p className="text-sm text-destructive" role="alert">{messages.error}</p> : (
+        <div className="max-h-[45svh] overflow-y-auto">
+          <MessagePreview account={account} messages={messages} sample={sample}
+            comment={!automatic && (chosen[0]?.mediaOnly ? 'GIF o sticker' : chosen[0]?.text)} example={prefs.keywords.split(',')[0].trim()} />
+        </div>
+      )}
+      <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+        {automatic ? audience(prefs) : `${chosen.length} ${chosen.length === 1 ? 'comentario elegido' : 'comentarios elegidos'}`}
+      </p>
+      <div className="border-t pt-4">
+        <SwitchRow id="dry-run" checked={dryRun} onChange={setDryRun} disabled={busy} label="Modo prueba"
+          hint={dryRun ? 'Simula sin enviar nada.' : replyOnly ? 'Se publicarán respuestas reales.' : 'Se enviarán mensajes reales.'} />
+      </div>
+      {automatic ? (
+        <Button variant="default" disabled={busy || Boolean(messages.error)} onClick={() => startAuto()}>
+          <Zap />{starting ? 'Activando…' : dryRun ? 'Activar en modo prueba' : 'Activar envío real'}
+        </Button>
+      ) : (
+        <div className="grid gap-2">
+          {!chosen.length && !reloading && <p className="text-sm text-muted-foreground">Elige al menos un comentario para continuar.</p>}
+          <Button variant="default" disabled={busy || reloading || !chosen.length || Boolean(messages.error)} onClick={() => start()}>
+            <Send />{starting ? 'Iniciando…' : `${verb} a ${chosen.length}`}
+          </Button>
+          {chosen.length > 1 && <Button variant="outline" disabled={busy || reloading || Boolean(messages.error)} onClick={() => start(1)}>{verb} solo 1</Button>}
+        </div>
+      )}
     </aside>
   );
 }
@@ -956,12 +948,12 @@ export default function App({ onLogout }) {
     if (!dryRun && replyOnly && !(await confirm({
       title: `¿Responder en público a ${items.length} ${items.length === 1 ? 'comentario' : 'comentarios'}?`,
       description: `Cada respuesta será visible para todos. No se enviarán mensajes privados.`,
-      confirmLabel: `Responder a ${items.length}`, destructive: true,
+      confirmLabel: `Responder a ${items.length}`,
     }))) return;
     if (!dryRun && !replyOnly && !(await confirm({
       title: `¿Enviar ${items.length} ${items.length === 1 ? 'mensaje privado' : 'mensajes privados'}?`,
       description: `Cada persona recibirá un DM real${publicNote}. Esto no se puede deshacer.\n\nSi a alguien ya le mandaste el enlace a mano, cancela y márcalo con «Ya se lo mandé».`,
-      confirmLabel: `Enviar a ${items.length}`, destructive: true,
+      confirmLabel: `Enviar a ${items.length}`,
     }))) return;
     setError('');
     setStarting(true);
@@ -1003,7 +995,7 @@ export default function App({ onLogout }) {
     if (!trial && !(await confirm({
       title: '¿Activar el envío automático real?',
       description: `Se enviará ${action} a partir de ahora. Solo se revisarán comentarios nuevos, cada ${rule.intervalMin} min.\n\n${audience(rule)}.${fromTest ? '\n\nSe cerrará la prueba y los contadores volverán a cero.' : ''}`,
-      confirmLabel: 'Activar envío real', destructive: true,
+      confirmLabel: 'Activar envío real',
     }))) return;
     setError('');
     setStarting(true);
@@ -1055,7 +1047,6 @@ export default function App({ onLogout }) {
   const busy = running || starting;
   const viewingJob = screen === 'dms' && view === 'reel' && !automatic;
   const hasReels = Object.keys(reels).length > 0 || autos.length > 0;
-  const group = groupOf(screen);
 
   // Entrar por el menú siempre abre la lista de reels.
   function go(id, { pick = false } = {}) {
@@ -1076,24 +1067,27 @@ export default function App({ onLogout }) {
     <SidebarProvider open={!mini} onOpenChange={setSidebarOpen}>
       <AppSidebar screen={screen} go={go} />
       <SidebarInset>
-      <div data-slot="page" className="mx-auto w-full max-w-6xl px-4 pt-6 pb-36 md:px-8 md:pb-10">
-      <header className="flex flex-wrap items-end justify-between gap-3 pb-2">
-        <div className="flex min-w-0 items-end gap-2">
-          <SidebarTrigger className="mb-1 hidden text-muted-foreground md:inline-flex" aria-label={mini ? 'Mostrar el menú completo' : 'Achicar el menú'} />
-          <div className="min-w-0">
-            {group && <p className="text-sm text-muted-foreground">{group.label}</p>}
-            <h1 className="m-0 text-2xl font-semibold tracking-tight">{SCREENS[screen]}</h1>
-            {screen === 'dms' && view === 'reel' && saveState && (
-              <p className={cn('m-0 text-xs text-muted-foreground', saveState === 'error' && 'text-destructive')}>{{ saving: 'Guardando…', saved: 'Configuración guardada', error: 'No se pudo guardar la configuración' }[saveState]}</p>
-            )}
-          </div>
+      <div data-slot="page" className="workspace mx-auto w-full max-w-6xl px-4 pt-5 pb-36 md:px-8 md:pt-8 md:pb-12">
+      <header className="flex flex-wrap items-center justify-between gap-3 pb-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <SidebarTrigger className="hidden text-muted-foreground md:inline-flex" aria-label={mini ? 'Mostrar el menú completo' : 'Achicar el menú'} />
+          <h1 className="text-2xl font-semibold tracking-tight">{SCREENS[screen]}</h1>
         </div>
-        {screen === 'dms' && view === 'home' && hasReels && <Button onClick={choosePost} disabled={busy}><Plus />Configurar reel</Button>}
+        <div className="flex flex-wrap items-center gap-3">
+          {status?.mock && <Badge variant="secondary" title="No se llama a Meta ni se envía nada."><FlaskConical />Modo simulación</Badge>}
+          {screen === 'dms' && view === 'reel' && saveState && (
+            <span role="status" className={cn('flex items-center gap-1 text-xs text-muted-foreground', saveState === 'error' && 'text-destructive')}>
+              {saveState === 'saved' && <Check className="size-3.5" />}
+              {{ saving: 'Guardando…', saved: 'Guardado', error: 'No se pudo guardar' }[saveState]}
+            </span>
+          )}
+          {screen === 'dms' && view === 'home' && hasReels && <Button onClick={choosePost} disabled={busy}><Plus />Configurar reel</Button>}
+          {screen === 'inicio' && me && <span className="text-sm text-muted-foreground">@{me.username}</span>}
+        </div>
       </header>
       <SubNav screen={screen} go={go} />
 
       <div className="my-4 grid gap-3 empty:hidden">
-      {status?.mock && <Notice title="Modo simulación">No se llama a Meta ni se envía nada.</Notice>}
       {running && !viewingJob && (
         <Notice title={`Enviando${job.dryRun ? ' (simulación)' : ''}: ${job.done}/${job.total}`}>
           <Button variant="outline" size="sm" className="mt-2" onClick={cancelJob} disabled={job.cancelRequested}>{job.cancelRequested ? 'Deteniendo…' : 'Detener envío'}</Button>
@@ -1109,7 +1103,7 @@ export default function App({ onLogout }) {
 
       {screen === 'inicio' && (booting
         ? <Spinner />
-        : <Home me={me} autos={autos} mediaById={mediaById} schedule={schedule} go={go} busy={busy} onOpen={(id) => { go('dms'); openReel(id); }} />)}
+        : <Home autos={autos} mediaById={mediaById} schedule={schedule} go={go} busy={busy} onOpen={(id) => { go('dms'); openReel(id); }} />)}
       {screen === 'historias' && <Stories part="replies" />}
       {screen === 'publicar' && <Publish me={me} part="new" />}
       {screen === 'programadas' && <Publish me={me} part="scheduled" />}
@@ -1157,9 +1151,10 @@ export default function App({ onLogout }) {
             </Card>
           )}
           {!booting && !hasReels && (
-            <Card className="my-4">
-              <CardHeader>
-                <CardTitle>Todavía no configuras ningún reel</CardTitle>
+            <Card className="my-8 items-center border-dashed py-12 text-center">
+              <CardHeader className="max-w-md justify-items-center">
+                <Clapperboard className="mb-2 size-7 text-muted-foreground" />
+                <CardTitle>Configura tu primera respuesta</CardTitle>
                 <CardDescription>Elige una publicación para responder a los comentarios nuevos o enviar mensajes a quienes ya comentaron.</CardDescription>
               </CardHeader>
               <CardFooter><Button onClick={choosePost} disabled={busy}>Configurar reel</Button></CardFooter>
@@ -1186,8 +1181,8 @@ export default function App({ onLogout }) {
       <ReelHeader m={mediaById(mediaId)} id={mediaId} configured={configured} disabled={busy}
         onBack={() => setView('home')} onChange={choosePost} onSaveAsIs={() => saveReel(mediaId, prefs)} />
 
-      <Tabs value={delivery} onValueChange={changeDelivery} className="gap-4">
-        <TabsList aria-label="Cuándo responder" className="w-full sm:w-fit">
+      <Tabs value={delivery} onValueChange={changeDelivery} className="gap-5">
+        <TabsList aria-label="Cuándo responder" variant="line">
           <TabsTrigger value="auto" disabled={starting} className="sm:px-5">
             <Zap />Automático
             {autoRunning && <span className={cn('size-2 rounded-full', auto.dryRun ? 'bg-muted-foreground' : 'bg-primary')} />}
@@ -1197,29 +1192,29 @@ export default function App({ onLogout }) {
         <TabsContent key={delivery} value={delivery} className="min-w-0">
           {!automatic && job && <JobProgress job={job} running={running} cancelJob={cancelJob} />}
           {automatic && autoRunning ? (
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
+            <div className="delivery-layout">
               <AutomationActivity auto={auto} starting={starting} runningJob={running} stopping={Boolean(stopping)}
                 onStop={() => stopAuto(mediaId)} onPromote={() => startAuto(true)} />
-              <Card className="gap-4">
-                <CardHeader><CardTitle>Mensaje en uso</CardTitle></CardHeader>
-                <CardContent><MessagePreview messages={auto} active /></CardContent>
-              </Card>
+              <aside className="grid min-w-0 gap-4 pt-3">
+                <h2 className="font-semibold tracking-tight">Mensaje en uso</h2>
+                <MessagePreview messages={auto} account={me?.username} example={auto.keywords?.[0]} />
+              </aside>
             </div>
           ) : (
             <>
-              <div className="mb-4 text-sm text-muted-foreground">
+              <div className="mb-6 text-sm text-muted-foreground">
                 {automatic
-                  ? 'Solo se responderán los comentarios que lleguen después de activar el automático.'
-                  : 'Elige comentarios existentes para responder una sola vez. Los cambios se guardan en el borrador.'}
+                  ? 'Solo se responderán los comentarios nuevos desde la activación.'
+                  : 'Selecciona los comentarios que quieres responder una sola vez.'}
                 {!automatic && autoRunning && <p className="mt-1 font-medium text-foreground">El automático sigue {auto.dryRun ? 'en prueba' : 'enviando respuestas reales'} con su configuración original.</p>}
               </div>
               {automatic && auto?.error && <ErrorAlert className="mb-4" title="El automático se detuvo">{auto.error}</ErrorAlert>}
-              <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
-                <div className="grid min-w-0 gap-4">
+              <div className="delivery-layout">
+                <div className="grid min-w-0 gap-6">
                   <CommentFilter automatic={automatic} prefs={prefs} setPref={setPref} busy={busy} />
                   <ResponseEditor prefs={prefs} setPref={setPref} setMode={setMode} busy={busy} reloading={reloading} replyOnly={replyOnly} />
                   {!automatic && (reloading && !commentsLoaded ? <CommentsSkeleton hint="Buscando comentarios disponibles…" /> : (
-                    <Card id="comments" className="scroll-mt-4">
+                    <Card id="comments" className="page-section scroll-mt-4 border-t">
                       <CardHeader>
                         <CardTitle>Comentarios</CardTitle>
                         <CardDescription>
@@ -1282,17 +1277,12 @@ export default function App({ onLogout }) {
                                       {!replyOnly && (
                                         <TableCell className="text-right">
                                           {(c.manual || isEligible(c)) && (
-                                            <DropdownMenu>
-                                              <DropdownMenuTrigger asChild>
-                                                <Button variant="ghost" size="icon" className="size-8" disabled={busy} aria-label={`Acciones para @${c.username || '?'}`}><MoreHorizontal /></Button>
-                                              </DropdownMenuTrigger>
-                                              <DropdownMenuContent align="end">
+                                            <ActionsMenu label={`Acciones para @${c.username || '?'}`} disabled={busy}>
                                                 <DropdownMenuItem onSelect={() => markManual(c, !c.manual)}>{c.manual ? 'Desmarcar' : 'Ya se lo mandé'}</DropdownMenuItem>
                                                 {permalink && (
                                                   <DropdownMenuItem asChild><a href={commentUrl(permalink, c.id)} target="_blank" rel="noreferrer">Ver en Instagram</a></DropdownMenuItem>
                                                 )}
-                                              </DropdownMenuContent>
-                                            </DropdownMenu>
+                                            </ActionsMenu>
                                           )}
                                         </TableCell>
                                       )}
@@ -1316,7 +1306,7 @@ export default function App({ onLogout }) {
                     </Card>
                   ))}
                 </div>
-                <DeliveryPanel automatic={automatic} messages={messages} prefs={prefs}
+                <DeliveryPanel account={me?.username} automatic={automatic} messages={messages} prefs={prefs}
                   dryRun={dryRun} setDryRun={setDryRun} busy={busy || Boolean(stopping)}
                   starting={starting} chosen={chosen} reloading={reloading} startAuto={startAuto} start={start} />
               </div>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   House, MessageCircle, MessagesSquare, Aperture, SquarePlus, Send, CalendarClock, Repeat, Download,
   ChartColumn, TrendingUp, LayoutList, Users, Heart, Settings, ChevronRight,
@@ -147,10 +147,20 @@ export function BottomNav({ screen, go }) {
 
 // Celular: las partes de la sección actual como botones arriba (en el computador están en la barra lateral).
 export function SubNav({ screen, go }) {
+  const nav = useRef(null);
+  useEffect(() => {
+    const el = nav.current;
+    const active = el?.querySelector('[aria-current="page"]');
+    if (!active || !el.clientWidth) return;
+    const x = active.getBoundingClientRect().left - el.getBoundingClientRect().left;
+    if (x < 0 || x + active.offsetWidth > el.clientWidth) {
+      el.scrollLeft += x - (el.clientWidth - active.offsetWidth) / 2;
+    }
+  }, [screen]);
   const group = groupOf(screen);
   if (!group) return null;
   return (
-    <nav aria-label={group.label} className="-mx-4 mt-1 mb-2 flex gap-1.5 overflow-x-auto px-4 pb-1.5 [scrollbar-width:none] md:hidden">
+    <nav ref={nav} aria-label={group.label} className="-mx-4 mt-1 mb-2 flex gap-1.5 overflow-x-auto px-4 pb-1.5 [scrollbar-width:none] md:hidden">
       {group.screens.map((id) => (
         <Button
           key={id}

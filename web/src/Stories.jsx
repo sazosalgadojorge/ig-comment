@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { CircleCheck, Circle, Plus, X } from 'lucide-react';
+import { FlowStep } from '@/components/workspace';
+import { MessagePreview } from '@/components/MessagePreview';
+import { CircleCheck, Circle, Plus, X, AtSign, MessageCircle, SlidersHorizontal } from 'lucide-react';
 import { api } from './api.js';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
@@ -64,7 +66,7 @@ export function Setup({ webhook, lastWebhookAt, onSubscribed }) {
     { ok: Boolean(lastWebhookAt), label: 'Avisos de Meta', detail: lastWebhookAt ? `Último: ${date(lastWebhookAt)}` : 'Todavía no llega ninguno desde que arrancó el servidor' },
   ];
   const ready = items.slice(0, 3).every((i) => i.ok);
-  const [open, setOpen] = useState(!ready);
+  const [open, setOpen] = useState(!ready && Boolean(onSubscribed));
 
   async function subscribe() {
     setBusy(true);
@@ -81,7 +83,7 @@ export function Setup({ webhook, lastWebhookAt, onSubscribed }) {
   }
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="grid gap-3 rounded-md border p-4">
+    <Collapsible open={open} onOpenChange={setOpen} className="grid gap-3 rounded-lg bg-muted/60 p-4 [overflow-wrap:anywhere]">
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm font-medium">Avisos de historias <Badge variant={ready ? 'secondary' : 'outline'}>{ready ? 'Listos' : 'Falta configurar'}</Badge></span>
         <CollapsibleTrigger asChild><Button variant="ghost" size="sm">{open ? 'Ocultar' : 'Ver detalle'}</Button></CollapsibleTrigger>
@@ -113,6 +115,7 @@ export function Setup({ webhook, lastWebhookAt, onSubscribed }) {
 function Replies({ data, webhook, mock, onChange, onReload }) {
   const [c, setC] = useState(data.config);
   const [dirty, setDirty] = useState(false);
+  const [preview, setPreview] = useState('mention');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
@@ -130,7 +133,7 @@ function Replies({ data, webhook, mock, onChange, onReload }) {
     if (real && !wasReal && !(await confirm({
       title: '¿Enviar DMs reales?',
       description: 'Modo prueba apagado: desde ahora se enviarán DMs REALES a quienes te mencionen o respondan tus historias.',
-      confirmLabel: 'Guardar', destructive: true,
+      confirmLabel: 'Guardar',
     }))) return;
     setBusy(true);
     setError('');
@@ -160,16 +163,15 @@ function Replies({ data, webhook, mock, onChange, onReload }) {
 
   const state = !data.config.enabled ? 'Apagadas' : data.config.dryRun ? 'En prueba' : 'Encendidas';
   const t = data.totals;
+  const selected = c[preview].on || (!c.mention.on && !c.reply.on) ? preview : c.mention.on ? 'mention' : 'reply';
+  const templates = c[selected].templates.map((v) => v.trim()).filter(Boolean);
   return (
     <>
       {confirmDialog}
-      <Card className="my-4">
+      <Card className="page-section my-4">
         <CardHeader>
-          <CardTitle>Respuestas automáticas a historias</CardTitle>
-          <CardDescription>
-            Le manda un DM a quien te menciona en su historia o responde una historia tuya. Meta solo deja escribirle dentro de las 24 h siguientes,
-            y a la misma persona no se le vuelve a escribir hasta que pasen los días que elijas. Máximo {data.limit} DMs por hora.
-          </CardDescription>
+          <CardTitle>Respuestas automáticas</CardTitle>
+          <CardDescription>Envía un DM dentro de las 24 horas siguientes al aviso. Máximo {data.limit} por hora.</CardDescription>
           <CardAction><Badge variant={!data.config.enabled ? 'outline' : data.config.dryRun ? 'secondary' : 'default'}>{state}</Badge></CardAction>
         </CardHeader>
         <CardContent className="grid gap-6">
@@ -177,66 +179,77 @@ function Replies({ data, webhook, mock, onChange, onReload }) {
           {!webhookReady(webhook) && <Setup webhook={webhook} lastWebhookAt={data.lastWebhookAt} />}
           <ErrorAlert>{error}</ErrorAlert>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="flex items-center gap-3">
-              <Switch id="stories-on" checked={c.enabled} onCheckedChange={(v) => change({ enabled: v })} />
-              <Label htmlFor="stories-on">Encendidas</Label>
+          <div className="delivery-layout">
+            <div className="grid min-w-0 gap-6">
+              {Object.entries(KIND).map(([k, label]) => (
+                <FlowStep key={k} icon={k === 'mention' ? AtSign : MessageCircle}
+                  title={k === 'mention' ? 'Cuando te mencionan' : 'Cuando responden tu historia'}
+                  help="Usa {username} para incluir el nombre. Se elige una variante al azar.">
+                  <div className="flex items-center gap-3">
+                    <Checkbox id={`kind-${k}`} checked={c[k].on} onCheckedChange={(v) => { kind(k, { on: v === true }); if (v) setPreview(k); }} />
+                    <Label htmlFor={`kind-${k}`}>{k === 'mention' ? 'Responder menciones' : 'Responder mensajes'}</Label>
+                  </div>
+                  {c[k].on && (
+                    <div className="grid gap-3" onFocus={() => setPreview(k)} role="group" aria-label={label}>
+                      {k === 'reply' && <div className="grid gap-2">
+                        <Label htmlFor="reply-keywords">Palabras clave (opcional)</Label>
+                        <Input id="reply-keywords" value={c.reply.keywords} placeholder="Ej. link, info" onChange={(e) => kind('reply', { keywords: e.target.value })} />
+                      </div>}
+                      <Variants list={c[k].templates.length ? c[k].templates : ['']} placeholder="Escribe tu mensaje…" onChange={(templates) => kind(k, { templates })} />
+                    </div>
+                  )}
+                </FlowStep>
+              ))}
+              <FlowStep icon={SlidersHorizontal} title="Frecuencia">
+                <div className="flex flex-wrap items-center gap-3">
+                  <Label htmlFor="stories-cooldown">No repetir a la misma persona durante</Label>
+                  <Select value={String(c.cooldownDays)} onValueChange={(v) => change({ cooldownDays: Number(v) })}>
+                    <SelectTrigger id="stories-cooldown" className="w-28"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {COOLDOWNS.map((d) => <SelectItem key={d} value={String(d)}>{d} {d === 1 ? 'día' : 'días'}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </FlowStep>
             </div>
-            <div className="flex items-center gap-3">
-              <Switch id="stories-dry" checked={c.dryRun} onCheckedChange={(v) => change({ dryRun: v })} />
-              <Label htmlFor="stories-dry">Modo prueba (registra sin enviar)</Label>
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="stories-cooldown">No repetir a la misma persona por</Label>
-              <Select value={String(c.cooldownDays)} onValueChange={(v) => change({ cooldownDays: Number(v) })}>
-                <SelectTrigger id="stories-cooldown" className="w-32"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {COOLDOWNS.map((d) => <SelectItem key={d} value={String(d)}>{d} {d === 1 ? 'día' : 'días'}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div className="grid content-start gap-3 rounded-md border p-4">
-              <div className="flex items-center gap-3">
-                <Checkbox id="kind-mention" checked={c.mention.on} onCheckedChange={(v) => kind('mention', { on: v === true })} />
-                <Label htmlFor="kind-mention">Cuando te mencionan en una historia</Label>
+            <aside className="grid min-w-0 gap-4 border-t pt-5">
+              <h2 className="font-semibold">Vista previa</h2>
+              {c.mention.on && c.reply.on && (
+                <div className="flex gap-1">{Object.entries(KIND).map(([key, text]) => (
+                  <Button key={key} variant={key === selected ? 'secondary' : 'ghost'} aria-pressed={key === selected} size="sm" onClick={() => setPreview(key)}>{text}</Button>
+                ))}</div>
+              )}
+              {c[selected].on && templates.length
+                ? <MessagePreview key={selected} messages={{ templates }} />
+                : <p className="text-sm text-muted-foreground">Activa una opción y escribe el mensaje para verlo aquí.</p>}
+              <div className="flex items-center justify-between gap-3 border-t pt-4">
+                <Label htmlFor="stories-on">Activar respuestas</Label>
+                <Switch id="stories-on" checked={c.enabled} onCheckedChange={(v) => change({ enabled: v })} />
               </div>
-              <Variants list={c.mention.templates.length ? c.mention.templates : ['']} placeholder="¡Gracias por mencionarme, {username}!" onChange={(templates) => kind('mention', { templates })} />
-              <p className="m-0 text-sm text-muted-foreground">{'{username}'} se cambia por su usuario.</p>
-            </div>
-            <div className="grid content-start gap-3 rounded-md border p-4">
-              <div className="flex items-center gap-3">
-                <Checkbox id="kind-reply" checked={c.reply.on} onCheckedChange={(v) => kind('reply', { on: v === true })} />
-                <Label htmlFor="kind-reply">Cuando responden una historia tuya</Label>
+              <div className="flex items-center justify-between gap-3">
+                <Label htmlFor="stories-dry">Modo prueba</Label>
+                <Switch id="stories-dry" checked={c.dryRun} onCheckedChange={(v) => change({ dryRun: v })} />
               </div>
-              <Variants list={c.reply.templates.length ? c.reply.templates : ['']} placeholder="¡Gracias por responder!" onChange={(templates) => kind('reply', { templates })} />
-              <div className="grid gap-2">
-                <Label htmlFor="reply-keywords">Solo si la respuesta dice (opcional)</Label>
-                <Input id="reply-keywords" value={c.reply.keywords} placeholder="link, info (separadas por coma; vacío = a todas)" onChange={(e) => kind('reply', { keywords: e.target.value })} />
-              </div>
-            </div>
+              <p className="text-sm text-muted-foreground">{!c.enabled ? 'Las respuestas quedarán apagadas.' : c.dryRun ? 'Simula sin enviar nada.' : 'Se enviarán mensajes reales.'}</p>
+              <Button onClick={save} disabled={busy || !dirty}>{busy ? 'Guardando…' : 'Guardar cambios'}</Button>
+              <span className="text-xs text-muted-foreground" role="status">{dirty ? 'Cambios sin guardar' : saved}</span>
+            </aside>
           </div>
 
           {c.enabled && !c.mention.on && !c.reply.on && (
             <Notice title="Ningún tipo marcado">Están encendidas pero sin ningún tipo marcado: marca menciones, respuestas o ambas.</Notice>
           )}
         </CardContent>
-        <CardFooter className="flex-wrap gap-2">
-          <Button onClick={save} disabled={busy || !dirty}>{busy ? 'Guardando…' : 'Guardar'}</Button>
-          {dirty ? <span className="text-sm text-muted-foreground">Cambios sin guardar</span> : saved && <span className="text-sm text-muted-foreground">{saved}</span>}
-          {mock && (
-            <>
-              <Button variant="outline" onClick={() => simulate('mention')}>Simular mención</Button>
-              <Button variant="outline" onClick={() => simulate('reply')}>Simular respuesta</Button>
-              <Button variant="outline" onClick={() => simulate('mention', true)}>Simular misma persona</Button>
-            </>
-          )}
-        </CardFooter>
+        {mock && (
+          <CardFooter className="flex-wrap gap-2">
+            <Button variant="outline" onClick={() => simulate('mention')}>Simular mención</Button>
+            <Button variant="outline" onClick={() => simulate('reply')}>Simular respuesta</Button>
+            <Button variant="outline" onClick={() => simulate('mention', true)}>Simular misma persona</Button>
+          </CardFooter>
+        )}
       </Card>
 
-      <Card className="my-4">
+      <Card className="page-section my-4">
         <CardHeader>
           <CardTitle>Últimos avisos</CardTitle>
           <CardDescription>
@@ -298,7 +311,7 @@ function Insights({ data, onChange }) {
   }
 
   return (
-    <Card className="my-4">
+    <Card className="page-section my-4">
       <CardHeader>
         <CardTitle>Métricas de tus historias</CardTitle>
         <CardDescription>

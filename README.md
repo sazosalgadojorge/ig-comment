@@ -19,7 +19,9 @@ Una barra lateral (abajo en el celular) agrupa todo por objetivo. La pantalla va
 
 ### Interfaz: Tailwind y shadcn/ui
 
-La web usa [Tailwind CSS](https://tailwindcss.com) v4, con su reinicio de siempre (preflight), y solo componentes de [shadcn/ui](https://ui.shadcn.com) con su diseño de fábrica, copiados en `web/src/components/ui/` (licencia MIT). Los colores de FlashReply están en `web/src/index.css` como variables del tema (claro y oscuro según el sistema); no quedan estilos propios aparte.
+La web usa [Tailwind CSS](https://tailwindcss.com) v4 y [shadcn/ui](https://ui.shadcn.com). Los componentes base están en `web/src/components/ui/` (licencia MIT). Los temas claro y oscuro y los estilos compartidos están en `web/src/index.css`.
+
+En Comentarios y DMs e Historias, la vista previa permite recorrer variantes sin enviar mensajes. Las opciones de frecuencia y filtros se abren desde el resumen de la regla. El menú «···» de cada reel reúne las acciones secundarias, como detener el automático u olvidar la configuración.
 
 - Listas en tablas (`Table`), formularios con `Input`, `Textarea`, `Checkbox`, `RadioGroup`, `Switch` y `Select`, avisos con `Alert`, estados con `Badge`, carga con `Spinner`, `Skeleton` y `Progress`, vacíos con `Empty` y gráficos con `Chart` (recharts, cargado aparte al abrir Tu cuenta).
 - Todo lo que envía, publica o borra de verdad pide confirmación con `AlertDialog`, mediante `useConfirm` de `components/confirm.jsx`. `components/notice.jsx` junta los avisos de error, de información y de carga.

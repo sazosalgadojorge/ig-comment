@@ -1,3 +1,5 @@
+import { ActionsMenu } from '@/components/workspace';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 // Pestaña «Descargas y fans»: páginas de descarga de remixes que mandan primero a SoundCloud
 // (comentar, like, repost, seguir) y después ofrecen el archivo, y la lista de fans.
 import { useEffect, useMemo, useState } from 'react';
@@ -119,7 +121,7 @@ function GateForm({ initial, onSaved, onCancel }) {
   const field = 'grid gap-2';
   const help = 'm-0 text-sm text-muted-foreground';
   return (
-    <Card className="my-4">
+    <Card className="page-section my-4">
       <CardHeader><CardTitle>{editing ? 'Editar página' : 'Nueva página de descarga'}</CardTitle></CardHeader>
       <form onSubmit={save} className="contents">
         <CardContent className="grid gap-6">
@@ -229,7 +231,7 @@ function GateCard({ gate, base, justCreated, onEdit, onToggle, onDelete, busy, c
     if (await confirm({ title: `¿Borrar «${gate.title}»?`, description: 'La página deja de funcionar.', confirmLabel: 'Sí, borrar', destructive: true })) onDelete();
   }
   return (
-    <Card className="my-4">
+    <Card className="page-section my-4">
       <CardHeader>
         <div className="flex items-center gap-3">
           {gate.artworkUrl ? <img src={gate.artworkUrl} alt="" className="size-12 rounded-md object-cover" /> : <div className="size-12 rounded-md bg-muted" aria-hidden="true" />}
@@ -261,14 +263,16 @@ function GateCard({ gate, base, justCreated, onEdit, onToggle, onDelete, busy, c
           <p className="m-0 text-sm text-muted-foreground">Cuenta toques en los botones, no si la persona terminó comentando: SoundCloud no lo informa. Cada persona cuenta una vez cada 30 min.</p>
         </div>
 
-        <CopyField id={`dm-${gate.id}`} label="Enlace para el botón del DM" value={`${url}?ig={username}`} hint="En «DMs a comentarios», activa el botón y pega este enlace. FlashReply cambia {username} por el usuario de cada persona y su Instagram aparece ya escrito en la página." />
+        <CopyField id={`dm-${gate.id}`} label="Enlace para el botón del DM" value={`${url}?ig={username}`} hint="En Comentarios y DMs, activa el botón y pega este enlace. Se completará el usuario de Instagram." />
         <CopyField id={`share-${gate.id}`} label="Enlace para compartir (bio, historias)" value={url} />
       </CardContent>
       <CardFooter className="flex-wrap gap-2">
         <Button variant="outline" asChild><a href={url} target="_blank" rel="noreferrer">Ver página</a></Button>
         <Button variant="outline" onClick={onEdit} disabled={busy}>Editar</Button>
-        <Button variant="outline" onClick={onToggle} disabled={busy}>{gate.enabled ? 'Pausar' : 'Activar'}</Button>
-        <Button variant="ghost" onClick={askDelete} disabled={busy}>Borrar</Button>
+        <ActionsMenu label={`Acciones de ${gate.title}`} disabled={busy}>
+          <DropdownMenuItem onSelect={onToggle}>{gate.enabled ? 'Pausar' : 'Activar'}</DropdownMenuItem>
+          <DropdownMenuItem variant="destructive" onSelect={askDelete}>Borrar página</DropdownMenuItem>
+        </ActionsMenu>
       </CardFooter>
     </Card>
   );
@@ -328,19 +332,18 @@ function Fans() {
   if (!rows) return error ? <ErrorAlert className="my-4">{error}</ErrorAlert> : <Loading className="my-4">Cargando tus fans…</Loading>;
   const emails = rows.filter((r) => r.email).length;
   return (
-    <Card className="my-4">
+    <Card className="page-section my-4">
       {confirmDialog}
       <CardHeader>
-        <CardTitle>Fans ({fmt(rows.length)})</CardTitle>
+        <CardTitle>{fmt(rows.length)} contactos</CardTitle>
         <CardDescription>
-          Quienes comentaron tus reels y recibieron algo desde FlashReply, más quienes dejaron sus datos al descargar. {fmt(emails)} con correo.
-          La app no lee tu bandeja de DMs, así que quien solo te escribió por mensaje no aparece.
+          Comentarios y descargas · {fmt(emails)} con correo
         </CardDescription>
         <CardAction><Button variant="outline" size="sm" onClick={exportCsv} disabled={!shown.length}>Exportar CSV</Button></CardAction>
       </CardHeader>
       <CardContent className="grid gap-4">
         <div className="flex flex-wrap gap-2">
-          <Input type="search" className="min-w-0 flex-1" value={q} placeholder="Buscar por usuario o correo" onChange={(e) => setQ(e.target.value)} aria-label="Buscar fans" />
+          <Input type="search" className="min-w-0 flex-1 basis-44" value={q} placeholder="Buscar por usuario o correo" onChange={(e) => setQ(e.target.value)} aria-label="Buscar fans" />
           <Select value={only} onValueChange={setOnly}>
             <SelectTrigger className="w-40" aria-label="Filtrar"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -384,7 +387,9 @@ function Fans() {
                     <TableCell className="hidden text-right md:table-cell">{fmt(r.comments)}</TableCell>
                     <TableCell className="hidden md:table-cell">{day(r.lastSeen)}</TableCell>
                     <TableCell className="text-right">
-                      {r.id && <Button variant="ghost" size="sm" onClick={() => remove(r.id)} title="Borra correo, Instagram y SoundCloud que dejó al descargar">Borrar</Button>}
+                      {r.id && <ActionsMenu label={`Acciones de ${r.instagram || r.email || 'contacto'}`}>
+                        <DropdownMenuItem variant="destructive" onSelect={() => remove(r.id)}>Borrar datos de descarga</DropdownMenuItem>
+                      </ActionsMenu>}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -464,18 +469,12 @@ export default function Downloads({ part }) {
                 await load();
               }}
             />
-          ) : (
-            <Card className="my-4">
-              <CardHeader>
-                <CardTitle>Páginas de descarga</CardTitle>
-                <CardDescription>
-                  Cada remix tiene su página: primero invita a comentar, dar like o repostear en SoundCloud, y abajo está la descarga.
-                  Mándala desde el botón del DM de tu reel. SoundCloud no permite exigir esos pasos, así que la descarga nunca se bloquea.
-                </CardDescription>
-                <CardAction><Button onClick={() => { setCreated(''); setEditing({}); }}>Nueva página</Button></CardAction>
-              </CardHeader>
-            </Card>
-          )}
+          ) : data?.gates.length ? (
+            <div className="my-4 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-sm text-muted-foreground">{data.gates.length} {data.gates.length === 1 ? 'página' : 'páginas'}</span>
+              <Button onClick={() => { setCreated(''); setEditing({}); }}>Nueva página</Button>
+            </div>
+          ) : null}
           <ErrorAlert className="my-4">{error}</ErrorAlert>
           {!data && !error && <Loading className="my-4">Cargando tus páginas…</Loading>}
           {data && !data.gates.length && !editing && (

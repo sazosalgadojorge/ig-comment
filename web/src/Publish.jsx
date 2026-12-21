@@ -1,3 +1,5 @@
+import { ActionsMenu } from '@/components/workspace';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, uploadFile } from './api.js';
 import { ArrowLeft, ArrowRight, Upload, X } from 'lucide-react';
@@ -289,11 +291,10 @@ function Composer({ me, info, onCreated }) {
   );
 
   return (
-    <Card className="my-4">
+    <Card className="page-section my-4">
       {confirmDialog}
       <CardHeader>
-        <CardTitle>Nueva publicación</CardTitle>
-        <CardDescription>Se publica en {me?.username ? `@${me.username}` : 'tu cuenta'}.</CardDescription>
+        <CardTitle>Publicar en {me?.username ? `@${me.username}` : 'tu cuenta'}</CardTitle>
       </CardHeader>
       <CardContent className="grid gap-6">
         <div className="grid gap-2">
@@ -386,7 +387,9 @@ function Composer({ me, info, onCreated }) {
         )}
 
         {kind === 'reel' && (
-          <div className="grid gap-4 sm:grid-cols-2">
+          <details>
+            <summary className="text-sm font-medium">Portada y visibilidad en el feed</summary>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <div className="flex items-center gap-3">
               <Switch id="pub-feed" checked={shareToFeed} onCheckedChange={setShareToFeed} />
               <Label htmlFor="pub-feed">Mostrar también en tu feed</Label>
@@ -395,12 +398,13 @@ function Composer({ me, info, onCreated }) {
               <Label htmlFor="pub-thumb">Portada en el segundo (opcional)</Label>
               <Input id="pub-thumb" type="number" min="0" step="0.5" className="w-24" value={thumbSec} placeholder="0" onChange={(e) => setThumbSec(e.target.value)} />
             </div>
-          </div>
+            </div>
+          </details>
         )}
 
-        <div className="grid gap-3">
-          <Label>Cuándo</Label>
-          <RadioGroup value={when} onValueChange={setWhen}>
+        <div className="grid gap-3 border-t pt-5">
+          <Label>Cuándo publicar</Label>
+          <RadioGroup className="flex flex-wrap gap-5" value={when} onValueChange={setWhen}>
             <div className="flex items-center gap-3">
               <RadioGroupItem id="pub-now" value="now" />
               <Label htmlFor="pub-now" className="font-normal">Publicar ahora</Label>
@@ -476,12 +480,15 @@ function PostsTable({ posts, tz, onAction, busy }) {
               </TableCell>
               <TableCell className="hidden md:table-cell">{whenText}</TableCell>
               <TableCell className="text-right">
-                <div className="flex justify-end gap-2">
-                  {p.permalink && <Button variant="ghost" size="sm" asChild><a href={p.permalink} target="_blank" rel="noreferrer">Ver</a></Button>}
-                  {(p.status === 'failed' || p.status === 'missed') && <Button variant="outline" size="sm" onClick={() => onAction('retry', p)} disabled={busy}>Reintentar</Button>}
-                  {p.status === 'scheduled' && <Button variant="outline" size="sm" onClick={() => onAction('cancel', p)} disabled={busy}>Cancelar</Button>}
-                  {(p.status === 'failed' || p.status === 'missed') && <Button variant="ghost" size="sm" onClick={() => onAction('cancel', p)} disabled={busy}>Descartar</Button>}
-                </div>
+                {(p.permalink || ['failed', 'missed', 'scheduled'].includes(p.status)) && (
+                  <ActionsMenu label={`Acciones de ${p.caption || KIND_LABEL[p.kind]}`} disabled={busy}>
+                    {p.permalink && <DropdownMenuItem asChild><a href={p.permalink} target="_blank" rel="noreferrer">Ver publicación</a></DropdownMenuItem>}
+                    {(p.status === 'failed' || p.status === 'missed') && <DropdownMenuItem onSelect={() => onAction('retry', p)}>Reintentar</DropdownMenuItem>}
+                    {['failed', 'missed', 'scheduled'].includes(p.status) && <DropdownMenuItem variant="destructive" onSelect={() => onAction('cancel', p)}>
+                      {p.status === 'scheduled' ? 'Cancelar publicación' : 'Descartar'}
+                    </DropdownMenuItem>}
+                  </ActionsMenu>
+                )}
               </TableCell>
             </TableRow>
           );
@@ -554,7 +561,7 @@ export default function Publish({ me, part, onCreated }) {
       {confirmDialog}
       {part !== 'scheduled' && (
         <Tabs value={network} onValueChange={setNetwork} className="mt-4">
-          <TabsList aria-label="Dónde publicar">
+          <TabsList variant="line" aria-label="Dónde publicar">
             <TabsTrigger value="instagram">Instagram</TabsTrigger>
             <TabsTrigger value="tiktok">TikTok</TabsTrigger>
           </TabsList>
@@ -564,9 +571,9 @@ export default function Publish({ me, part, onCreated }) {
       {part !== 'scheduled' && network === 'tiktok' && <TikTokComposer info={info} onCreated={() => { load(); onCreated?.(); }} />}
 
       {part !== 'new' && (
-        <Card className="my-4">
+        <Card className="page-section my-4">
           <CardHeader>
-            <CardTitle>Programadas{info.scheduled.length > 0 && ` (${info.scheduled.length})`}</CardTitle>
+            <CardTitle>Próximas publicaciones{info.scheduled.length > 0 && ` (${info.scheduled.length})`}</CardTitle>
             <CardDescription>Hora de {zone}.</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4">
@@ -579,7 +586,7 @@ export default function Publish({ me, part, onCreated }) {
       )}
 
       {part !== 'new' && info.history.length > 0 && (
-        <Card className="my-4">
+        <Card className="page-section my-4">
           <CardHeader>
             <CardTitle>Historial</CardTitle>
             {info.history.length > 8 && (
