@@ -3,6 +3,8 @@ import { api, apiServer } from './api.js';
 import App from './App.jsx';
 import Brand from './Brand.jsx';
 import { Spinner } from './Flash.jsx';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
 
 // Pide la contraseña cuando la app está publicada (APP_PASSWORD en el servidor).
 export default function Gate() {
@@ -55,10 +57,10 @@ export default function Gate() {
       <form onSubmit={login}>
         <label>
           Contraseña
-          <input type="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
+          <Input type="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
         </label>
         {error && <p className="error">{error}</p>}
-        <button className="primary" disabled={busy || !password}>Entrar</button>
+        <Button disabled={busy || !password}>Entrar</Button>
       </form>
     </main>
   );

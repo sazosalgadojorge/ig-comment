@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
+import { Textarea } from '@/components/ui/textarea';
+import { Button } from '@/components/ui/button';
+import { Panel } from '@/components/panel';
+import { Input } from '@/components/ui/input';
 
 const fmt = (n) => (n == null ? '—' : Number(n).toLocaleString());
 const pct = (n) => (n == null ? '' : ` (${n}%)`);
@@ -23,11 +27,19 @@ function Variants({ list, onChange, placeholder, disabled }) {
     <div className="variants">
       {list.map((t, i) => (
         <div className="variant" key={i}>
-          <textarea rows={2} value={t} maxLength={1000} placeholder={placeholder} disabled={disabled} onChange={(e) => set(i, e.target.value)} aria-label={`Mensaje ${i + 1}`} />
-          {list.length > 1 && <button type="button" onClick={() => onChange(list.filter((_, j) => j !== i))} disabled={disabled}>Quitar</button>}
+          <Textarea rows={2} value={t} maxLength={1000} placeholder={placeholder} disabled={disabled} onChange={(e) => set(i, e.target.value)} aria-label={`Mensaje ${i + 1}`} />
+          {list.length > 1 && <Button
+            variant="outline"
+            type="button"
+            onClick={() => onChange(list.filter((_, j) => j !== i))}
+            disabled={disabled}>Quitar</Button>}
         </div>
       ))}
-      {list.length < 10 && <button type="button" onClick={() => onChange([...list, ''])} disabled={disabled}>+ Otra variante</button>}
+      {list.length < 10 && <Button
+        variant="outline"
+        type="button"
+        onClick={() => onChange([...list, ''])}
+        disabled={disabled}>+ Otra variante</Button>}
     </div>
   );
 }
@@ -77,7 +89,7 @@ export function Setup({ webhook, lastWebhookAt, onSubscribed }) {
       </p>
       {webhook.canSubscribe && (
         <div className="actions">
-          <button onClick={subscribe} disabled={busy || !ready}>{busy ? 'Activando…' : 'Activar avisos en mi cuenta'}</button>
+          <Button variant="outline" onClick={subscribe} disabled={busy || !ready}>{busy ? 'Activando…' : 'Activar avisos en mi cuenta'}</Button>
           {msg && <span className="muted">{msg}</span>}
         </div>
       )}
@@ -131,7 +143,7 @@ function Replies({ data, webhook, mock, onChange, onReload }) {
   const state = !data.config.enabled ? 'apagadas' : data.config.dryRun ? 'encendidas (modo prueba)' : 'encendidas';
   const t = data.totals;
   return (
-    <section>
+    <Panel>
       <h2>Respuestas automáticas a historias <span className={data.config.enabled ? 'accent' : 'muted'}>· {state}</span></h2>
       <p className="muted">
         Le manda un DM a quien te menciona en su historia o responde una historia tuya. Meta solo deja escribirle dentro de las 24 h siguientes,
@@ -182,7 +194,7 @@ function Replies({ data, webhook, mock, onChange, onReload }) {
           <Variants list={c.reply.templates.length ? c.reply.templates : ['']} placeholder="¡Gracias por responder!" onChange={(templates) => kind('reply', { templates })} />
           <label className="field">
             Solo si la respuesta dice <span className="muted">(opcional, separadas por coma; vacío = a todas)</span>
-            <input value={c.reply.keywords} placeholder="link, info" onChange={(e) => kind('reply', { keywords: e.target.value })} />
+            <Input value={c.reply.keywords} placeholder="link, info" onChange={(e) => kind('reply', { keywords: e.target.value })} />
           </label>
         </fieldset>
       </div>
@@ -192,22 +204,22 @@ function Replies({ data, webhook, mock, onChange, onReload }) {
       )}
 
       <div className="actions">
-        <button className="primary" onClick={save} disabled={busy || !dirty}>{busy ? 'Guardando…' : 'Guardar'}</button>
+        <Button onClick={save} disabled={busy || !dirty}>{busy ? 'Guardando…' : 'Guardar'}</Button>
         {dirty ? <span className="muted">Cambios sin guardar</span> : saved && <span className="muted">{saved}</span>}
       </div>
 
       {mock && (
         <div className="actions">
           <span className="muted small">Datos simulados:</span>
-          <button onClick={() => simulate('mention')}>Simular mención</button>
-          <button onClick={() => simulate('reply')}>Simular respuesta</button>
-          <button onClick={() => simulate('mention', true)}>Simular misma persona</button>
+          <Button variant="outline" onClick={() => simulate('mention')}>Simular mención</Button>
+          <Button variant="outline" onClick={() => simulate('reply')}>Simular respuesta</Button>
+          <Button variant="outline" onClick={() => simulate('mention', true)}>Simular misma persona</Button>
         </div>
       )}
 
       <div className="section-head">
         <h3>Últimos avisos</h3>
-        <button onClick={onReload}>Recargar</button>
+        <Button variant="outline" onClick={onReload}>Recargar</Button>
       </div>
       <p className="muted small">
         {fmt(t.sent)} enviados · {fmt(t.dryRun)} en prueba · {fmt(t.skipped)} sin enviar · {fmt(t.failed)} fallidos{t.pending ? ` · ${t.pending} en cola` : ''}
@@ -230,7 +242,7 @@ function Replies({ data, webhook, mock, onChange, onReload }) {
             ))}
           </ul>
         )}
-    </section>
+    </Panel>
   );
 }
 
@@ -251,7 +263,7 @@ function Insights({ data, onChange }) {
   }
 
   return (
-    <section>
+    <Panel>
       <h2>Métricas de tus historias</h2>
       <p className="muted">
         Meta solo entrega las métricas mientras la historia está activa (24 h). Con la captura encendida, el servidor las guarda cada hora
@@ -264,7 +276,10 @@ function Insights({ data, onChange }) {
           <input type="checkbox" checked={data.enabled} disabled={Boolean(busy)} onChange={(e) => run(() => api.setStoryInsights(e.target.checked), 'toggle')} />
           Guardar métricas cada hora
         </label>
-        <button onClick={() => run(api.runStoryInsights, 'run')} disabled={Boolean(busy)}>{busy === 'run' ? 'Actualizando…' : 'Actualizar ahora'}</button>
+        <Button
+          variant="outline"
+          onClick={() => run(api.runStoryInsights, 'run')}
+          disabled={Boolean(busy)}>{busy === 'run' ? 'Actualizando…' : 'Actualizar ahora'}</Button>
         {data.lastRun && <span className="muted small">Última vez: {date(data.lastRun)}</span>}
       </div>
 
@@ -310,7 +325,7 @@ function Insights({ data, onChange }) {
             </table>
           </div>
         )}
-    </section>
+    </Panel>
   );
 }
 
@@ -327,7 +342,7 @@ export default function Stories({ part }) {
     return () => clearTimeout(t);
   }, [data]);
 
-  if (!data) return error ? <section><p className="error">{error}</p></section> : <p className="muted pad">Cargando…</p>;
+  if (!data) return error ? <Panel><p className="error">{error}</p></Panel> : <p className="muted pad">Cargando…</p>;
   return (
     <>
       {part !== 'metrics' && <Replies data={data.replies} webhook={data.webhook} mock={data.mock} onReload={load} onChange={(replies) => setData((d) => ({ ...d, replies }))} />}

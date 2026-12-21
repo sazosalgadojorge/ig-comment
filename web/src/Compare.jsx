@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
+import { Panel } from '@/components/panel';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
 
 const fmt = (n) => (n == null ? '—' : Number(n).toLocaleString());
 const pct = (n) => (n == null ? '—' : `${n.toLocaleString(undefined, { maximumFractionDigits: 2 })} %`);
@@ -91,7 +94,7 @@ export default function Compare() {
   rows.sort((a, b) => (value(b) ?? -Infinity) - (value(a) ?? -Infinity));
 
   return (
-    <section>
+    <Panel>
       <h2>Comparar cuentas</h2>
       <p className="muted">
         Tus números públicos al lado de otros DJs o productores. Solo funciona con cuentas profesionales (Business o Creator)
@@ -109,7 +112,7 @@ export default function Compare() {
       {error && <p className="error">{error}</p>}
 
       <form className="actions compare-add" onSubmit={add}>
-        <input
+        <Input
           type="text"
           autoCapitalize="none"
           autoCorrect="off"
@@ -120,8 +123,12 @@ export default function Compare() {
           aria-label="Cuenta para comparar"
           maxLength={120}
         />
-        <button className="primary" type="submit" disabled={busy === 'add' || !input.trim()}>{busy === 'add' ? 'Buscando…' : 'Agregar'}</button>
-        <button type="button" onClick={() => load(true)} disabled={Boolean(busy) || !mode?.ok}>{busy === 'refresh' ? 'Actualizando…' : 'Actualizar números'}</button>
+        <Button type="submit" disabled={busy === 'add' || !input.trim()}>{busy === 'add' ? 'Buscando…' : 'Agregar'}</Button>
+        <Button
+          variant="outline"
+          type="button"
+          onClick={() => load(true)}
+          disabled={Boolean(busy) || !mode?.ok}>{busy === 'refresh' ? 'Actualizando…' : 'Actualizar números'}</Button>
       </form>
 
       {busy === 'load' && !data && <p className="muted">Cargando…</p>}
@@ -136,9 +143,14 @@ export default function Compare() {
                 <th>Cuenta</th>
                 {COLUMNS.map((c) => (
                   <th key={c.key} title={c.title} className={c.opt ? 'opt' : undefined}>
-                    <button type="button" className="link" onClick={() => setSort(c.key)} aria-pressed={sort === c.key}>
+                    <Button
+                      variant="link"
+                      type="button"
+                      onClick={() => setSort(c.key)}
+                      aria-pressed={sort === c.key}
+                      className="h-auto p-0 text-xs">
                       {c.label}{sort === c.key ? ' ↓' : ''}
-                    </button>
+                    </Button>
                   </th>
                 ))}
                 <th className="opt">Tendencia</th>
@@ -157,7 +169,11 @@ export default function Compare() {
                   <td className="opt"><Spark list={data.history?.[r.username]} /></td>
                   <td>
                     {!r.own && (
-                      <button className="link" onClick={() => remove(r.username)} disabled={busy === `rm:${r.username}`}>Quitar</button>
+                      <Button
+                        variant="link"
+                        onClick={() => remove(r.username)}
+                        disabled={busy === `rm:${r.username}`}
+                        className="h-auto p-0 text-xs">Quitar</Button>
                     )}
                   </td>
                 </tr>
@@ -173,6 +189,6 @@ export default function Compare() {
           el límite de consultas de Meta. Si una cuenta oculta los me gusta, su interacción queda en blanco.
         </p>
       )}
-    </section>
+    </Panel>
   );
 }

@@ -11,9 +11,14 @@ import Settings from './Settings.jsx';
 import { AppSidebar, BottomNav, SubNav } from './Nav.jsx';
 import { SidebarProvider, SidebarInset, SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import { X } from 'lucide-react';
 import { SCREENS, groupOf, screenFromHash, hashFor } from './nav.js';
 import { Spinner, StatusBar } from './Flash.jsx';
 import { matchesKeywords } from '../../server/src/keywords.js';
+import { Panel } from '@/components/panel';
+import { Textarea } from '@/components/ui/textarea';
+import { Input } from '@/components/ui/input';
 
 const DEFAULTS = {
   mode: 'dm', // 'reply': solo responde el comentario en público, sin DM
@@ -50,7 +55,15 @@ function Presets({ presets, list, onPick, disabled }) {
     <div className="presets">
       <span className="muted">Listas rápidas:</span>
       {presets.map(([name, p]) => (
-        <button key={name} className={`preset ${same(p) ? 'active' : ''}`} onClick={() => onPick(p)} disabled={disabled}>{name}</button>
+        <Button
+          key={name}
+          size="sm"
+          variant="outline"
+          className={cn('h-7 rounded-full px-3 text-xs', same(p) && 'border-primary bg-sidebar-accent text-sidebar-accent-foreground')}
+          aria-pressed={same(p)}
+          onClick={() => onPick(p)}
+          disabled={disabled}
+        >{name}</Button>
       ))}
     </div>
   );
@@ -140,7 +153,7 @@ function ReelsPanel({ ids, reels, autos, mediaById, stopping, disabled, onOpen, 
   const isRunning = (id) => autos.some((a) => a.mediaId === id && a.status === 'running');
   const groups = [['Automáticos activos', ids.filter(isRunning)], ['Otros reels configurados', ids.filter((id) => !isRunning(id))]];
   return (
-    <section id="reels">
+    <Panel id="reels">
       <h2>Tus reels</h2>
       {groups.filter(([, list]) => list.length).map(([title, list]) => (
         <div key={title} className="reel-group">
@@ -153,7 +166,7 @@ function ReelsPanel({ ids, reels, autos, mediaById, stopping, disabled, onOpen, 
           </ul>
         </div>
       ))}
-    </section>
+    </Panel>
   );
 }
 
@@ -181,10 +194,13 @@ function ReelItem({ id, m, configured, a, stopping, disabled, onOpen, onStop, on
         {a?.status === 'running' && a.lastError && <span className="reel-error" title={a.lastError}>{a.lastError}</span>}
       </div>
       <div className="reel-actions">
-        <button onClick={() => onOpen(id)} disabled={disabled}>Configurar</button>
+        <Button variant="outline" onClick={() => onOpen(id)} disabled={disabled}>Configurar</Button>
         {a?.status === 'running'
-          ? <button className={a.dryRun ? '' : 'danger'} onClick={() => onStop(id)} disabled={Boolean(stopping)}>{stopping === id ? 'Deteniendo…' : 'Detener'}</button>
-          : configured && <button className="link" onClick={() => onForget(id)}>Olvidar</button>}
+          ? <Button variant={a.dryRun ? 'outline' : 'destructive'} onClick={() => onStop(id)} disabled={Boolean(stopping)}>{stopping === id ? 'Deteniendo…' : 'Detener'}</Button>
+          : configured && <Button
+          variant="link"
+          onClick={() => onForget(id)}
+          className="h-auto p-0 text-xs">Olvidar</Button>}
       </div>
     </li>
   );
@@ -204,7 +220,7 @@ function Drawer({ title, onClose, children }) {
       <aside className="drawer" role="dialog" aria-modal="true" aria-label={title}>
         <div className="drawer-head">
           <h2>{title}</h2>
-          <button className="link drawer-close" onClick={onClose} aria-label="Cerrar">✕</button>
+          <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Cerrar"><X /></Button>
         </div>
         <div className="drawer-body">{children}</div>
       </aside>
@@ -220,7 +236,7 @@ function PostPicker({ media, reels, autos, disabled, onPick, onMore, loadingMore
   const list = needle ? media.filter((m) => (m.caption || '').toLowerCase().includes(needle)) : media;
   return (
     <div className="picker">
-      <input type="text" className="picker-search" autoFocus placeholder="Buscar por texto de la publicación…" value={q} onChange={(e) => setQ(e.target.value)} />
+      <Input type="text" className="picker-search" autoFocus placeholder="Buscar por texto de la publicación…" value={q} onChange={(e) => setQ(e.target.value)} />
       {!list.length && <p className="muted">Ninguna publicación contiene «{q}».</p>}
       <ul className="posts">
         {list.map((m) => (
@@ -230,7 +246,7 @@ function PostPicker({ media, reels, autos, disabled, onPick, onMore, loadingMore
       </ul>
       {onMore && (
         <div className="picker-more">
-          <button onClick={onMore} disabled={loadingMore}>{loadingMore ? 'Cargando…' : 'Ver más publicaciones'}</button>
+          <Button variant="outline" onClick={onMore} disabled={loadingMore}>{loadingMore ? 'Cargando…' : 'Ver más publicaciones'}</Button>
           {needle && <span className="muted small">La búsqueda solo revisa las publicaciones ya cargadas.</span>}
         </div>
       )}
@@ -284,7 +300,7 @@ function MediaCard({ m }) {
         </p>
         <p className="caption">{m.caption || <em>(sin texto)</em>}</p>
         {m.permalink && (
-          <a className="button" href={m.permalink} target="_blank" rel="noreferrer">Ver en Instagram ↗</a>
+          <Button variant="outline" asChild><a href={m.permalink} target="_blank" rel="noreferrer">Ver en Instagram ↗</a></Button>
         )}
       </div>
     </div>
@@ -298,15 +314,22 @@ function Variants({ list, onChange, disabled, multiline, maxLength }) {
       {list.map((t, i) => (
         <div key={i} className="variant">
           {multiline
-            ? <textarea rows={3} maxLength={maxLength} value={t} onChange={(e) => set(i, e.target.value)} disabled={disabled} />
-            : <input type="text" maxLength={maxLength} value={t} onChange={(e) => set(i, e.target.value)} disabled={disabled} />}
+            ? <Textarea rows={3} maxLength={maxLength} value={t} onChange={(e) => set(i, e.target.value)} disabled={disabled} />
+            : <Input type="text" maxLength={maxLength} value={t} onChange={(e) => set(i, e.target.value)} disabled={disabled} />}
           {list.length > 1 && (
-            <button title="Quitar variante" onClick={() => onChange(list.filter((_, j) => j !== i))} disabled={disabled}>✕</button>
+            <Button
+              variant="outline"
+              title="Quitar variante"
+              onClick={() => onChange(list.filter((_, j) => j !== i))}
+              disabled={disabled}>✕</Button>
           )}
         </div>
       ))}
       {list.length < MAX_VARIANTS && (
-        <button onClick={() => onChange([...list, ''])} disabled={disabled}>+ Agregar variante</button>
+        <Button
+          variant="outline"
+          onClick={() => onChange([...list, ''])}
+          disabled={disabled}>+ Agregar variante</Button>
       )}
     </div>
   );
@@ -761,22 +784,25 @@ export default function App({ onLogout }) {
               ? `«${(mediaById(liveAutos[0].mediaId)?.caption || liveAutos[0].mediaId).slice(0, 40)}»`
               : `${liveAutos.length} reels`}.
           </span>
-          <button className="danger" onClick={stopAll} disabled={Boolean(stopping)}>
+          <Button variant="destructive" onClick={stopAll} disabled={Boolean(stopping)}>
             {stopping === 'all' ? 'Deteniendo…' : liveAutos.length > 1 || activeAutos.length > 1 ? 'Detener todos' : 'Detener automático'}
-          </button>
+          </Button>
         </div>
       )}
       {running && (
         <div className="banner banner-action">
           <span>Enviando {job.dryRun ? '(simulación)' : ''}: {job.done}/{job.total}.</span>
-          <button onClick={cancelJob} disabled={job.cancelRequested}>{job.cancelRequested ? 'Deteniendo…' : 'Detener envío'}</button>
+          <Button variant="outline" onClick={cancelJob} disabled={job.cancelRequested}>{job.cancelRequested ? 'Deteniendo…' : 'Detener envío'}</Button>
         </div>
       )}
       {error && <p className="error">{error}</p>}
       {notice && (
         <div className="banner banner-action">
           <span>{notice}</span>
-          <button className="link" onClick={() => setNotice('')}>Cerrar</button>
+          <Button
+            variant="link"
+            onClick={() => setNotice('')}
+            className="h-auto p-0 text-xs">Cerrar</Button>
         </div>
       )}
 
@@ -817,11 +843,11 @@ export default function App({ onLogout }) {
         <>
           {booting && <Spinner />}
           {!booting && !Object.keys(reels).length && !autos.length && (
-            <section>
+            <Panel>
               <h2>Todavía no configuras ningún reel</h2>
               <p className="muted">Elige un reel, escribe el mensaje y FlashReply le manda un DM a cada persona que comenta.</p>
-              <button className="primary" onClick={choosePost} disabled={running}>+ Configurar reel</button>
-            </section>
+              <Button onClick={choosePost} disabled={running}>+ Configurar reel</Button>
+            </Panel>
           )}
           <ReelsPanel
             ids={[...new Set([...activeAutos.map((a) => a.mediaId), ...Object.keys(reels), ...autos.map((a) => a.mediaId)])]}
@@ -841,14 +867,17 @@ export default function App({ onLogout }) {
       {view === 'reel' && (
       <>
       <div className="actions">
-        <button className="link" onClick={() => setView('home')}>← Volver a tus reels</button>
+        <Button
+          variant="link"
+          onClick={() => setView('home')}
+          className="h-auto p-0 text-xs">← Volver a tus reels</Button>
       </div>
       <div className={`layout ${mediaId && !loading ? 'split' : ''}`}>
       <div className="col">
-      <section>
+      <Panel>
         <div className="section-head">
           <h2>1. Publicación</h2>
-          <button onClick={choosePost} disabled={running}>Cambiar publicación</button>
+          <Button variant="outline" onClick={choosePost} disabled={running}>Cambiar publicación</Button>
         </div>
         {mediaById(mediaId) && <MediaCard key={mediaId} m={mediaById(mediaId)} />}
         {mediaId && !loading && !configured && (
@@ -857,7 +886,9 @@ export default function App({ onLogout }) {
               <strong>Reel sin configurar.</strong> Parte con la configuración de tu último reel: ajusta el filtro y el mensaje
               y se guarda solo, o guárdala así como está.
             </span>
-            <button onClick={() => { edited.current = true; saveReel(mediaId, prefs); }}>Guardar así</button>
+            <Button
+              variant="outline"
+              onClick={() => { edited.current = true; saveReel(mediaId, prefs); }}>Guardar así</Button>
           </div>
         )}
         {mediaId && !loading && configured && (
@@ -866,15 +897,15 @@ export default function App({ onLogout }) {
         {loading && (
           <Spinner hint={`${mediaById(mediaId)?.comments_count ?? ''} comentarios${mediaById(mediaId)?.comments_count > 300 ? ', puede tardar unos segundos' : ''}`} />
         )}
-      </section>
+      </Panel>
 
       {mediaId && !loading && (
-          <section className="comments">
+          <Panel className="comments">
             <h2>2. Comentarios y filtro</h2>
             <div className="filters">
               <label>
                 Palabras clave <span className="muted">(separadas por coma; vacío = todos)</span>
-                <input type="text" value={prefs.keywords} placeholder="link, info, quiero" onChange={(e) => setPref('keywords')(e.target.value)} />
+                <Input type="text" value={prefs.keywords} placeholder="link, info, quiero" onChange={(e) => setPref('keywords')(e.target.value)} />
               </label>
               <label className="check">
                 <input type="checkbox" checked={prefs.includeMedia} onChange={(e) => setPref('includeMedia')(e.target.checked)} />
@@ -895,9 +926,14 @@ export default function App({ onLogout }) {
               </p>
             )}
             <div className="actions">
-              <button onClick={() => setSelected(new Set(comments.filter(sendable).map((c) => c.id)))}>Seleccionar {replyOnly ? 'sin responder' : 'enviables'}</button>
-              <button onClick={() => setSelected(new Set())}>Quitar selección</button>
-              <button onClick={() => loadComments(mediaId, reels, fallback, { fresh: true })} disabled={running || reloading}>{reloading ? 'Recargando…' : 'Recargar'}</button>
+              <Button
+                variant="outline"
+                onClick={() => setSelected(new Set(comments.filter(sendable).map((c) => c.id)))}>Seleccionar {replyOnly ? 'sin responder' : 'enviables'}</Button>
+              <Button variant="outline" onClick={() => setSelected(new Set())}>Quitar selección</Button>
+              <Button
+                variant="outline"
+                onClick={() => loadComments(mediaId, reels, fallback, { fresh: true })}
+                disabled={running || reloading}>{reloading ? 'Recargando…' : 'Recargar'}</Button>
             </div>
             <div className="table">
               {comments.map((c) => {
@@ -921,9 +957,17 @@ export default function App({ onLogout }) {
                     <span className="tag">{reason(c, m, prefs.mode)}</span>
                     <span className="row-action">
                       {replyOnly ? null : c.manual ? (
-                        <button className="link" onClick={(e) => { e.preventDefault(); markManual(c, false); }} disabled={running}>Desmarcar</button>
+                        <Button
+                          variant="link"
+                          onClick={(e) => { e.preventDefault(); markManual(c, false); }}
+                          disabled={running}
+                          className="h-auto p-0 text-xs">Desmarcar</Button>
                       ) : isEligible(c) ? (
-                        <button className="link" onClick={(e) => { e.preventDefault(); markManual(c, true); }} disabled={running}>Ya se lo mandé</button>
+                        <Button
+                          variant="link"
+                          onClick={(e) => { e.preventDefault(); markManual(c, true); }}
+                          disabled={running}
+                          className="h-auto p-0 text-xs">Ya se lo mandé</Button>
                       ) : null}
                     </span>
                   </label>
@@ -931,13 +975,13 @@ export default function App({ onLogout }) {
               })}
               {!comments.length && <p className="muted pad">Esta publicación no tiene comentarios todavía.</p>}
             </div>
-          </section>
+          </Panel>
       )}
       </div>
 
       {mediaId && !loading && (
         <div className="col">
-          <section>
+          <Panel>
             <h2>3. Qué hacer con cada comentario</h2>
             <div className="mode-pick">
               {[['dm', 'Mandar DM', 'Mensaje privado con el enlace y, si quieres, una respuesta pública.'],
@@ -948,10 +992,10 @@ export default function App({ onLogout }) {
                 </label>
               ))}
             </div>
-          </section>
+          </Panel>
 
           {replyOnly ? (
-          <section>
+          <Panel>
             <h2>4. Respuesta en el comentario</h2>
             <p className="muted">Si pones varias variantes, cada comentario recibe una al azar. Usa {'{username}'} para el nombre.</p>
             <Presets presets={REPLY_PRESETS} list={prefs.commentReplies} onPick={setPref('commentReplies')} disabled={running} />
@@ -960,10 +1004,10 @@ export default function App({ onLogout }) {
               Queda visible para todos. No tiene el límite de 7 días de los DMs y cada comentario se responde una sola vez.
               Vista previa: <em>{fill(prefs.commentReplies[0] || '', sample)}</em>
             </p>
-          </section>
+          </Panel>
           ) : (
           <>
-          <section>
+          <Panel>
             <h2>4. Mensaje privado (DM)</h2>
             <p className="muted">Si pones varias variantes, a cada persona le llega una al azar. Usa {'{username}'} para el nombre.</p>
             <Variants list={prefs.templates} onChange={setPref('templates')} disabled={running} multiline maxLength={prefs.buttonOn ? 640 : 1000} />
@@ -975,11 +1019,11 @@ export default function App({ onLogout }) {
               <div className="button-fields">
                 <label>
                   Texto del botón <span className="muted">({prefs.buttonTitle.length}/20)</span>
-                  <input type="text" maxLength={20} value={prefs.buttonTitle} onChange={(e) => setPref('buttonTitle')(e.target.value)} disabled={running} />
+                  <Input type="text" maxLength={20} value={prefs.buttonTitle} onChange={(e) => setPref('buttonTitle')(e.target.value)} disabled={running} />
                 </label>
                 <label>
                   Enlace
-                  <input type="text" value={prefs.buttonUrl} placeholder="https://" onChange={(e) => setPref('buttonUrl')(e.target.value)} disabled={running} />
+                  <Input type="text" value={prefs.buttonUrl} placeholder="https://" onChange={(e) => setPref('buttonUrl')(e.target.value)} disabled={running} />
                 </label>
               </div>
             )}
@@ -995,9 +1039,9 @@ export default function App({ onLogout }) {
             ) : (
               <p className="muted">Meta permite un solo mensaje por comentario: el enlace tiene que ir aquí.</p>
             )}
-          </section>
+          </Panel>
 
-          <section>
+          <Panel>
             <h2>5. Respuesta pública en el comentario</h2>
             <label className="check">
               <input type="checkbox" checked={prefs.publicOn} onChange={(e) => setPref('publicOn')(e.target.checked)} disabled={running} />
@@ -1013,26 +1057,29 @@ export default function App({ onLogout }) {
                 </p>
               </>
             )}
-          </section>
+          </Panel>
           </>
           )}
 
-          <section>
+          <Panel>
             <h2>{replyOnly ? 5 : 6}. {replyOnly ? 'Responder' : 'Enviar'}</h2>
             <label className={`check mode ${dryRun ? '' : 'live'}`}>
               <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} disabled={running} />
               {dryRun ? 'Modo prueba: simula el envío, no manda nada' : `Modo prueba desactivado: ${replyOnly ? 'las respuestas se publican' : 'los mensajes se envían'} de verdad`}
             </label>
             <div className="actions">
-              <button disabled={running || !chosen.length || !hasMessage} onClick={() => start(1)}>{verb} solo 1</button>
-              <button className={dryRun ? 'primary' : 'danger'} disabled={running || !chosen.length || !hasMessage} onClick={() => start()}>
+              <Button
+                variant="outline"
+                disabled={running || !chosen.length || !hasMessage}
+                onClick={() => start(1)}>{verb} solo 1</Button>
+              <Button variant={dryRun ? 'default' : 'destructive'} disabled={running || !chosen.length || !hasMessage} onClick={() => start()}>
                 {verb} a {chosen.length}
-              </button>
-              {running && <button onClick={cancelJob}>Detener envío</button>}
+              </Button>
+              {running && <Button variant="outline" onClick={cancelJob}>Detener envío</Button>}
             </div>
-          </section>
+          </Panel>
 
-          <section id="auto">
+          <Panel id="auto">
             <h2>{replyOnly ? 6 : 7}. {replyOnly ? 'Respuesta automática' : 'Envío automático'} {autoRunning ? '· activo' : '· apagado'}</h2>
             <p className="muted">
               Revisa esta publicación cada cierto tiempo y responde solo a los comentarios <strong>nuevos</strong> (desde que lo activas) que pasen el filtro,
@@ -1046,11 +1093,11 @@ export default function App({ onLogout }) {
                 </select>
               </label>
               {autoRunning
-                ? <button className={auto.dryRun ? '' : 'danger'} onClick={() => stopAuto(mediaId)} disabled={Boolean(stopping)}>{stopping === mediaId ? 'Deteniendo…' : 'Detener automático'}</button>
-                : <button className="primary" onClick={startAuto} disabled={!hasMessage}>{dryRun ? 'Activar en modo prueba' : 'Activar (envío real)'}</button>}
+                ? <Button variant={auto.dryRun ? 'outline' : 'destructive'} onClick={() => stopAuto(mediaId)} disabled={Boolean(stopping)}>{stopping === mediaId ? 'Deteniendo…' : 'Detener automático'}</Button>
+                : <Button onClick={startAuto} disabled={!hasMessage}>{dryRun ? 'Activar en modo prueba' : 'Activar (envío real)'}</Button>}
             </div>
             {autoRunning && <p className="muted">Para cambiar el modo, el mensaje o el filtro, detenlo y vuelve a activarlo.</p>}
-          </section>
+          </Panel>
         </div>
       )}
       </div>
@@ -1062,19 +1109,19 @@ export default function App({ onLogout }) {
               <span>
                 <strong>{chosen.length}</strong> seleccionados{replyOnly && ' · solo responder'} · {dryRun ? 'modo prueba' : <strong className="live-text">envío real</strong>}
               </span>
-              <button className={dryRun ? 'primary' : 'danger'} disabled={!hasMessage} onClick={() => start()}>
+              <Button variant={dryRun ? 'default' : 'destructive'} disabled={!hasMessage} onClick={() => start()}>
                 {verb} a {chosen.length}
-              </button>
+              </Button>
             </div>
           )}
         </>
       )}
 
       {job && (
-        <section>
+        <Panel>
           <div className="section-head">
             <h2>Progreso {job.dryRun && '(simulación)'}</h2>
-            {running && <button onClick={cancelJob} disabled={job.cancelRequested}>{job.cancelRequested ? 'Deteniendo…' : 'Detener envío'}</button>}
+            {running && <Button variant="outline" onClick={cancelJob} disabled={job.cancelRequested}>{job.cancelRequested ? 'Deteniendo…' : 'Detener envío'}</Button>}
           </div>
           <progress value={job.done} max={job.total} />
           <p>
@@ -1083,15 +1130,15 @@ export default function App({ onLogout }) {
           </p>
           {job.error && <p className="error">{job.error}</p>}
           <Results results={job.results} />
-        </section>
+        </Panel>
       )}
 
       {auto && (
-        <section>
+        <Panel>
           <div className="section-head">
             <h2>Automático {auto.mode === 'reply' && '· solo responder '}{auto.dryRun && '(modo prueba)'}: {{ running: 'activo', stopped: 'detenido', error: 'detenido por error' }[auto.status]}</h2>
             {autoRunning && (
-              <button className={auto.dryRun ? '' : 'danger'} onClick={() => stopAuto(mediaId)} disabled={Boolean(stopping)}>{stopping === mediaId ? 'Deteniendo…' : 'Detener automático'}</button>
+              <Button variant={auto.dryRun ? 'outline' : 'destructive'} onClick={() => stopAuto(mediaId)} disabled={Boolean(stopping)}>{stopping === mediaId ? 'Deteniendo…' : 'Detener automático'}</Button>
             )}
           </div>
           <p className="muted">
@@ -1111,7 +1158,7 @@ export default function App({ onLogout }) {
               : <p className="error">Última revisión falló: {auto.lastError}. Se reintenta en la próxima.</p>
           )}
           <Results results={auto.recent} />
-        </section>
+        </Panel>
       )}
       </>
       )}

@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { bestHours, countryShares, EUROPE, pct, sum } from './accountMetricsData.js';
+import { Panel } from '@/components/panel';
+import { Button } from '@/components/ui/button';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 // Métricas de la cuenta: si llegas a quienes no te siguen, cuántos seguidores ganas, a qué hora conviene
 // publicar y de dónde es tu audiencia (para ver si los anuncios a España/Europa suman gente).
@@ -260,16 +263,18 @@ export default function AccountMetrics() {
   useEffect(() => { load(days); }, [days]);
 
   return (
-    <section>
+    <Panel>
       <div className="section-head">
         <h2>Métricas de la cuenta</h2>
         <div className="actions">
-          <nav className="tabs" aria-label="Período">
-            {PERIODS.map((p) => (
-              <button key={p} className={days === p ? 'active' : ''} onClick={() => setDays(p)} disabled={loading}>{p} días</button>
-            ))}
-          </nav>
-          <button onClick={() => load(days, true)} disabled={loading}>{loading ? 'Cargando…' : 'Actualizar'}</button>
+          <Tabs value={String(days)} onValueChange={(v) => setDays(Number(v))}>
+            <TabsList aria-label="Período">
+              {PERIODS.map((p) => (
+                <TabsTrigger key={p} value={String(p)} disabled={loading}>{p} días</TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+          <Button variant="outline" onClick={() => load(days, true)} disabled={loading}>{loading ? 'Cargando…' : 'Actualizar'}</Button>
         </div>
       </div>
 
@@ -282,6 +287,6 @@ export default function AccountMetrics() {
           <MetricsView data={data} />
         </div>
       )}
-    </section>
+    </Panel>
   );
 }

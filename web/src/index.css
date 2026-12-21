@@ -10,6 +10,8 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "tw-animate-css";
 @import "./styles.css" layer(legacy);
+@import "./publish.css" layer(legacy);
+@import "./downloads.css" layer(legacy);
 
 /* Colores de FlashReply para shadcn/ui. Van con prefijo --ui- porque styles.css ya usa --muted, --accent y --radius. */
 :root {
