@@ -42,7 +42,8 @@ Según la documentación de Meta (Private Replies):
 - **Respuesta pública**: después del DM, responde debajo del comentario (también con variantes). Solo se publica si el DM salió bien. Requiere el permiso de gestionar comentarios (`instagram_manage_comments` / `instagram_business_manage_comments`).
 - **Solo responder el comentario**: modo por reel que publica solo la respuesta pública, sin DM (a mano o con el automático). No tiene el límite de 7 días de los DMs y cada comentario se responde una vez; no cuenta como DM enviado, así que si después usas el modo DM a esa persona le llega igual.
 - **Palabra clave**: filtra comentarios que contengan alguna palabra (sin importar mayúsculas ni tildes). Los GIF/sticker se incluyen o excluyen con un interruptor.
-- **Envío automático**: revisa la publicación cada 1–10 min y responde solo a comentarios **nuevos** desde que se activó. Vive en memoria: al reiniciar el servidor se detiene. Respeta el Modo prueba.
+- **Automático** revisa la publicación cada 1–10 min y responde solo a comentarios nuevos desde que se activó. Puedes pasar de prueba a envío real con confirmación. Se conserva la regla probada y se reinician los contadores. Para editarla, detén el automático.
+- **Enviar ahora** carga los comentarios existentes al abrir la pestaña. Puedes elegir destinatarios, simular o enviar una sola vez. Los cambios de mensaje y filtro se guardan en el borrador del reel y no modifican un automático en curso.
 - **«Ya se lo mandé»**: si le mandaste el enlace a alguien por fuera de la app, márcalo en su comentario y deja de ser enviable (él y sus otros comentarios); «Desmarcar» lo revierte. Solo afecta entradas `manual`, nunca envíos reales. La app no lee tu bandeja de DMs: Meta limita mucho esas consultas.
 - Si Meta responde que el comentario **ya tiene respuesta privada** (p. ej. se la diste desde Instagram), se registra como hecho en vez de fallo.
 - Antes de cada envío real se vuelve a leer el registro y se reserva el comentario y el usuario, para que un envío manual y uno automático simultáneos no le escriban dos veces a la misma persona.
@@ -220,7 +221,7 @@ Crear › **Publicar › TikTok**. Conectas tu cuenta de TikTok una vez («Conec
 | --- | --- | --- |
 | GET | `/api/me` | Cuenta conectada |
 | GET | `/api/media` | Últimas publicaciones |
-| GET | `/api/bootstrap` | Estado, cuenta, configuración (con la ficha de cada reel) y automáticos en un solo pedido; publicaciones y comentarios se piden al abrir un reel |
+| GET | `/api/bootstrap` | Estado, cuenta, configuración (con la ficha de cada reel) y automáticos en un solo pedido; las publicaciones se piden al abrir el selector y los comentarios al entrar en Enviar ahora |
 | GET | `/api/media/:id/comments` | Comentarios con banderas (vencido, sin texto, ya enviado, repetido). Caché de 20 s compartida con los automáticos; `?fresh=1` la salta |
 | POST / DELETE | `/api/manual` | Marca o desmarca un comentario como enviado a mano; devuelve los comentarios actualizados sin llamar a Meta |
 | POST | `/api/jobs` | Inicia un envío `{items, mediaId, templates, publicReplies, button, dryRun}` |

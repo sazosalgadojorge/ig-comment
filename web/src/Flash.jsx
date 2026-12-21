@@ -5,20 +5,18 @@ export function Spinner({ hint }) {
   return <Loading className="my-4">Cargando…{hint ? ` (${hint})` : ''}</Loading>;
 }
 
-export function StatusBar({ autos, schedule, dryRun }) {
-  const active = autos.filter((a) => a.status === 'running');
-  const live = active.filter((a) => !a.dryRun).length;
-  const next = active.map((a) => a.nextCheck).filter(Boolean).sort()[0];
-  const parts = [
-    active.length ? `${active.length} automático${active.length > 1 ? 's' : ''}${live ? '' : ' (prueba)'}` : 'automático apagado',
-    next && `próxima revisión ${new Date(next).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
-    schedule?.enabled && schedule.next && `resubida ${schedule.next}${schedule.dryRun ? ' (prueba)' : ''}`,
-    dryRun ? 'modo prueba' : 'envío real',
-  ].filter(Boolean);
+export function StatusBar({ live, schedule, onManage }) {
+  const repost = schedule?.enabled && schedule.next;
+  if (!live && !repost) return null;
   return (
     <footer aria-label="Estado"
-      className="sticky bottom-[61px] z-10 mt-auto border-t bg-background px-4 py-2 text-xs text-muted-foreground md:bottom-0">
-      {parts.join(' · ')}
+      className="sticky bottom-[61px] z-10 mt-auto flex flex-wrap gap-x-4 border-t bg-background px-4 py-2 text-xs text-muted-foreground md:bottom-0">
+      {live > 0 && (
+        <button type="button" className="font-medium text-primary hover:underline" onClick={onManage}>
+          Envío real en {live} {live === 1 ? 'reel' : 'reels'} · Ver reels
+        </button>
+      )}
+      {repost && <span>Resubida {repost}{schedule.dryRun ? ' (prueba)' : ''}</span>}
     </footer>
   );
 }
