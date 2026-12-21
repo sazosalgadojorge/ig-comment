@@ -859,10 +859,7 @@ export default function App({ onLogout }) {
 
   return (
     <SidebarProvider open={!mini} onOpenChange={setSidebarOpen}>
-      <AppSidebar
-        screen={screen} go={go}
-        active={activeAutos.length} live={liveAutos.length} stopping={stopping} onStopAll={stopAll}
-      />
+      <AppSidebar screen={screen} go={go} />
       <SidebarInset>
       <div data-slot="page" className="mx-auto w-full max-w-6xl px-4 pt-6 pb-36 md:px-8 md:pb-10">
       <header className="flex flex-wrap items-end justify-between gap-3 pb-2">

@@ -7,7 +7,6 @@ import { SCREENS, GROUPS, groupOf, parseClosedGroups, toggleGroup, isGroupOpen }
 import { AUTHOR } from './Brand.jsx';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader,
@@ -40,7 +39,7 @@ function Item({ id, screen, go, badge }) {
 
 // Barra lateral (computador, con el componente Sidebar de shadcn/ui). Se achica a íconos con el botón de arriba,
 // con el borde o con Ctrl/⌘+B. Cada grupo se pliega; el de la pantalla actual siempre queda abierto.
-export function AppSidebar({ screen, go, active, live, stopping, onStopAll, badges = {} }) {
+export function AppSidebar({ screen, go, badges = {} }) {
   const { state } = useSidebar();
   const icons = state === 'collapsed';
   const [closed, setClosed] = useState(loadClosed);
@@ -107,19 +106,6 @@ export function AppSidebar({ screen, go, active, live, stopping, onStopAll, badg
       </SidebarContent>
 
       <SidebarFooter>
-        <div className="grid gap-2 px-2 py-1 text-sm group-data-[collapsible=icon]:hidden">
-          <div className="flex flex-wrap items-center gap-2">
-            {active
-              ? <Badge variant={live ? 'destructive' : 'secondary'}>{active} automático{active > 1 ? 's' : ''} activo{active > 1 ? 's' : ''}</Badge>
-              : <Badge variant="outline">Automático apagado</Badge>}
-            {active > 0 && <span className="text-xs text-muted-foreground">{live ? `${live} envía${live > 1 ? 'n' : ''} de verdad` : 'en modo prueba'}</span>}
-          </div>
-          {active > 0 && (
-            <Button size="sm" variant={live ? 'destructive' : 'outline'} className="justify-self-start" onClick={onStopAll} disabled={Boolean(stopping)}>
-              {stopping === 'all' ? 'Deteniendo…' : active > 1 ? 'Detener todos' : 'Detener'}
-            </Button>
-          )}
-        </div>
         <SidebarMenu><Item id="ajustes" screen={screen} go={go} /></SidebarMenu>
       </SidebarFooter>
       <SidebarRail />
