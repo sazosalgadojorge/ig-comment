@@ -196,6 +196,24 @@ Crear › **Publicar**. Sube un **reel**, una **foto**, un **carrusel** (2 a 10 
 - Cupo de Meta: 100 publicaciones por API cada 24 h (un carrusel cuenta como una; las resubidas también cuentan). Si está lleno, la publicación espera y se reintenta cada hora.
 - Requiere el permiso de publicar contenido: `instagram_business_content_publish` (o `instagram_content_publish` con token `EAA`), el mismo de la resubida.
 
+## Publicar en TikTok
+
+Crear › **Publicar › TikTok**. Conectas tu cuenta de TikTok una vez («Conectar TikTok», Login Kit) y desde ahí subes un video, escribes la descripción y eliges **Publicar ahora** o **Programar**, igual que en Instagram. Aparece en Programadas e historial con «TikTok · Video». Usa la [Content Posting API](https://developers.tiktok.com/docs/en/content-posting-api-overview) en modo Direct Post (`server/src/tiktok.js`).
+
+- **Antes de que TikTok audite tu app**: todo se publica en «Solo yo», la cuenta tiene que estar **en privado** al publicar (si no, TikTok responde `unaudited_client_can_only_post_to_private_accounts`) y solo 5 cuentas pueden publicar cada 24 h. Cuando TikTok apruebe la app, agrega `TIKTOK_AUDITED=1` y se habilitan Todos, Amigos y Seguidores. Lo que ya se publicó en privado no cambia solo: eso se hace en la app de TikTok.
+- **Lo que pide TikTok en la pantalla** ([guías](https://developers.tiktok.com/docs/en/content-sharing-guidelines)): se muestra la cuenta, se leen sus opciones cada vez, la privacidad se elige a mano (ninguna marcada), comentarios, dúos y stitch parten apagados (y quedan grises si la persona los apagó en TikTok), la divulgación de contenido comercial es opcional (Tu marca / Contenido de marca, que no puede ser «Solo yo») y el aviso de la Confirmación de uso de música va antes del botón.
+- **Archivos**: el servidor sube el video a TikTok por partes desde `data/publish-media/` (no hace falta que TikTok lo descargue). Solo archivos subidos: TikTok no acepta enlaces de dominios no verificados.
+- **Tokens**: en `data/tiktok.json` (en el volumen). El de acceso dura 2 h y se renueva solo; la conexión vence a los 180 días sin uso y hay que conectar de nuevo. «Desconectar» revoca el acceso en TikTok.
+- **Reinicios a mitad**: si se reinicia antes de terminar de subir, se reintenta sola; si TikTok ya tenía el video, queda como fallida con el aviso de revisar en TikTok.
+
+### Configurar la app en TikTok for Developers
+
+1. En [developers.tiktok.com](https://developers.tiktok.com) crea una app (tipo web) y agrega los productos **Login Kit** y **Content Posting API**.
+2. En Content Posting API activa **Direct Post**. Pide los scopes `user.info.basic` y `video.publish`.
+3. En Login Kit agrega la **Redirect URI**: `PUBLIC_URL/tiktok/callback` (p. ej. `https://<tu-servicio>.up.railway.app/tiktok/callback`), exacta, sin `?` ni `#`.
+4. Copia **Client key** y **Client secret** a Railway como `TIKTOK_CLIENT_KEY` y `TIKTOK_CLIENT_SECRET` (y `PUBLIC_URL`, si no está).
+5. Envía la app a revisión y, aparte, pide la **auditoría** de Content Posting API para poder publicar en público.
+
 ## API del servidor
 
 | Método | Ruta | Descripción |
@@ -230,9 +248,13 @@ Crear › **Publicar**. Sube un **reel**, una **foto**, un **carrusel** (2 a 10 
 | GET / POST | `/d/:slug/download` | Cuenta la descarga, guarda los datos si aceptó y redirige al archivo |
 | GET | `/api/publish` | Publicaciones programadas e historial |
 | POST | `/api/publish/media` | Sube una foto o video (el archivo tal cual en el cuerpo) |
-| POST | `/api/publish` | Publica o programa `{kind, items, caption, shareToFeed, thumbOffsetSec, when, scheduledLocal, dryRun}` |
+| POST | `/api/publish` | Publica o programa `{kind, items, caption, shareToFeed, thumbOffsetSec, when, scheduledLocal, dryRun}`; para TikTok, `{network: "tiktok", items, caption, tiktok: {privacy, allowComment, allowDuet, allowStitch, disclose, yourBrand, branded}, …}` |
 | POST | `/api/publish/:id/cancel` | Cancela una programada o descarta una fallida |
 | POST | `/api/publish/:id/retry` | Reintenta una fallida |
+| GET | `/api/tiktok` | Si TikTok está configurado y conectado, y las opciones actuales de la cuenta |
+| POST | `/api/tiktok/connect` | Devuelve la dirección para autorizar en TikTok `{returnTo}` |
+| POST | `/api/tiktok/disconnect` | Revoca el acceso y olvida los tokens |
+| GET | `/tiktok/callback` | Regreso desde TikTok (sin sesión; solo con el `state` creado en `/api/tiktok/connect`) |
 | GET | `/api/compare` | Tu cuenta y las de la lista con sus números, el historial y si el token sirve (`?fresh=1` salta la caché de 30 min) |
 | POST | `/api/compare/accounts` | Agrega `{username}` (también acepta `@usuario` o un enlace); la revisa en Meta antes de guardarla |
 | DELETE | `/api/compare/accounts/:username` | Quita la cuenta y su historial |
@@ -273,6 +295,9 @@ Así el envío automático sigue aunque apagues la Mac.
    | `PUBLIC_URL` | la URL del servicio, p. ej. `https://<tu-servicio>.up.railway.app` (respaldo para resubir reels y avisos de historias) |
    | `IG_WEBHOOK_VERIFY_TOKEN` | una cadena que inventas, la misma que pones en el webhook de tu app de Meta (historias) |
    | `IG_APP_SECRET` | el secreto de la app de Instagram, para verificar los avisos de Meta (historias) |
+   | `TIKTOK_CLIENT_KEY` | opcional: Client key de tu app de TikTok (publicar en TikTok) |
+   | `TIKTOK_CLIENT_SECRET` | opcional: Client secret de esa app |
+   | `TIKTOK_AUDITED` | `1` solo cuando TikTok haya auditado la app (habilita publicar en público) |
 
 4. **Settings → Networking → Generate Domain** para obtener la URL. Entra con `APP_PASSWORD`.
 5. **Pasa el registro de la Mac**: en la app local, «Descargar respaldo»; en la de Railway, «Importar respaldo». Solo agrega lo que falta, nunca pisa ni borra. Sin esto, quienes ya recibieron mensaje volverían a aparecer como enviables.

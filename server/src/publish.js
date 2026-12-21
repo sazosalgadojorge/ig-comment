@@ -1,4 +1,5 @@
-// Publicar y programar desde la app: reels, fotos, carruseles e historias (pestaña «Publicar»).
+// Publicar y programar desde la app: reels, fotos, carruseles e historias (pestaña «Publicar»),
+// y videos en TikTok (network: 'tiktok', ver tiktok.js).
 // Instagram no tiene agenda por API: el servidor guarda cada publicación con su hora y la publica él mismo.
 // Los contenedores de Meta vencen a las 24 h, así que se crean recién al momento de publicar.
 // Registro en data/publish.json (con MOCK_META=1, en data/publish.mock.json, para no mezclar pruebas con lo real).
@@ -11,12 +12,14 @@ import path from 'node:path';
 import { dataDir } from './store.js';
 import { isMock, getMe, getMedia, createContainer, getContainerStatus, publishContainer, getPublishingLimit, clearMediaCache } from './meta.js';
 import { timeZone } from './repostSchedule.js';
+import * as tiktok from './tiktok.js';
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 export const KINDS = ['reel', 'image', 'carousel', 'story'];
+export const NETWORKS = ['instagram', 'tiktok'];
 export const MAX_CAPTION = 2200;
 export const MAX_HASHTAGS = 30;
 export const MAX_MENTIONS = 20;
@@ -129,6 +132,7 @@ export function checkCaption(caption, kind) {
 // Limpia y revisa lo que manda la pantalla. Devuelve { post } listo para guardar o lanza un error con el motivo.
 export async function validatePost(input, { now = Date.now(), tz = timeZone(), fileInfo = statUpload } = {}) {
   const v = input && typeof input === 'object' ? input : {};
+  if (v.network === 'tiktok') return validateTikTok(v, { now, tz, fileInfo });
   const kind = KINDS.includes(v.kind) ? v.kind : null;
   if (!kind) throw err('Elige qué quieres publicar: reel, foto, carrusel o historia.');
   const raw = Array.isArray(v.items) ? v.items : [];
@@ -174,14 +178,7 @@ export async function validatePost(input, { now = Date.now(), tz = timeZone(), f
   const captionError = checkCaption(v.caption, kind);
   if (captionError) throw err(captionError);
 
-  let scheduledAt = now;
-  if (v.when === 'later') {
-    const ts = zonedToUtc(v.scheduledLocal, tz);
-    if (!Number.isFinite(ts)) throw err('Elige el día y la hora.');
-    if (ts < now + MINUTE) throw err('Esa hora ya pasó. Elige una hora futura.');
-    if (ts > now + MAX_AHEAD_DAYS * DAY) throw err(`Se puede programar hasta ${MAX_AHEAD_DAYS} días adelante.`);
-    scheduledAt = ts;
-  }
+  const scheduledAt = whenOf(v, now, tz);
 
   const shareToFeed = kind === 'reel' ? v.shareToFeed !== false : undefined;
   let thumbOffsetMs;
@@ -194,6 +191,45 @@ export async function validatePost(input, { now = Date.now(), tz = timeZone(), f
     post: {
       kind, items, caption,
       ...(shareToFeed !== undefined && { shareToFeed }),
+      ...(thumbOffsetMs !== undefined && { thumbOffsetMs }),
+      scheduledAt: new Date(scheduledAt).toISOString(),
+      now: v.when !== 'later',
+    },
+  };
+}
+
+function whenOf(v, now, tz) {
+  if (v.when !== 'later') return now;
+  const ts = zonedToUtc(v.scheduledLocal, tz);
+  if (!Number.isFinite(ts)) throw err('Elige el día y la hora.');
+  if (ts < now + MINUTE) throw err('Esa hora ya pasó. Elige una hora futura.');
+  if (ts > now + MAX_AHEAD_DAYS * DAY) throw err(`Se puede programar hasta ${MAX_AHEAD_DAYS} días adelante.`);
+  return ts;
+}
+
+// TikTok: un solo video subido a este servidor (TikTok solo descarga enlaces de dominios verificados),
+// con la privacidad y las opciones que eligió la persona (sin valores por defecto, como pide TikTok).
+async function validateTikTok(v, { now, tz, fileInfo }) {
+  const raw = Array.isArray(v.items) ? v.items : [];
+  if (raw.length !== 1) throw err('En TikTok se publica un solo video.');
+  const it = raw[0];
+  if (!it?.file) throw err('Sube el video desde tu computador o celular: TikTok no acepta enlaces de otros sitios.');
+  if (!mediaFilePath(it.file)) throw err('El archivo no es válido.');
+  const info = await fileInfo(it.file);
+  if (!info) throw err('El archivo ya no está en el servidor: vuelve a subirlo.');
+  if (info.type !== 'video') throw err('En TikTok se publica un video (MP4 o MOV).');
+  const caption = String(v.caption || '');
+  if (caption.length > tiktok.MAX_TITLE) throw err(`La descripción tiene ${caption.length} caracteres (máximo ${tiktok.MAX_TITLE}).`);
+  const options = tiktok.validateOptions(v.tiktok);
+  let thumbOffsetMs;
+  if (v.thumbOffsetSec !== '' && v.thumbOffsetSec != null) {
+    thumbOffsetMs = Math.round(Number(v.thumbOffsetSec) * 1000);
+    if (!(thumbOffsetMs >= 0 && thumbOffsetMs <= 15 * 60 * 1000)) throw err('El segundo de la portada no es válido.');
+  }
+  const scheduledAt = whenOf(v, now, tz);
+  return {
+    post: {
+      network: 'tiktok', kind: 'video', items: [{ type: 'video', file: it.file, size: info.size }], caption, tiktok: options,
       ...(thumbOffsetMs !== undefined && { thumbOffsetMs }),
       scheduledAt: new Date(scheduledAt).toISOString(),
       now: v.when !== 'later',
@@ -233,7 +269,7 @@ async function load() {
     if (p.status !== 'publishing') continue;
     changed = true;
     if (p.phase === 'publish') {
-      Object.assign(p, { status: 'failed', step: '', error: 'El servidor se reinició justo cuando se publicaba. Revisa en Instagram si salió antes de reintentar.' });
+      Object.assign(p, { status: 'failed', step: '', error: `El servidor se reinició justo cuando se publicaba. Revisa en ${netName(p)} si salió antes de reintentar.` });
     } else {
       Object.assign(p, { status: 'scheduled', step: '', notBefore: 0 }); // nada se publicó todavía: se reintenta solo
     }
@@ -259,7 +295,8 @@ export function _reload() {
   cache = null;
 }
 
-const view = (p) => ({ ...p });
+const netName = (p) => (p.network === 'tiktok' ? 'TikTok' : 'Instagram');
+const view = (p) => ({ network: 'instagram', ...p });
 
 export async function listPosts() {
   const posts = await load();
@@ -274,7 +311,13 @@ export async function listPosts() {
 // Revisa (dryRun) o guarda una publicación. «Ahora» queda con la hora actual y el programador la toma de inmediato.
 export async function createPost(input, { dryRun = true, now = Date.now() } = {}) {
   const { post } = await validatePost(input, { now });
-  const limit = await getPublishingLimit((await getMe()).user_id).catch(() => null);
+  let limit = null;
+  if (post.network === 'tiktok') {
+    // Se revisa contra lo que TikTok permite hoy a la cuenta (también se revisa de nuevo al publicar).
+    post.tiktok = tiktok.checkAgainstCreator(post.tiktok, await tiktok.creatorInfo());
+  } else {
+    limit = await getPublishingLimit((await getMe()).user_id).catch(() => null);
+  }
   if (dryRun) return { dryRun: true, ok: true, post, limit };
   const posts = await load();
   const entry = { id: randomUUID(), ...post, status: 'scheduled', createdAt: new Date(now).toISOString(), attempts: 0 };
@@ -362,7 +405,38 @@ function explain(e) {
 // Errores de red, de Meta caído o de límite de uso: vale la pena reintentar.
 const transient = (e) => !e.final && (!e.status || e.status >= 500 || e.status === 429 || [1, 2, 4, 17, 32, 613].includes(e.code));
 
+// TikTok: se sube el archivo del servidor por partes y se espera a que TikTok lo procese.
+async function publishTikTok(p) {
+  Object.assign(p, { status: 'publishing', phase: 'containers', step: 'Enviando a TikTok', startedAt: new Date().toISOString(), attempts: (p.attempts || 0) + 1, error: '' });
+  await persist();
+  try {
+    const it = p.items[0];
+    const file = path.join(mediaDir, it.file);
+    const st = await fs.stat(file).catch(() => null);
+    if (!st) throw Object.assign(new Error('El video ya no está en el servidor: crea la publicación de nuevo.'), { final: true });
+    const r = await tiktok.publishVideo(p, { file, size: st.size, mime: it.file.endsWith('.mov') ? 'video/quicktime' : 'video/mp4' }, {
+      step: (s) => { p.step = s; },
+      sent: async (publishId) => {
+        Object.assign(p, { phase: 'publish', publishId });
+        await persist();
+      },
+    });
+    Object.assign(p, { status: 'published', phase: '', step: '', publishId: r.publishId, postId: r.postId, permalink: r.permalink, doneAt: new Date().toISOString() });
+    await persist();
+    await dropFiles(p);
+  } catch (e) {
+    if (p.phase === 'containers' && transient(e) && p.attempts < MAX_ATTEMPTS) {
+      Object.assign(p, { status: 'scheduled', phase: '', step: '', notBefore: Date.now() + RETRY_MS, error: `${e.message} (intento ${p.attempts} de ${MAX_ATTEMPTS}; se reintenta en 15 min)` });
+    } else {
+      const unsure = p.phase === 'publish' ? ' Revisa en TikTok si salió antes de reintentar.' : '';
+      Object.assign(p, { status: 'failed', phase: '', step: '', error: `${e.message}${unsure}`, doneAt: new Date().toISOString() });
+    }
+    await persist();
+  }
+}
+
 async function publishOne(p) {
+  if (p.network === 'tiktok') return publishTikTok(p);
   const { user_id: igUserId } = await getMe();
   const limit = await getPublishingLimit(igUserId).catch(() => null);
   if (limit?.total && limit.used >= limit.total) {
