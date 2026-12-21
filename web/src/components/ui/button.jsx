@@ -1,5 +1,6 @@
 // De shadcn/ui (https://ui.shadcn.com, licencia MIT), estilo new-york-v4. Copiado tal cual salvo los imports y los textos, en español.
 import { cva } from "class-variance-authority";
+import * as React from "react";
 import { cn } from "@/lib/utils";
 import { Slot } from "radix-ui";
 const buttonVariants = cva(
@@ -31,20 +32,22 @@ const buttonVariants = cva(
     }
   }
 );
-function Button({
+// Con forwardRef: Radix (menús, popovers) le pasa una ref al botón y React 18 (no el 19 de shadcn) la pide así.
+const Button = React.forwardRef(function Button({
   className,
   variant = "default",
   size = "default",
   asChild = false,
   ...props
-}) {
+}, ref) {
   const Comp = asChild ? Slot.Root : "button";
   return <Comp
+    ref={ref}
     data-slot="button"
     data-variant={variant}
     data-size={size}
     className={cn(buttonVariants({ variant, size, className }))}
     {...props}
   />;
-}
+});
 export { Button, buttonVariants };
