@@ -446,3 +446,64 @@ test('archivo propio en una página que exige SoundCloud: primero desbloquear', 
   const ok = await form('/d/propio-sc/download', { unlock: sc.unlockToken(g.id) }, '10.0.9.1');
   assert.match(ok.headers.get('location'), new RegExp(`^/${g.code}/file\\?t=`));
 });
+
+// ---------- Archivos en Cloudflare R2 ----------
+const r2 = await import('../src/r2.js');
+
+test('firma S3: coincide con el ejemplo de la documentación de AWS', () => {
+  const url = r2.presign({ method: 'GET', host: 'examplebucket.s3.amazonaws.com', path: '/test.txt', region: 'us-east-1', accessKeyId: 'AKIAIOSFODNN7EXAMPLE', secretAccessKey: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY', expires: 86400, now: new Date('2013-05-24T00:00:00Z') });
+  assert.ok(url.endsWith('X-Amz-Signature=aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404'));
+});
+
+test('R2: sube directo, revisa el formato, descarga firmada y borra', async () => {
+  Object.assign(process.env, { R2_ACCOUNT_ID: 'acc', R2_ACCESS_KEY_ID: 'key', R2_SECRET_ACCESS_KEY: 'sec', R2_BUCKET: 'remixes' });
+  const objects = new Map();
+  const calls = [];
+  r2._setFetch(async (url, opts = {}) => {
+    const u = new URL(url);
+    const method = opts.method || 'GET';
+    calls.push(`${method} ${u.pathname}`);
+    const key = u.pathname.replace('/remixes/', '');
+    const body = objects.get(key);
+    if (method === 'DELETE') { objects.delete(key); return { ok: true, status: 204 }; }
+    if (!body) return { ok: false, status: 404 };
+    if (method === 'HEAD') return { ok: true, status: 200 };
+    return { ok: true, status: 206, headers: new Headers({ 'content-range': `bytes 0-15/${body.length}` }), arrayBuffer: async () => body.subarray(0, 16) };
+  });
+  try {
+    assert.equal((await (await req('/api/gates')).json()).storage, 'r2');
+    assert.equal((await json('/api/gates/files/r2', 'POST', { name: 'x.exe', size: 10 })).status, 415);
+    assert.equal((await json('/api/gates/files/r2', 'POST', { name: 'x.wav', size: 10 * 1024 ** 3 })).status, 413);
+    const start = await (await json('/api/gates/files/r2', 'POST', { name: 'Canción (Remix).wav', size: WAV.length })).json();
+    const put = new URL(start.uploadUrl);
+    assert.equal(put.host, 'acc.r2.cloudflarestorage.com');
+    assert.equal(put.pathname, `/remixes/gate-files/${start.file}`);
+    assert.ok(put.searchParams.get('X-Amz-Signature'));
+    // Sin subir todavía: avisa del CORS.
+    assert.match((await (await json('/api/gates/files/r2/confirm', 'POST', { file: start.file, name: 'a.wav' })).json()).error, /CORS/);
+    // Algo que no es audio se rechaza y se borra.
+    objects.set(`gate-files/${start.file}`, Buffer.from('<html>no es audio</html>'));
+    assert.equal((await json('/api/gates/files/r2/confirm', 'POST', { file: start.file, name: 'a.wav' })).status, 415);
+    assert.equal(objects.size, 0);
+    objects.set(`gate-files/${start.file}`, WAV);
+    const saved = await (await json('/api/gates/files/r2/confirm', 'POST', { file: start.file, name: 'Canción (Remix).wav' })).json();
+    assert.deepEqual(saved, { file: start.file, fileName: 'Canción (Remix).wav', fileSize: WAV.length, fileStore: 'r2' });
+
+    const { downloadUrl, ...noLink } = VALID;
+    const g = await (await json('/api/gates', 'POST', { ...noLink, slug: 'en-r2', ...saved })).json();
+    assert.equal(g.fileStore, 'r2');
+    const to = (await form('/d/en-r2/download', {}, '10.0.10.1')).headers.get('location');
+    const got = await req(to);
+    assert.equal(got.status, 302);
+    const dl = new URL(got.headers.get('location'));
+    assert.equal(dl.pathname, `/remixes/gate-files/${start.file}`);
+    assert.equal(dl.searchParams.get('X-Amz-Expires'), '900');
+    assert.equal(dl.searchParams.get('response-content-disposition'), `attachment; filename="Canci_n (Remix).wav"; filename*=UTF-8''Canci%C3%B3n%20%28Remix%29.wav`);
+    assert.equal((await req(`/${g.code}/file`)).headers.get('location'), `/${g.code}`, 'sin permiso no entrega el enlace de R2');
+    await json(`/api/gates/${g.id}`, 'DELETE');
+    assert.equal(objects.size, 0, 'borrar la página borra el archivo en R2');
+  } finally {
+    r2._setFetch();
+    for (const k of ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET']) delete process.env[k];
+  }
+});

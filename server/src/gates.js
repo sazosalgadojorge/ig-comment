@@ -93,6 +93,7 @@ export function sanitizeGateInput(input) {
     file,
     fileName: file ? text(input.fileName, 120) || `descarga.${file.split('.').pop()}` : '',
     fileSize: file && Number.isFinite(input.fileSize) && input.fileSize > 0 ? Math.floor(input.fileSize) : 0,
+    fileStore: file ? (input.fileStore === 'r2' ? 'r2' : 'disk') : '',
     commentPrompt: text(input.commentPrompt, 160),
     steps: Object.fromEntries(ACTIONS.map((a) => [a, steps[a] !== false])),
     askEmail: input.askEmail !== false,
@@ -166,12 +167,12 @@ function uniqueSlug(base, gates, ownId) {
 }
 
 async function checkFile(clean) {
-  if (clean.file && !(await gateFileExists(clean.file))) throw bad('El archivo subido ya no está en el servidor. Súbelo de nuevo.');
+  if (clean.file && !(await gateFileExists(clean.file, clean.fileStore))) throw bad('El archivo subido ya no está en el servidor. Súbelo de nuevo.');
 }
 
 // El archivo anterior se borra si ninguna otra página lo usa.
-async function dropFile(name, gates) {
-  if (name && !gates.some((g) => g.file === name)) await removeGateFile(name);
+async function dropFile(name, store, gates) {
+  if (name && !gates.some((g) => g.file === name)) await removeGateFile(name, store);
 }
 
 export async function createGate(input) {
@@ -199,10 +200,10 @@ export async function updateGate(id, input) {
   const clean = sanitizeGateInput(input);
   if (clean.slug && gates.some((g) => g.id !== id && g.slug === clean.slug)) throw Object.assign(new Error('Ya hay una página con ese enlace'), { status: 409 });
   await checkFile(clean);
-  const oldFile = gates[i].file;
+  const { file: oldFile, fileStore: oldStore } = gates[i];
   gates[i] = { ...gates[i], ...clean, slug: clean.slug || gates[i].slug, updatedAt: new Date().toISOString() };
   await persist();
-  if (oldFile !== clean.file) await dropFile(oldFile, gates);
+  if (oldFile !== clean.file) await dropFile(oldFile, oldStore, gates);
   return gates[i];
 }
 
@@ -212,7 +213,7 @@ export async function deleteGate(id) {
   if (i < 0) throw Object.assign(new Error('Esa página no existe'), { status: 404 });
   const [removed] = gates.splice(i, 1);
   await persist();
-  await dropFile(removed.file, gates);
+  await dropFile(removed.file, removed.fileStore, gates);
 }
 
 export async function countStat(id, key) {

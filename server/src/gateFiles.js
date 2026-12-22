@@ -1,6 +1,7 @@
-// Archivos de las páginas de descarga guardados en el servidor (data/gate-files/, en Railway dentro del
-// volumen de DATA_DIR). Se bajan desde /:code/file con un permiso firmado que entrega la página,
-// así el archivo no se puede enlazar directo saltándose los pasos.
+// Archivos de las páginas de descarga. Con R2 configurado (r2.js) van a Cloudflare R2: el navegador
+// sube directo y el fan descarga directo de R2. Si no, quedan en el servidor (data/gate-files/, en
+// Railway dentro del volumen de DATA_DIR). En ambos casos se bajan desde /:code/file con un permiso
+// firmado que entrega la página, así el archivo no se puede enlazar directo saltándose los pasos.
 import { promises as fs, createWriteStream } from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -8,8 +9,12 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { dataDir } from './store.js';
 import { signToken, checkToken } from './signing.js';
+import * as r2 from './r2.js';
 
 const filesDir = path.join(dataDir, 'gate-files');
+const R2_PREFIX = 'gate-files/';
+// Dónde quedan los archivos nuevos. Los ya subidos guardan el suyo en la página (`fileStore`).
+export const storage = () => (r2.isConfigured() ? 'r2' : 'disk');
 export const EXTENSIONS = ['wav', 'mp3', 'aiff', 'flac', 'm4a', 'ogg', 'zip'];
 export const FILE_NAME = new RegExp(`^[a-f0-9]{32}\\.(?:${EXTENSIONS.join('|')})$`);
 const ORPHAN_MS = 24 * 60 * 60 * 1000;
@@ -68,22 +73,68 @@ export async function saveGateFile(stream, { name = '' } = {}) {
     if (!ext) throw err('Formato no admitido: sube WAV, MP3, AIFF, FLAC, M4A, OGG o un ZIP.', 415);
     const file = `${randomBytes(16).toString('hex')}.${ext}`;
     await fs.rename(tmp, path.join(filesDir, file));
-    return { file, fileName: downloadName(name, ext), fileSize: size };
+    return { file, fileName: downloadName(name, ext), fileSize: size, fileStore: 'disk' };
   } catch (e) {
     await fs.rm(tmp, { force: true }).catch(() => {});
     throw e;
   }
 }
 
+// ---------- R2 ----------
+// Paso 1: enlace para que el navegador suba el archivo directo a R2 (vale una hora).
+export function startR2Upload({ name, size }) {
+  if (!r2.isConfigured()) throw err('R2 no está configurado', 503);
+  const limit = maxBytes();
+  if (!(Number(size) > 0)) throw err('El archivo llegó vacío.');
+  if (Number(size) > limit) throw err(`El archivo pesa más de ${Math.round(limit / 1024 / 1024)} MB.`, 413);
+  let ext = (/\.([a-z0-9]{2,5})$/i.exec(String(name || ''))?.[1] || '').toLowerCase();
+  if (ext === 'aif') ext = 'aiff';
+  if (!EXTENSIONS.includes(ext)) throw err('Formato no admitido: sube WAV, MP3, AIFF, FLAC, M4A, OGG o un ZIP.', 415);
+  const file = `${randomBytes(16).toString('hex')}.${ext}`;
+  return { file, uploadUrl: r2.objectUrl('PUT', R2_PREFIX + file) };
+}
+
+// Paso 2: ya subido, se revisa en R2 el tamaño y el formato real. Si no sirve, se borra.
+export async function finishR2Upload({ file, name }) {
+  if (!r2.isConfigured()) throw err('R2 no está configurado', 503);
+  if (!FILE_NAME.test(String(file))) throw err('Archivo no válido');
+  const info = await r2.inspect(R2_PREFIX + file);
+  if (!info) throw err('El archivo no llegó a R2. Revisa el CORS del bucket y vuelve a subirlo.', 404);
+  const ext = sniffAudio(info.head);
+  const limit = maxBytes();
+  const problem = !info.size ? 'El archivo llegó vacío.'
+    : info.size > limit ? `El archivo pesa más de ${Math.round(limit / 1024 / 1024)} MB.`
+    : !ext ? 'Formato no admitido: sube WAV, MP3, AIFF, FLAC, M4A, OGG o un ZIP.' : '';
+  if (problem) {
+    await r2.remove(R2_PREFIX + file).catch(() => {});
+    throw err(problem, 415);
+  }
+  return { file, fileName: downloadName(name, ext), fileSize: info.size, fileStore: 'r2' };
+}
+
+// «attachment» con el nombre original (también con tildes, en filename*).
+const disposition = (fileName) =>
+  `attachment; filename="${fileName.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '')}"; filename*=UTF-8''${encodeURIComponent(fileName).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`;
+
+// Enlace de descarga directo desde R2, de corta duración.
+export const r2DownloadUrl = (file, fileName) =>
+  r2.objectUrl('GET', R2_PREFIX + file, { expires: 15 * 60, query: { 'response-content-disposition': disposition(fileName) } });
+
+// ---------- Disco ----------
 export const gateFilePath = (name) => (FILE_NAME.test(String(name)) ? path.join(filesDir, name) : null);
 
-export async function gateFileExists(name) {
+export async function gateFileExists(name, store = 'disk') {
+  if (store === 'r2') return FILE_NAME.test(String(name)) && r2.isConfigured() && r2.exists(R2_PREFIX + name);
   const file = gateFilePath(name);
   if (!file) return false;
   return fs.stat(file).then((s) => s.isFile(), () => false);
 }
 
-export async function removeGateFile(name) {
+export async function removeGateFile(name, store = 'disk') {
+  if (store === 'r2') {
+    if (FILE_NAME.test(String(name)) && r2.isConfigured()) await r2.remove(R2_PREFIX + name).catch((e) => console.error(`R2: ${e.message}`));
+    return;
+  }
   const file = gateFilePath(name);
   if (file) await fs.rm(file, { force: true }).catch(() => {});
 }

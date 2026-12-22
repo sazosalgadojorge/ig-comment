@@ -22,7 +22,13 @@ import { useConfirm } from '@/components/confirm';
 
 export const gatesApi = {
   list: () => call('/gates'),
-  upload: (file, onProgress) => uploadFile(`/gates/files?name=${encodeURIComponent(file.name)}`, file, onProgress),
+  // Con R2 el archivo va directo del navegador a R2; si no, al servidor.
+  upload: async (file, onProgress, storage) => {
+    if (storage !== 'r2') return uploadFile(`/gates/files?name=${encodeURIComponent(file.name)}`, file, onProgress);
+    const { file: key, uploadUrl } = await call('/gates/files/r2', { method: 'POST', body: { name: file.name, size: file.size } });
+    await putToUrl(uploadUrl, file, onProgress);
+    return call('/gates/files/r2/confirm', { method: 'POST', body: { file: key, name: file.name } });
+  },
   info: (url) => call(`/gates/soundcloud-info?url=${encodeURIComponent(url)}`),
   create: (body) => call('/gates', { method: 'POST', body }),
   update: (id, body) => call(`/gates/${encodeURIComponent(id)}`, { method: 'PUT', body }),
@@ -30,6 +36,20 @@ export const gatesApi = {
   fans: () => call('/fans'),
   removeFan: (id) => call(`/fans/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };
+
+// PUT a un enlace prefirmado (sin la sesión de la app), informando el avance.
+function putToUrl(url, file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', url);
+    xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`R2 rechazó la subida (${xhr.status}).`)));
+    // Un error sin respuesta casi siempre es el CORS del bucket.
+    xhr.onerror = () => reject(new Error('No se pudo subir a R2. Revisa que el CORS del bucket permita este sitio.'));
+    xhr.send(file);
+  });
+}
 
 export function gateLinks(base, gate) {
   const url = gate.code ? `${base}/${gate.code}` : `${base}/d/${gate.slug}`;
@@ -51,6 +71,7 @@ const EMPTY = {
   file: '',
   fileName: '',
   fileSize: 0,
+  fileStore: '',
   artworkUrl: '',
   commentPrompt: '',
   slug: '',
@@ -94,7 +115,7 @@ function CopyField({ id, label, value, hint }) {
   );
 }
 
-function GateForm({ initial, soundcloud, onSaved, onCancel }) {
+function GateForm({ initial, soundcloud, storage, onSaved, onCancel }) {
   const [g, setG] = useState(() => ({ ...EMPTY, ...initial, steps: { ...EMPTY.steps, ...initial?.steps } }));
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -113,7 +134,7 @@ function GateForm({ initial, soundcloud, onSaved, onCancel }) {
     setError('');
     setProgress(0);
     try {
-      const saved = await gatesApi.upload(file, setProgress);
+      const saved = await gatesApi.upload(file, setProgress, storage);
       setG((x) => ({ ...x, ...saved }));
     } catch (err) {
       setError(err.message);
@@ -143,7 +164,7 @@ function GateForm({ initial, soundcloud, onSaved, onCancel }) {
     setError('');
     try {
       if (source === 'file' && !g.file) throw new Error('Sube el archivo del tema antes de guardar.');
-      const body = source === 'file' ? g : { ...g, file: '', fileName: '', fileSize: 0 };
+      const body = source === 'file' ? g : { ...g, file: '', fileName: '', fileSize: 0, fileStore: '' };
       const saved = editing ? await gatesApi.update(initial.id, body) : await gatesApi.create(body);
       onSaved(saved, !editing);
     } catch (err) {
@@ -204,7 +225,9 @@ function GateForm({ initial, soundcloud, onSaved, onCancel }) {
                   </Button>
                   <input id="gate-upload" type="file" className="sr-only" accept=".wav,.mp3,.aif,.aiff,.flac,.m4a,.ogg,.zip,audio/*,application/zip" onChange={pickFile} disabled={Boolean(busy)} />
                 </div>
-                <p className={help}>WAV, MP3, AIFF, FLAC, M4A, OGG o un ZIP. Queda en tu servidor y solo se baja desde la página, con un enlace que vence en una hora: no se puede compartir directo.</p>
+                <p className={help}>
+                  WAV, MP3, AIFF, FLAC, M4A, OGG o un ZIP. {storage === 'r2' ? 'Se guarda en Cloudflare R2' : 'Queda en tu servidor'} y solo se baja desde la página, con un enlace que vence en una hora: no se puede compartir directo.
+                </p>
               </div>
             ) : (
               <div className={field}>
@@ -547,6 +570,7 @@ export default function Downloads({ part }) {
             <GateForm
               initial={editing}
               soundcloud={data?.soundcloud}
+              storage={data?.storage}
               onCancel={() => setEditing(null)}
               onSaved={async (g, isNew) => {
                 setEditing(null);

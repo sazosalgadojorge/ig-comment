@@ -87,6 +87,14 @@ Crear › Páginas de descarga (y Medir › Fans). Reemplaza a Hypeddit con pág
 - **Configurar la app de SoundCloud**: créala en https://soundcloud.com/you/apps y pon como «Redirect URI» `https://<GATE_PUBLIC_URL>/soundcloud/callback` (o la de `SOUNDCLOUD_REDIRECT_URI`; tiene que coincidir exacto). Con `MOCK_META=1` y sin credenciales, la conexión se simula sin salir de la página.
 - **Desde el DM**: en «DMs a comentarios», activa el botón y pega el «Enlace para el botón del DM» (`…/<código>?ig={username}`). FlashReply reemplaza `{username}` en el enlace del botón por el usuario de cada persona, y la página lo ofrece en el campo de Instagram.
 - **Archivo en tu servidor** (opcional, recomendado). En vez de un enlace de Drive o Dropbox, sube el WAV, MP3, AIFF, FLAC, M4A, OGG o ZIP desde el panel (máximo `GATE_MAX_FILE_MB`, 500 MB por defecto). El formato se comprueba por los bytes del archivo. Queda en `data/gate-files/` (en Railway, dentro del volumen de `DATA_DIR`: revisa que tenga espacio) y se descarga desde `/<código>/file` con un permiso firmado que vale una hora y que solo entrega la página, así no se puede compartir el archivo directo. Se descarga con su nombre original. Al cambiar el archivo o borrar la página se borra el anterior, y lo subido sin usar se borra al día siguiente.
+- **Archivos en Cloudflare R2** (recomendado si el volumen se queda corto). Con `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` y `R2_BUCKET`, los archivos nuevos van a R2: el navegador sube directo con un enlace prefirmado y el fan descarga directo de R2 (enlace de 15 min que solo entrega la página tras el permiso de una hora). No usan el disco ni el tráfico de Railway, y R2 no cobra por descargas. Los archivos ya subidos al disco siguen funcionando. Para configurarlo:
+  1. En Cloudflare › R2, crea un bucket (privado, sin dominio público).
+  2. R2 › «Manage API tokens» › crea un token con «Object Read & Write» solo para ese bucket. Copia el Access Key ID, el Secret Access Key y el Account ID.
+  3. En el bucket › Settings › CORS policy, permite subir desde la app (pon tus dominios):
+     ```json
+     [{ "AllowedOrigins": ["https://server-production-d7a9ba2a.up.railway.app", "http://localhost:5180"], "AllowedMethods": ["PUT"], "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3600 }]
+     ```
+  4. Agrega las cuatro variables en Railway. El formulario dirá «Se guarda en Cloudflare R2».
 - **Datos opcionales**: la persona puede dejar correo, Instagram y SoundCloud para que le avises de nuevos remixes. Solo se guardan si marca la casilla de aceptación (se guarda el texto aceptado y la fecha). Descargar sin dejar nada nunca pide la casilla. Máximo 10 registros por IP cada 10 min.
 - **Números por página**: visitas, toques en comentar, like, repost y seguir, descargas y cuántos dejaron datos. Cada persona cuenta una vez cada 30 min; las IP solo se usan en memoria. Son toques en los botones: SoundCloud no informa si la persona terminó comentando.
 - **Fans**: una fila por persona, uniendo a quienes dejaron datos con quienes comentaron tus reels y recibieron DM o respuesta desde FlashReply (sale del registro de envíos). Buscar, filtrar, exportar CSV y borrar los datos de alguien que lo pida. La app no lee tu bandeja de DMs, así que quien solo te escribió por mensaje no aparece. FlashReply no envía correos: la lista es para que la uses donde quieras.
@@ -261,6 +269,7 @@ Crear › **Publicar › TikTok**. Conectas tu cuenta de TikTok una vez («Conec
 | POST | `/:code/soundcloud` | Guarda los datos (si aceptó) y lleva a autorizar SoundCloud con las acciones elegidas `do` y `comment` |
 | GET | `/soundcloud/callback` | Regreso desde SoundCloud: hace las acciones, descarta el token y vuelve a la página |
 | POST | `/api/gates/files?name=` | Sube el archivo de una página (el cuerpo es el archivo). Devuelve `{file, fileName, fileSize}` para guardarlo en la página |
+| POST | `/api/gates/files/r2` y `/api/gates/files/r2/confirm` | Con R2: enlace prefirmado para subir `{name, size}` → `{file, uploadUrl}`; después revisa el archivo `{file, name}` |
 | GET | `/:code/file?t=` | Archivo guardado en el servidor; sin permiso vigente vuelve a la página |
 | GET / POST | `/:code/download` | Cuenta la descarga, guarda los datos si aceptó y redirige al archivo |
 | GET | `/api/publish` | Publicaciones programadas e historial |

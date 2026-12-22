@@ -5,7 +5,7 @@ import { isAuthenticated } from './auth.js';
 import { isMock } from './meta.js';
 import { ACTIONS, listGates, getGateByLink, createGate, updateGate, deleteGate, countStat, soundcloudTrackUrl } from './gates.js';
 import * as sc from './soundcloud.js';
-import { saveGateFile, gateFilePath, cleanupGateFiles, fileToken, checkFileToken } from './gateFiles.js';
+import { saveGateFile, gateFilePath, cleanupGateFiles, fileToken, checkFileToken, storage, startR2Upload, finishR2Upload, r2DownloadUrl } from './gateFiles.js';
 import { addSignup, listFans, deleteFan } from './fans.js';
 import { renderGatePage, renderGone, pageHeaders, newNonce, consentText } from './gatePage.js';
 
@@ -132,8 +132,10 @@ export function mountGates(app) {
   pub.get(paths('/file'), wrap(async (req, res) => {
     const gate = await openGate(req, res);
     if (!gate) return;
+    if (!gate.file || !checkFileToken(gate.id, req.query.t)) return res.redirect(303, `/${gate.code}`);
+    if (gate.fileStore === 'r2') return res.set('Cache-Control', 'no-store').redirect(302, r2DownloadUrl(gate.file, gate.fileName));
     const file = gateFilePath(gate.file);
-    if (!file || !checkFileToken(gate.id, req.query.t)) return res.redirect(303, `/${gate.code}`);
+    if (!file) return res.redirect(303, `/${gate.code}`);
     res.download(file, gate.fileName, { headers: { 'Cache-Control': 'private, no-store' } }, (e) => {
       if (e && !res.headersSent) {
         const nonce = newNonce();
@@ -237,6 +239,7 @@ export function mountGates(app) {
 
   admin.get('/gates', guard, wrap(async (req, res) => res.json({
     base: publicBase(req),
+    storage: storage(),
     soundcloud: { configured: sc.isConfigured(), simulated: sc.isSimulated(), redirectUri: sc.redirectUri(publicBase(req)) },
     gates: await listGates(),
   })));
@@ -249,6 +252,9 @@ export function mountGates(app) {
       .then((gates) => cleanupGateFiles(new Set([saved.file, ...gates.map((g) => g.file).filter(Boolean)])))
       .catch(() => {});
   }));
+  // Con R2: el navegador pide un enlace, sube directo y después confirma para que se revise el archivo.
+  admin.post('/gates/files/r2', guard, wrap(async (req, res) => res.json(startR2Upload({ name: req.body?.name, size: req.body?.size }))));
+  admin.post('/gates/files/r2/confirm', guard, wrap(async (req, res) => res.json(await finishR2Upload({ file: req.body?.file, name: field(req.body?.name, 200) }))));
   admin.post('/gates', guard, wrap(async (req, res) => res.json(await createGate(req.body))));
   admin.put('/gates/:id', guard, wrap(async (req, res) => res.json(await updateGate(req.params.id, req.body))));
   admin.delete('/gates/:id', guard, wrap(async (req, res) => {
