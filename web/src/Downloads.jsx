@@ -1,7 +1,6 @@
 import { ActionsMenu } from '@/components/workspace';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
-// Pestaña «Descargas y fans»: páginas de descarga de remixes que mandan primero a SoundCloud
-// (comentar, like, repost, seguir) y después ofrecen el archivo, y la lista de fans.
+// Pestaña «Descargas y fans»: páginas con pasos opcionales y lista de fans.
 import { useEffect, useMemo, useState } from 'react';
 import { call } from './api.js';
 import { Input } from '@/components/ui/input';
@@ -35,10 +34,10 @@ export function gateLinks(base, gate) {
 }
 
 const STEPS = [
-  ['comment', 'Comentar', 'el paso principal: botón grande'],
-  ['like', 'Dar like', ''],
-  ['repost', 'Repostear', ''],
-  ['follow', 'Seguir tu perfil', ''],
+  ['comment', 'Comentar'],
+  ['like', 'Dar like'],
+  ['repost', 'Repostear'],
+  ['follow', 'Seguir tu perfil'],
 ];
 const EMPTY = {
   soundcloudUrl: '',
@@ -171,12 +170,24 @@ function GateForm({ initial, onSaved, onCancel }) {
           </div>
 
           <fieldset className="m-0 grid gap-3 border-0 p-0">
-            <legend className="mb-1 text-sm font-medium">Paso 1: pasar por SoundCloud</legend>
-            <p className={help}>Son invitaciones: la descarga queda disponible igual, porque SoundCloud no permite exigirlas a cambio de un archivo.</p>
-            {STEPS.map(([k, label, note]) => (
+            <legend className="mb-1 text-sm font-medium">Antes de descargar</legend>
+            <div className="flex items-start gap-3">
+              <Switch id="gate-email" checked={g.askEmail} onCheckedChange={set('askEmail')} />
+              <Label htmlFor="gate-email" className="font-normal leading-snug">Ofrecer dejar correo, Instagram y SoundCloud para avisarle de nuevos remixes (opcional para el fan, con casilla de aceptación)</Label>
+            </div>
+            <div className="flex items-center gap-3">
+              <Switch id="gate-player" checked={g.showPlayer} onCheckedChange={set('showPlayer')} />
+              <Label htmlFor="gate-player" className="font-normal">Mostrar el reproductor de SoundCloud</Label>
+            </div>
+          </fieldset>
+
+          <fieldset className="m-0 grid gap-3 border-0 p-0">
+            <legend className="mb-1 text-sm font-medium">Apoyo en SoundCloud</legend>
+            <p className={help}>Elige qué botones mostrar. Se cuentan los clics y el fan puede continuar sin usarlos.</p>
+            {STEPS.map(([k, label]) => (
               <div key={k} className="flex items-center gap-3">
                 <Checkbox id={`step-${k}`} checked={g.steps[k]} onCheckedChange={(v) => setG((x) => ({ ...x, steps: { ...x.steps, [k]: v === true } }))} />
-                <Label htmlFor={`step-${k}`} className="font-normal">{label}{note && <span className="text-muted-foreground"> ({note})</span>}</Label>
+                <Label htmlFor={`step-${k}`} className="font-normal">{label}</Label>
               </div>
             ))}
             {g.steps.comment && (
@@ -185,18 +196,6 @@ function GateForm({ initial, onSaved, onCancel }) {
                 <Input id="gate-prompt" type="text" maxLength={160} value={g.commentPrompt} placeholder="Déjame un comentario con lo que te pareció. Los leo todos." onChange={(e) => set('commentPrompt')(e.target.value)} />
               </div>
             )}
-          </fieldset>
-
-          <fieldset className="m-0 grid gap-3 border-0 p-0">
-            <legend className="mb-1 text-sm font-medium">Paso 2: descarga</legend>
-            <div className="flex items-start gap-3">
-              <Switch id="gate-email" checked={g.askEmail} onCheckedChange={set('askEmail')} />
-              <Label htmlFor="gate-email" className="font-normal leading-snug">Ofrecer dejar correo, Instagram y SoundCloud para avisarle de nuevos remixes (opcional para el fan, con casilla de aceptación)</Label>
-            </div>
-            <div className="flex items-center gap-3">
-              <Switch id="gate-player" checked={g.showPlayer} onCheckedChange={set('showPlayer')} />
-              <Label htmlFor="gate-player" className="font-normal">Mostrar el reproductor de SoundCloud arriba</Label>
-            </div>
           </fieldset>
 
           <Collapsible className="grid gap-4">

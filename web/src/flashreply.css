@@ -1,0 +1,61 @@
+/* Paleta compartida por FlashReply y las páginas públicas de descarga. */
+:root {
+  --ui-background: #ffffff;
+  --ui-foreground: #202124;
+  --ui-card: #ffffff;
+  --ui-card-foreground: #202124;
+  --ui-popover: #ffffff;
+  --ui-popover-foreground: #202124;
+  --ui-primary: #bd491c;
+  --ui-primary-foreground: #ffffff;
+  --ui-secondary: #f4f5f6;
+  --ui-secondary-foreground: #202124;
+  --ui-muted: #f4f5f6;
+  --ui-muted-foreground: #666a73;
+  --ui-accent: #f4f5f6;
+  --ui-accent-foreground: #202124;
+  --ui-destructive: #b3261e;
+  --ui-border: #e6e7ea;
+  --ui-input: #d7d9de;
+  --ui-ring: #bd491c;
+  --ui-sidebar: #f8f9fa;
+  --ui-sidebar-foreground: #202124;
+  --ui-sidebar-primary: #bd491c;
+  --ui-sidebar-primary-foreground: #ffffff;
+  --ui-sidebar-accent: #fcece4;
+  --ui-sidebar-accent-foreground: #a64116;
+  --ui-sidebar-border: #e6e7ea;
+  --ui-sidebar-ring: #bd491c;
+  --ui-radius: 0.625rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ui-background: #141517;
+    --ui-foreground: #eceef1;
+    --ui-card: #1d1e21;
+    --ui-card-foreground: #eceef1;
+    --ui-popover: #1d1e21;
+    --ui-popover-foreground: #eceef1;
+    --ui-primary: #ff9262;
+    --ui-primary-foreground: #202124;
+    --ui-secondary: #26272b;
+    --ui-secondary-foreground: #eceef1;
+    --ui-muted: #26272b;
+    --ui-muted-foreground: #a5a8b0;
+    --ui-accent: #26272b;
+    --ui-accent-foreground: #eceef1;
+    --ui-destructive: #f2a49b;
+    --ui-border: #2e3035;
+    --ui-input: #40424a;
+    --ui-ring: #ff9262;
+    --ui-sidebar: #191a1d;
+    --ui-sidebar-foreground: #eceef1;
+    --ui-sidebar-primary: #ff9262;
+    --ui-sidebar-primary-foreground: #202124;
+    --ui-sidebar-accent: #3b271f;
+    --ui-sidebar-accent-foreground: #ffab83;
+    --ui-sidebar-border: #2e3035;
+    --ui-sidebar-ring: #ff9262;
+  }
+}

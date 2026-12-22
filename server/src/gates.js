@@ -1,7 +1,5 @@
 // Páginas de descarga de remixes («puente» a SoundCloud) en data/gates.json.
-// La página manda primero a SoundCloud (comentar, like, repost, seguir) y después ofrece la descarga.
-// Los pasos de SoundCloud son opcionales y no se verifican: las reglas de la API de SoundCloud prohíben
-// exigir o premiar follows y likes, así que la descarga nunca depende de ellos.
+// El contacto y los enlaces a SoundCloud son opcionales. Se registran clics, no acciones verificadas.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';

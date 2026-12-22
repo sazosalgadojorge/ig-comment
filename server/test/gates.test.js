@@ -130,7 +130,11 @@ test('página pública: pasos de SoundCloud antes de la descarga, texto escapado
   assert.ok(!html.includes('<script>alert(1)</script>'));
   assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt; Remix'));
   assert.match(res.headers.get('content-security-policy'), /script-src 'nonce-/);
+  assert.equal(html.match(/<section data-step>/g).length, 3);
+  assert.ok(html.indexOf('name="email"') < html.indexOf('data-action="comment"'));
   assert.ok(html.indexOf('data-action="comment"') < html.indexOf('Descargar</button>'), 'comentar va antes que descargar');
+  assert.match(html, /data-skip>Continuar sin dejar datos/);
+  assert.ok(html.includes('id="back"'));
   assert.ok(html.includes('href="https://soundcloud.com/doblesmusic"'), 'seguir abre el perfil');
   assert.ok(html.includes('data-hint="@ana.dj"'), 'el usuario del DM queda listo para el campo de Instagram');
   assert.ok(!/name="instagram"[^>]*value="@/.test(html), 'pero el campo empieza vacío');
@@ -143,6 +147,8 @@ test('página pública: pasos de SoundCloud antes de la descarga, texto escapado
   assert.ok(!/data-action="(comment|like|repost|follow)"/.test(plain));
   assert.ok(!plain.includes('name="email"'));
   assert.ok(!plain.includes('w.soundcloud.com'));
+  assert.equal(plain.match(/<section data-step>/g).length, 1);
+  assert.ok(!plain.includes('data-skip>'));
   // Pausada o inexistente: 404 con página propia.
   await json(`/api/gates/${g.id}`, 'PUT', { ...VALID, slug: 'xss', enabled: false });
   const off = await req('/d/xss');
