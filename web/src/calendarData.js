@@ -1,3 +1,15 @@
+export const categories = {
+  release: { label: 'Lanzamiento', color: 'bg-violet-500' },
+  show: { label: 'Show', color: 'bg-orange-500' },
+  studio: { label: 'Estudio', color: 'bg-sky-500' },
+  delivery: { label: 'Entrega', color: 'bg-rose-500' },
+  promotion: { label: 'Promoción', color: 'bg-teal-500' },
+  meeting: { label: 'Reunión', color: 'bg-amber-500' },
+  other: { label: 'Otro', color: 'bg-slate-500' },
+  post: { label: 'Publicación', color: 'bg-indigo-500' },
+  followUp: { label: 'Seguimiento', color: 'bg-pink-500' },
+};
+
 // La cuadrícula opera sobre fechas civiles. UTC evita saltos de día por la zona del navegador.
 const dayMs = 86400000;
 const isoDate = (ms) => new Date(ms).toISOString().slice(0, 10);

@@ -6,20 +6,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { ErrorAlert, Loading } from '@/components/notice';
 import { cn } from '@/lib/utils';
 import { api } from './api.js';
-import { calendarItems, localTime, monthDays, onDay, shiftDay, weekDays, shiftMonth } from './calendarData.js';
+import { categories, calendarItems, localTime, monthDays, onDay, shiftDay, weekDays, shiftMonth } from './calendarData.js';
 import CalendarEditor from './CalendarEditor.jsx';
-
-const categories = {
-  release: { label: 'Lanzamiento', color: 'bg-violet-500' },
-  show: { label: 'Show', color: 'bg-orange-500' },
-  studio: { label: 'Estudio', color: 'bg-sky-500' },
-  delivery: { label: 'Entrega', color: 'bg-rose-500' },
-  promotion: { label: 'Promoción', color: 'bg-teal-500' },
-  meeting: { label: 'Reunión', color: 'bg-amber-500' },
-  other: { label: 'Otro', color: 'bg-slate-500' },
-  post: { label: 'Publicación', color: 'bg-indigo-500' },
-  followUp: { label: 'Seguimiento', color: 'bg-pink-500' },
-};
 
 function format(day, options = { weekday: 'long', day: 'numeric', month: 'long' }) {
   return new Date(day).toLocaleDateString('es-CL', { timeZone: 'UTC', ...options });
@@ -73,7 +61,8 @@ export default function Calendar({ go, target }) {
     api.calendar().then((result) => {
       if (active) {
         const event = result.events.find((e) => e.id === target?.id);
-        if (event) setEditing(calendarItems([event], [], result.timeZone)[0]);
+        if (target?.create && target.day) setEditing({ start: target.day, end: target.day, allDay: true, category: 'release' });
+        else if (event) setEditing(calendarItems([event], [], result.timeZone)[0]);
         setSelected((day) => day || target?.day || localTime(Date.now(), result.timeZone).slice(0, 10));
         setData(result);
       }

@@ -1,0 +1,83 @@
+/* Inicio se adapta al ancho disponible al plegar el menú lateral. */
+.dashboard { container: dashboard / inline-size; }
+.home-grid {
+  --space: clamp(1rem, 1.35cqw, 2rem);
+  --pad: clamp(1rem, 1.65cqw, 2rem);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space);
+  font-size: .875rem;
+}
+.home-main, .home-side { display: contents; }
+.home-panel {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1.25rem;
+  padding: var(--pad);
+  border: 1px solid var(--ui-border);
+  border-radius: 1rem;
+  background: var(--ui-card);
+}
+.home-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+.home-heading h2 { font-size: 1.125rem; font-weight: 600; line-height: 1.4; }
+.agenda { order: 1; }
+.insights { order: 2; }
+.content-plan { order: 3; }
+.automation { order: 4; }
+.activity { order: 5; }
+.activity ul { margin-block: -.5rem; }
+.insight-charts, .audience { display: grid; min-width: 0; gap: 1.25rem; }
+.insight-charts { grid-template-columns: minmax(0, 1fr); }
+.audience { align-content: start; grid-template-rows: minmax(2rem, auto) 1fr; gap: .75rem; }
+.audience h3 { align-self: center; }
+.audience:not(:only-child) { border-top: 1px solid var(--ui-border); padding-top: .75rem; }
+.audience:only-child { max-width: 34rem; }
+.reel-row {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) 5.75rem 8.5rem 5.5rem 1rem;
+  gap: 1rem;
+  align-items: center;
+  padding: .8rem .5rem;
+}
+.reel-head { background: var(--ui-muted); border-radius: .5rem; color: var(--ui-muted-foreground); font-size: .75rem; font-weight: 500; padding-block: .6rem; }
+.reel-head > :nth-child(4) { text-align: right; }
+.mobile-state { display: none; }
+@container (width < 36rem) {
+  .reel-row { grid-template-columns: minmax(0,1fr) auto 1rem; gap: .5rem; padding-inline: 0; }
+  .reel-row > :is(:nth-child(2), :nth-child(3)) { display: none; }
+  .reel-head { padding-inline: .5rem; }
+  .mobile-state { display: inline; }
+  .reel-type { display: none; }
+}
+@container (width >= 36rem) and (width < 46rem) {
+  .audience > div { gap: .75rem; }
+  .audience > div > div { width: 6.25rem; height: 6.25rem; }
+  .audience > div > div span { font-size: .6rem; }
+  .audience dl > div { display: grid; gap: .125rem; }
+  .audience dl dd { padding-inline-start: 1rem; }
+  .audience dl dt { font-size: .75rem; }
+}
+@container (width >= 36rem) {
+  .insight-charts:has(> :nth-child(2)) { grid-template-columns: minmax(0, 1.55fr) minmax(clamp(15rem, 42cqw, 23rem), 1fr); gap: 3cqw; }
+  .audience:not(:only-child) { border-top: 0; border-left: 1px solid var(--ui-border); padding: 0 0 0 3cqw; }
+}
+@container (width < 24rem) {
+  .home-heading h2 { font-size: 1rem; }
+  .automation .home-heading button, .content-plan .home-heading button { padding-inline: .5rem; font-size: .75rem; }
+  .reel-row { grid-template-columns: minmax(0, 1fr) 4.25rem 1rem; }
+}
+@container dashboard (width >= 58rem) {
+  .home-grid { grid-template-columns: minmax(0, 1.75fr) minmax(21.5rem, 1fr); align-items: start; }
+  .home-main, .home-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space); }
+}
+@container dashboard (width >= 95rem) {
+  .home-grid { font-size: 1rem; }
+  .home-heading h2 { font-size: 1.25rem; }
+  .home-panel { gap: 1.5rem; }
+  .reel-row { grid-template-columns: minmax(0, 1fr) 14% 17% 12% 1rem; padding: 1rem; }
+  .reel-head { padding-block: .75rem; font-size: .875rem; }
+  .reel-row .text-xs { font-size: .875rem; }
+}

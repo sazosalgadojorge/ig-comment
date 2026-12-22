@@ -16,8 +16,20 @@ async function summary() {
   try { return await call('/workspace'); }
   catch (e) {
     if (e.message !== 'Ruta no encontrada') throw e;
-    const [calendar, contacts, posts, pages] = await Promise.all([api.calendar(), api.contacts(), api.publishList(), call('/gates')]);
-    return { ...posts, events: calendar.events, people: contacts.contacts, gates: pages.gates, stories: [], sends: [], unavailable: ['Envíos', 'Historias'] };
+    const [calendar, contacts, posts, pages, log, stories] = await Promise.allSettled([
+      api.calendar(), api.contacts(), api.publishList(), call('/gates'), api.log(), api.stories(),
+    ]);
+    const unavailable = [calendar, contacts, posts, pages, log, stories].map((r, i) =>
+      r.status === 'rejected' && ['Calendario', 'Networking', 'Programadas', 'Descargas', 'Envíos', 'Historias'][i]).filter(Boolean);
+    return {
+      timeZone: calendar.value?.timeZone || posts.value?.timeZone || 'America/Santiago',
+      scheduled: posts.value?.scheduled || [], history: posts.value?.history || [],
+      events: calendar.value?.events || [], people: contacts.value?.contacts || [], gates: pages.value?.gates || [],
+      stories: (stories.value?.replies?.events || []).map(({ mid, status, sentAt, at }) => ({ id: mid, status, sentAt, at })),
+      sends: Object.values(log.value || {}).filter((r) => typeof r?.at === 'string' && ['sent', 'replied', 'manual'].includes(r.status))
+        .sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8).map(({ at, username, mediaId }) => ({ at, username, mediaId })),
+      unavailable,
+    };
   }
 }
 
@@ -161,23 +173,5 @@ export function WorkspaceTools({ workspace, jump, reels, media }) {
         </Button>}
       </SheetContent>
     </Sheet>
-  </div>;
-}
-
-export function Today({ workspace, jump }) {
-  return <div className="grid min-w-0 gap-5 lg:grid-cols-2">
-    {workspace.error && <p className="text-sm text-destructive lg:col-span-2">{workspace.error}</p>}
-    {['day', 'activity'].map((k) => <section key={k} className="min-w-0">
-      <div className="mb-2 flex items-center justify-between border-b pb-3">
-        <h2 className="font-semibold">{k === 'day' ? 'Mi día' : 'Actividad reciente'}</h2>
-        {k === 'day' && <button className="text-sm text-primary" onClick={() => jump({ screen: 'calendario' })}>Ver calendario →</button>}
-      </div>
-      <div className="max-h-52 overflow-y-auto">
-        {!workspace[k].length && <p className="py-4 text-sm text-muted-foreground">{!workspace.data ? 'Sin datos' : k === 'day' ? 'Hoy no tienes compromisos.' : 'Sin movimientos recientes.'}</p>}
-        {workspace[k].map((item, i) => <button key={i} className="flex w-full items-center justify-between gap-3 rounded-md px-2 py-2 text-left text-sm hover:bg-muted" onClick={() => jump(item)}>
-          <span className="truncate">{item.title}</span><span className="shrink-0 text-xs text-muted-foreground">{item.detail}</span>
-        </button>)}
-      </div>
-    </section>)}
   </div>;
 }

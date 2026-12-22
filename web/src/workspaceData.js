@@ -5,8 +5,8 @@ export function workspaceData(data, autos, offline, now = Date.now()) {
   const search = Object.entries(SCREENS).map(([screen, title]) => ({ screen, title, detail: 'Sección' }));
   const activity = [], alerts = [], day = [];
   const notify = (key, title, screen, target, detail) => alerts.push({ key, title, screen, target, detail });
-  const recent = (at, title, screen, target) => {
-    if (at) activity.push({ at, title, screen, target, detail: new Date(at).toLocaleString('es-CL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) });
+  const recent = (at, title, screen, target, action) => {
+    if (at) activity.push({ at, title, screen, target, action });
   };
   if (offline) notify('instagram', 'Revisa la conexión con Instagram', 'ajustes');
   for (const a of autos) {
@@ -21,7 +21,7 @@ export function workspaceData(data, autos, offline, now = Date.now()) {
     for (const e of calendarItems(data.events, [], data.timeZone)) {
       const target = { id: e.id, day: e.start.slice(0, 10) };
       search.push({ title: e.title, detail: [target.day, e.location].filter(Boolean).join(' · '), screen: 'calendario', target });
-      recent(e.updatedAt, 'Evento · ' + e.title, 'calendario', target);
+      recent(e.updatedAt, e.title, 'calendario', target, 'Evento actualizado');
     }
     for (const e of calendarItems(data.events, [], data.timeZone, today, tomorrow)) {
       const date = e.start.slice(0, 10);
@@ -39,7 +39,7 @@ export function workspaceData(data, autos, offline, now = Date.now()) {
     for (const c of data.people) {
       const target = { id: c.id };
       search.push({ title: c.name, detail: [c.role, c.instagram, c.tags].filter(Boolean).join(' · '), screen: 'networking', target });
-      recent(c.updatedAt, 'Contacto · ' + c.name, 'networking', target);
+      recent(c.updatedAt, c.name, 'networking', target, 'Contacto actualizado');
       if (c.followUp === today) day.push({ title: c.name, detail: 'Seguimiento', screen: 'networking', target });
       if (c.followUp && c.followUp <= today) notify('follow' + c.id + c.followUp, 'Contactar a ' + c.name, 'networking', target, c.role + ' · ' + c.followUp);
     }
@@ -48,7 +48,7 @@ export function workspaceData(data, autos, offline, now = Date.now()) {
       const title = p.caption || p.kind;
       const detail = p.network + ' · ' + localTime(p.scheduledAt, data.timeZone).replace('T', ' ');
       search.push({ title, detail, screen: 'programadas', target });
-      recent(p.doneAt || p.createdAt, ({ published: 'Publicada', failed: 'Falló', missed: 'Atrasada', canceled: 'Cancelada' }[p.status] || 'Programada') + ' · ' + title, 'programadas', target);
+      recent(p.doneAt || p.createdAt, title, 'programadas', target, ({ published: 'Publicación realizada', failed: 'Publicación fallida', missed: 'Publicación atrasada', canceled: 'Publicación cancelada' }[p.status] || 'Publicación programada'));
       if (['failed', 'missed'].includes(p.status) || p.automation?.status === 'failed') {
         notify('post' + p.id + p.doneAt, p.automation?.status === 'failed' ? 'Falló la automatización al publicar' : 'Publicación sin completar', 'programadas', target, title);
       }
@@ -56,7 +56,7 @@ export function workspaceData(data, autos, offline, now = Date.now()) {
     for (const g of data.gates) {
       const target = { id: g.id };
       search.push({ title: g.title, detail: g.artist, screen: 'descargas', target });
-      recent(g.updatedAt, 'Descarga · ' + g.title, 'descargas', target);
+      recent(g.updatedAt, g.title, 'descargas', target, 'Página de descarga actualizada');
       const level = Math.floor(g.stats.downloads / 100) * 100;
       if (level) notify('downloads' + g.id + level, g.title, 'descargas', target, 'Alcanzó ' + level + ' descargas');
     }
