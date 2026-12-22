@@ -10,6 +10,8 @@ ${palette}
 [hidden],form:not(.guided) .js{display:none!important}
 body{margin:0;color:var(--ui-foreground);background:var(--ui-background);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;-webkit-font-smoothing:antialiased}
 main{width:min(100% - 48px,1000px);margin:auto;padding:clamp(32px,8vh,96px) 0 40px}
+/* En pantallas anchas el contenido queda centrado en la altura de la ventana (pantallas muy altas). */
+@media(min-width:761px){main{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;justify-content:center;padding:40px 0}}
 .layout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(32px,5vw,64px);align-items:start}
 .cover{position:relative;aspect-ratio:1;overflow:hidden;background:var(--ui-secondary);border-radius:18px}
 .cover img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}
