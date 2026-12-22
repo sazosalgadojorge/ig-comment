@@ -4,7 +4,9 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/cities.js",
     "dev": "vite",
+    "prebuild": "node scripts/cities.js",
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test"
@@ -24,6 +26,8 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.0",
+    "cities.json": "^1.1.67",
+    "country-list": "^2.4.1",
     "vite": "^5.4.0"
   }
 }

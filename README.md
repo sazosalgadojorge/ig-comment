@@ -13,7 +13,7 @@ Una barra lateral (abajo en el celular) agrupa todo por objetivo. La pantalla va
 
 - **Inicio**: arriba, seguidores nuevos, alcance y visitas al perfil de los últimos 7 días (de `GET /api/account-insights?days=7`; cada número lleva a Medir › Tu cuenta). Debajo, qué responder (automáticos activos y avisos de historias), qué se publica (programadas y resubida diaria) y un dato de métricas.
 - **Responder**: Comentarios y DMs (los reels y su envío), Historias (respuestas automáticas).
-- **Crear**: Publicar, Programadas (con el historial), Resubir reels, Páginas de descarga.
+- **Crear**: Publicar, Calendario, Networking, Programadas (con el historial), Resubir reels, Páginas de descarga.
 - **Medir**: Tu cuenta, Publicaciones (lo que sumaron las resubidas y las métricas de historias), Comparar cuentas, Fans.
 - **Ajustes**: conexión con Meta (avisos de mensajes), registro de envíos (exportar, respaldo, importar) y salir.
 
@@ -198,6 +198,24 @@ El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gi
 - `data/sent.json` registra los envíos reales para no repetir comentario ni usuario. Está fuera de git.
 - `data/settings.json` guarda lo que escribes en la página (mensajes, botón, filtro, intervalo y la última publicación), así no hay que rellenar todo al reiniciar. El Modo prueba siempre empieza activado y el envío automático no se reactiva solo.
 - Envía solo a personas que comentaron pidiendo el enlace. Meta pide opt-in para escribir por mensajes.
+
+## Networking
+
+En **Crear › Networking** (`#/networking`), usa **Nuevo contacto** para registrar a un productor, DJ, artista o sello. Solo necesitas un nombre o alias. La ficha permite indicar rol, géneros, empresa, país, ciudad, Instagram, correo, teléfono, enlace musical, estado, fechas y notas. Pulsa el nombre o el lápiz para editarla. El usuario de Instagram no se puede repetir.
+
+El directorio se ordena por próximo seguimiento y luego por nombre. Busca por texto, filtra por rol o estado y usa **Pendientes hasta hoy** para ver a quién escribir. **Exportar CSV** descarga los contactos filtrados. Los seguimientos aparecen en el calendario como eventos de día completo que abren la ficha. Al cambiar o quitar la fecha, el calendario se actualiza al volver a abrirlo. No se envían mensajes.
+
+Elige un país y busca tu ciudad. Puedes escribir sin tildes y usar una localidad que falte en la lista. Cambiar de país limpia la ciudad anterior.
+
+Las fichas se guardan en el servidor en `DATA_DIR/contacts.json` (en simulación, `contacts.mock.json`), separadas de Fans. Las rutas `/api/contacts` y `/api/contacts/:id` usan la sesión de la app.
+
+Las localidades provienen de [GeoNames](https://www.geonames.org/) vía [cities.json](https://github.com/lutangar/cities.json), con licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Al iniciar Vite o compilar, `web/scripts/cities.js` agrupa los nombres por país, elimina duplicados y los ordena. Solo se descarga el listado del país elegido.
+
+## Calendario del artista
+
+En **Crear › Calendario** (`#/calendario`), elige un día y pulsa **Nuevo evento**. Puedes organizar lanzamientos, shows, sesiones de estudio, entregas, promociones y reuniones. La vista Mes muestra el detalle del día seleccionado. Agenda lista los eventos del mes y permite filtrarlos por tipo. Abre un evento para editarlo o eliminarlo. Las publicaciones pendientes de Instagram y TikTok aparecen automáticamente y se gestionan en Programadas.
+
+La agenda usa la misma zona horaria que las publicaciones (`REPOST_TZ`, por defecto `America/Santiago`). Los eventos con hora se guardan en UTC y conservan la zona de creación o edición. En los eventos de día completo, la fecha final se incluye. Los datos se guardan en `DATA_DIR/calendar.json` o `calendar.mock.json` en simulación. Cada evento tiene un identificador estable, versión y fechas de creación y actualización. La sincronización con proveedores externos queda pendiente.
 
 ## Publicar y programar
 

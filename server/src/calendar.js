@@ -1,0 +1,46 @@
+import { recordStore } from './recordStore.js';
+import { zonedToUtc } from './publish.js';
+import { localNow, timeZone } from './repostSchedule.js';
+
+const categories = ['release', 'show', 'studio', 'delivery', 'promotion', 'meeting', 'other'];
+const error = (message, status = 400) => Object.assign(new Error(message), { status });
+
+function eventTime(value, allDay, zone) {
+  if (typeof value !== 'string') throw error('Falta la fecha del evento.');
+  if (!/^[1-9]\d{3}-/.test(value)) throw error('Revisa el año del evento.');
+  if (allDay) {
+    const date = new Date(value + 'T00:00:00Z');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(+date) || date.toISOString().slice(0, 10) !== value) {
+      throw error('Revisa la fecha del evento.');
+    }
+    return value;
+  }
+  if (!/T([01]\d|2[0-3]):[0-5]\d$/.test(value)) throw error('Revisa la hora del evento.');
+  const timestamp = zonedToUtc(value, zone);
+  if (!Number.isFinite(timestamp)) throw error('Revisa la fecha y la hora.');
+  // También rechaza horas inexistentes cuando se adelanta el reloj.
+  const { date, minutes } = localNow(timestamp, zone);
+  if (date !== value.slice(0, 10) || minutes !== Number(value.slice(11, 13)) * 60 + Number(value.slice(14))) {
+    throw error('La fecha o la hora no existe en ' + zone + '.');
+  }
+  return new Date(timestamp).toISOString();
+}
+
+export function validateEvent(input, zone = timeZone()) {
+  if (typeof input?.allDay !== 'boolean' || !categories.includes(input.category)) throw error('Revisa el tipo de evento y el horario.');
+  const { category, allDay } = input;
+  const field = (key, max) => {
+    const value = input[key] ?? '';
+    if (typeof value !== 'string' || value.length > max) throw error('Revisa el texto del evento.');
+    return value.trim();
+  };
+  const title = field('title', 160);
+  if (!title) throw error('Escribe un título.');
+  const start = eventTime(input.start, allDay, zone);
+  const end = eventTime(input.end, allDay, zone);
+  // Las fechas de día completo incluyen el último día. Los intervalos con hora excluyen el instante final.
+  if (end < start || (!allDay && end === start)) throw error('El fin debe ser posterior al inicio.');
+  return { title, category, allDay, start, end, timeZone: zone, location: field('location', 250), notes: field('notes', 4000) };
+}
+
+export const { list: listEvents, save: saveEvent, remove: deleteEvent } = recordStore('calendar', (input) => validateEvent(input));

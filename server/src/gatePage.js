@@ -139,6 +139,7 @@ ${pageUrl ? `<meta property="og:url" content="${esc(pageUrl)}">` : ''}
 <style nonce="${nonce}">${gateStyle}</style>
 </head>
 <body>
+${gate.artworkUrl ? `<div class="backdrop" aria-hidden="true"><img src="${esc(gate.artworkUrl)}" alt="" decoding="async"></div>` : ''}
 <main>
 <div class="layout">
   <div>
@@ -157,8 +158,8 @@ ${pageUrl ? `<meta property="og:url" content="${esc(pageUrl)}">` : ''}
     ${error ? `<p class="error" role="alert">${esc(error)}</p>` : resultMessage(result)}
     ${result?.unlock ? `<input type="hidden" name="unlock" value="${esc(result.unlock)}">` : ''}
     ${askEmail ? `<section data-step>
-      <h2 tabindex="-1">¿Te aviso del próximo remix?</h2>
-      <p class="lead">Deja tu correo para descargar y recibir los próximos lanzamientos${artist ? ` de ${esc(artist)}` : ''}.</p>
+      <h2 tabindex="-1">Descarga gratis</h2>
+      <p class="lead">Deja tu correo para descargar y recibir los próximos lanzamientos.</p>
       <label>Correo electrónico<input type="email" name="email" required autocomplete="email" inputmode="email" maxlength="254" placeholder="tu@correo.com" value="${esc(values.email)}"></label>
       <label class="consent"><input type="checkbox" name="consent" value="1" required${values.consent ? ' checked' : ''}><span>${esc(consentText(artist))}</span></label>
       <button type="button" class="primary js" data-next data-needs-email>Continuar ${icon('next')}</button>

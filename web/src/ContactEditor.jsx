@@ -1,0 +1,108 @@
+import { useState } from 'react';
+import { Trash2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { useConfirm } from '@/components/confirm';
+import { ErrorAlert } from '@/components/notice';
+import { limits, roles, stages } from '../../server/src/contactFields.js';
+import { api } from './api.js';
+import LocationFields from './LocationFields';
+
+export function Options({ label, options, value, onChange, all }) {
+  return (
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger aria-label={label} className={all ? 'min-w-0' : 'w-full'}><SelectValue /></SelectTrigger>
+      <SelectContent>
+        {all && <SelectItem value="all">{all}</SelectItem>}
+        {options.map((name) => <SelectItem key={name} value={name}>{name}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  );
+}
+
+export default function ContactEditor({ contact, onClose, onChange }) {
+  const [draft, setDraft] = useState({ role: roles[0], stage: stages[0], ...contact });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [confirm, dialog] = useConfirm();
+  const set = (key, value) => setDraft((old) => ({ ...old, [key]: value }));
+  const field = (key) => ({ value: draft[key] || '', maxLength: limits[key], onChange: (e) => set(key, e.target.value) });
+  function input(key, title, placeholder, type = 'text') {
+    return <label className="grid min-w-0 gap-2">{title}
+      <Input type={type} placeholder={placeholder} required={key === 'name'} {...field(key)} />
+    </label>;
+  }
+
+  async function submit(remove) {
+    if (busy) return;
+    if (remove && !await confirm({
+      title: '¿Eliminar a ' + contact.name + '?', description: 'Se borrarán su ficha y el seguimiento del calendario.',
+      confirmLabel: 'Eliminar', destructive: true,
+    })) return;
+    setBusy(true);
+    setError('');
+    try {
+      if (remove) {
+        await api.deleteContact(contact);
+        onChange(null);
+      } else {
+        onChange(await api.saveContact(draft));
+      }
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
+      <SheetContent className="w-full gap-0 sm:max-w-xl">
+        <SheetHeader className="border-b px-6">
+          <SheetTitle>{contact.id ? 'Editar contacto' : 'Nuevo contacto'}</SheetTitle>
+          <SheetDescription>Solo necesitas el nombre o alias. Puedes completar el resto después.</SheetDescription>
+        </SheetHeader>
+        <form className="flex min-h-0 flex-1 flex-col" onSubmit={(e) => { e.preventDefault(); submit(false); }}>
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+            <fieldset disabled={busy} className="grid min-w-0 gap-5 text-sm font-medium">
+              {input('name', 'Nombre o alias', 'Nombre artístico o profesional')}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-2">Rol<Options label="Rol" options={roles} value={draft.role} onChange={(v) => set('role', v)} /></div>
+                {input('genre', 'Géneros musicales', 'House, reggaetón…')}
+                <LocationFields country={draft.country} city={draft.city}
+                  onChange={(country, city) => setDraft((old) => ({ ...old, country, city }))} />
+                {input('company', 'Sello o empresa')}
+                {input('instagram', 'Instagram', '@usuario o enlace')}
+                {input('email', 'Correo', 'contacto@ejemplo.com', 'email')}
+                {input('phone', 'Teléfono o WhatsApp', '+56…', 'tel')}
+              </div>
+              {input('link', 'Enlace musical o web', 'https://…', 'url')}
+              <div className="grid gap-4 border-t pt-5">
+                <div className="grid gap-2">Estado<Options label="Estado" options={stages} value={draft.stage} onChange={(v) => set('stage', v)} /></div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {input('lastContact', 'Último contacto', '', 'date')}
+                  {input('followUp', 'Próximo seguimiento', '', 'date')}
+                </div>
+                <p className="-mt-2 text-xs font-normal text-muted-foreground">La fecha de seguimiento aparecerá en tu calendario.</p>
+                <label className="grid gap-2">Notas
+                  <Textarea className="min-h-24" placeholder="Dónde se conocieron, demos enviadas o próximos pasos…" {...field('notes')} />
+                </label>
+              </div>
+            </fieldset>
+          </div>
+          <div className="grid gap-3 border-t p-4">
+            <ErrorAlert>{error}</ErrorAlert>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {contact.id && <Button type="button" variant="ghost" disabled={busy} className="mr-auto text-destructive" size="icon" aria-label="Eliminar contacto" onClick={() => submit(true)}><Trash2 /></Button>}
+              <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancelar</Button>
+              <Button type="submit" disabled={busy}>{busy ? 'Guardando…' : 'Guardar'}</Button>
+            </div>
+          </div>
+        </form>
+        {dialog}
+      </SheetContent>
+    </Sheet>
+  );
+}

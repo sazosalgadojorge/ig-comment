@@ -1,0 +1,208 @@
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, List, Plus } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { ErrorAlert, Loading } from '@/components/notice';
+import { cn } from '@/lib/utils';
+import { api } from './api.js';
+import { calendarItems, localTime, monthDays, onDay, shiftMonth } from './calendarData.js';
+import CalendarEditor from './CalendarEditor.jsx';
+
+const categories = {
+  release: { label: 'Lanzamiento', color: 'bg-violet-500' },
+  show: { label: 'Show', color: 'bg-orange-500' },
+  studio: { label: 'Estudio', color: 'bg-sky-500' },
+  delivery: { label: 'Entrega', color: 'bg-rose-500' },
+  promotion: { label: 'Promoción', color: 'bg-teal-500' },
+  meeting: { label: 'Reunión', color: 'bg-amber-500' },
+  other: { label: 'Otro', color: 'bg-slate-500' },
+  post: { label: 'Publicación', color: 'bg-indigo-500' },
+  followUp: { label: 'Seguimiento', color: 'bg-pink-500' },
+};
+
+function format(day, options = { weekday: 'long', day: 'numeric', month: 'long' }) {
+  return new Date(day).toLocaleDateString('es-CL', { timeZone: 'UTC', ...options });
+}
+
+function interval(event) {
+  const { start, end, allDay, category } = event;
+  if (category === 'post') return start.slice(11);
+  const short = (date) => format(date.slice(0, 10), { day: 'numeric', month: 'short' }) + (allDay ? '' : ' ' + date.slice(11));
+  if (start.slice(0, 10) !== end.slice(0, 10)) return short(start) + ' – ' + short(end);
+  return allDay ? 'Todo el día' : start.slice(11) + ' – ' + end.slice(11);
+}
+
+function Dot({ category }) {
+  return <span aria-hidden className={cn('inline-block size-2 shrink-0 rounded-full', categories[category].color)} />;
+}
+
+function Entries({ items, open }) {
+  return <div className="divide-y">
+    {items.map((event) => (
+      <button key={event.id} className="flex w-full items-start gap-2.5 rounded-md p-3 text-left text-sm hover:bg-muted" onClick={() => open(event)}>
+        <span className="flex h-4 items-center"><Dot category={event.category} /></span>
+        <span className="grid min-w-0 flex-1 gap-1">
+          <span className="text-xs text-muted-foreground">{categories[event.category].label} · {interval(event)}</span>
+          <span className="line-clamp-2 font-medium wrap-anywhere">{event.title}</span>
+          {event.location && <span className="truncate text-xs text-muted-foreground">{event.location}</span>}
+        </span>
+        {event.category === 'post' || event.contactId ? <ArrowUpRight className="size-4" /> : <ChevronRight className="size-4 text-muted-foreground" />}
+      </button>
+    ))}
+  </div>;
+}
+
+export default function Calendar({ go }) {
+  const [data, setData] = useState(null);
+  const [posts, setPosts] = useState([]);
+  const [error, setError] = useState('');
+  const [postError, setPostError] = useState('');
+  const [selected, setSelected] = useState('');
+  const [filter, setFilter] = useState('');
+  const [agenda, setAgenda] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [refresh, setRefresh] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setError('');
+    api.calendar().then((result) => {
+      if (active) {
+        setSelected((day) => day || localTime(Date.now(), result.timeZone).slice(0, 10));
+        setData(result);
+      }
+    }).catch((e) => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [refresh]);
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        const result = await api.publishList();
+        if (active) {
+          setPosts(result.scheduled);
+          setPostError('');
+        }
+      } catch (e) {
+        if (active) setPostError('No se pudieron actualizar las publicaciones. ' + e.message);
+      }
+    }
+    load();
+    const timer = setInterval(load, 60000);
+    return () => { active = false; clearInterval(timer); };
+  }, [refresh]);
+
+  const items = useMemo(() => data ? calendarItems([...data.events, ...(data.followUps || [])], posts, data.timeZone) : [], [data, posts]);
+  if (error) return <div className="grid justify-items-start gap-2"><ErrorAlert>{error}</ErrorAlert><Button onClick={() => setRefresh(refresh + 1)}>Reintentar</Button></div>;
+  if (!data) return <Loading>Cargando calendario…</Loading>;
+
+  const today = localTime(Date.now(), data.timeZone).slice(0, 10);
+  const month = selected.slice(0, 7);
+  const visible = filter ? items.filter((e) => e.category === filter) : items;
+  const days = monthDays(selected).map((day) => ({ day, events: visible.filter((e) => onDay(e, day)) }));
+  const daily = days.find((d) => d.day === selected).events;
+  const groups = days.filter((d) => d.day.startsWith(month)).map(({ day, events }) => ({
+    day, events: events.filter((e) => day.endsWith('-01') || e.start.startsWith(day)),
+  })).filter((group) => group.events.length);
+
+  function create(day) {
+    setEditing({ start: day, end: day, category: filter && !['post', 'followUp'].includes(filter) ? filter : 'release', allDay: true });
+  }
+  function open(event) {
+    if (event.contactId) {
+      window.location.hash = '/networking/' + event.contactId;
+      return;
+    }
+    if (event.category === 'post') go('programadas');
+    else setEditing(event);
+  }
+  function changed(saved) {
+    const events = data.events.filter((event) => event.id !== editing.id);
+    if (saved) {
+      events.push(saved);
+      setSelected(saved.allDay ? saved.start : localTime(saved.start, data.timeZone).slice(0, 10));
+      if (filter !== saved.category) setFilter('');
+    }
+    setData({ ...data, events });
+    setEditing(null);
+  }
+
+  return <div className="grid min-w-0 gap-5 pt-2">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex items-center gap-1">
+        <Button variant="outline" size="sm" className="mr-1" onClick={() => setSelected(today)}>Hoy</Button>
+        <Button size="icon-sm" variant="ghost" aria-label="Mes anterior" onClick={() => setSelected(shiftMonth(selected, -1))}><ChevronLeft /></Button>
+        <Button size="icon-sm" variant="ghost" aria-label="Mes siguiente" onClick={() => setSelected(shiftMonth(selected, 1))}><ChevronRight /></Button>
+        <h2 aria-live="polite" className="ml-1 font-semibold first-letter:uppercase sm:text-lg">{format(selected, { month: 'long', year: 'numeric' })}</h2>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex rounded-lg bg-muted p-1">
+          {['Mes', 'Agenda'].map((label, i) => <Button key={label} size="sm" variant={agenda === Boolean(i) ? 'outline' : 'ghost'}
+            className="h-7 px-2" aria-pressed={agenda === Boolean(i)} onClick={() => setAgenda(Boolean(i))}>
+            {i ? <List /> : <CalendarDays />}{label}
+          </Button>)}
+        </div>
+        <Button onClick={() => create(selected)}><Plus />Nuevo evento</Button>
+      </div>
+    </div>
+    <div className="sm:hidden">
+      <Select value={filter || 'all'} onValueChange={(value) => setFilter(value === 'all' ? '' : value)}>
+        <SelectTrigger size="sm" aria-label="Filtrar por tipo"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">Todos los tipos</SelectItem>
+          {Object.entries(categories).map(([id, cat]) => <SelectItem key={id} value={id}><Dot category={id} />{cat.label}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </div>
+    <div className="hidden flex-wrap gap-1 sm:flex" role="group" aria-label="Filtrar por tipo">
+      {Object.entries({ '': { label: 'Todos' }, ...categories }).map(([id, cat]) => (
+        <Button key={id} size="xs" className="rounded-full px-2.5" variant={filter === id ? 'secondary' : 'ghost'} aria-pressed={filter === id}
+          onClick={() => setFilter(filter === id ? '' : id)}>{id && <Dot category={id} />}{cat.label}</Button>
+      ))}
+    </div>
+    <ErrorAlert>{postError}</ErrorAlert>
+    {data.followUps === null && <ErrorAlert>No se pudieron cargar los seguimientos de Networking.</ErrorAlert>}
+    {agenda ? <div className="grid gap-5">
+      {!groups.length && <p className="rounded-xl border border-dashed py-12 text-center text-sm text-muted-foreground">No hay eventos este mes{filter ? ' con este filtro' : ''}.</p>}
+      {groups.map(({ day, events }) => <section key={day}>
+        <h3 className="rounded-md bg-muted px-3 py-2 text-sm font-medium first-letter:uppercase">{format(day)}</h3>
+        <Entries items={events} open={open} />
+      </section>)}
+    </div> : <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_clamp(17rem,22%,26rem)] 2xl:gap-7">
+      <div className="grid grid-cols-7 gap-px overflow-hidden rounded-xl border bg-border xl:min-h-[min(68rem,calc(100svh-17rem))] xl:auto-rows-[minmax(max-content,1fr)] xl:grid-rows-[auto]">
+        {['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map((name) => (
+          <div key={name} className="bg-muted py-2 text-center text-xs font-medium text-muted-foreground">{name}</div>
+        ))}
+        {days.map(({ day, events }) => (
+          <button key={day} aria-pressed={day === selected} aria-current={day === today ? 'date' : undefined}
+            aria-label={format(day) + ', ' + events.length + ' eventos'} onClick={() => setSelected(day)}
+            className={cn('flex min-h-14 min-w-0 flex-col items-center gap-1 bg-card p-1 text-sm hover:bg-accent focus-visible:z-10 lg:min-h-24 lg:items-start lg:p-2 2xl:p-3',
+              !day.startsWith(month) && 'bg-muted text-muted-foreground', day === selected && 'bg-sidebar-accent ring-2 ring-primary ring-inset')}>
+            <span className={cn('grid size-7 place-items-center rounded-full tabular-nums', day === today && 'bg-primary font-semibold text-primary-foreground')}>{Number(day.slice(-2))}</span>
+            <span className="flex gap-0.5 lg:hidden">{events.slice(0, 3).map((e) => <Dot key={e.id} category={e.category} />)}</span>
+            {events.slice(0, 4).map((e, index) => <span key={e.id} title={e.title}
+              className={cn('hidden w-full items-center gap-1 text-xs 2xl:gap-1.5 2xl:text-sm', index < 2 ? 'lg:flex' : 'calendar-extra')}>
+              <Dot category={e.category} /><span className="truncate">{e.title}</span>
+            </span>)}
+            {events.length > 2 && <span className="calendar-more hidden text-xs text-muted-foreground lg:block">+{events.length - 2} más</span>}
+            {events.length > 4 && <span className="calendar-extra hidden text-xs text-muted-foreground">+{events.length - 4} más</span>}
+          </button>
+        ))}
+      </div>
+      <section className="min-w-0 rounded-xl border bg-card p-2 2xl:p-4" aria-live="polite">
+        <div className="flex items-center justify-between gap-2 px-2 py-2">
+          <h3 className="text-sm font-semibold first-letter:uppercase">{format(selected)}</h3>
+          <Button size="icon-sm" variant="ghost" aria-label="Agregar evento este día" onClick={() => create(selected)}><Plus /></Button>
+        </div>
+        {daily.length ? <Entries items={daily} open={open} /> : <div className="grid justify-items-center gap-2 py-7 text-center text-sm text-muted-foreground">
+          <CalendarDays className="size-6" />
+          {filter ? 'Sin eventos de este tipo' : 'Sin eventos este día'}
+          <Button variant="link" size="sm" onClick={() => create(selected)}>Agregar evento</Button>
+        </div>}
+      </section>
+    </div>}
+    <p className="text-xs text-muted-foreground">Zona horaria · {data.timeZone}</p>
+    {editing && <CalendarEditor event={editing} categories={categories} zone={data.timeZone} onClose={() => setEditing(null)} onChange={changed} />}
+  </div>;
+}

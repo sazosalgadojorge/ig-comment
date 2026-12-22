@@ -83,6 +83,16 @@ export const api = {
   unmarkManual: (id, mediaId) => call(`/manual/${encodeURIComponent(id)}?mediaId=${encodeURIComponent(mediaId)}`, { method: 'DELETE' }),
   log: () => call('/log'),
   publishList: () => call('/publish'),
+  calendar: () => call('/calendar'),
+  contacts: () => call('/contacts'),
+  saveContact: (body) => body.id
+    ? call(`/contacts/${encodeURIComponent(body.id)}`, { method: 'PUT', body })
+    : call('/contacts', { method: 'POST', body }),
+  deleteContact: ({ id, version }) => call(`/contacts/${encodeURIComponent(id)}`, { method: 'DELETE', body: { version } }),
+  saveEvent: (body) => body.id
+    ? call(`/calendar/${encodeURIComponent(body.id)}`, { method: 'PUT', body })
+    : call('/calendar', { method: 'POST', body }),
+  deleteEvent: ({ id, version }) => call(`/calendar/${encodeURIComponent(id)}`, { method: 'DELETE', body: { version } }),
   publishCheck: (body) => call('/publish', { method: 'POST', body: { ...body, dryRun: true } }),
   publishCreate: (body) => call('/publish', { method: 'POST', body: { ...body, dryRun: false } }),
   publishCancel: (id) => call(`/publish/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),

@@ -10,6 +10,8 @@ ${palette}
 [hidden],form:not(.guided) .js{display:none!important}
 body{margin:0;color:var(--ui-foreground);background:var(--ui-background);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;-webkit-font-smoothing:antialiased}
 main{width:min(100% - 48px,1000px);margin:auto;padding:clamp(32px,8vh,96px) 0 40px}
+/* En pantallas anchas el contenido queda centrado en la altura de la ventana (pantallas muy altas). */
+@media(min-width:761px){main{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;justify-content:center;padding:40px 0}}
 .layout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(32px,5vw,64px);align-items:start}
 .cover{position:relative;aspect-ratio:1;overflow:hidden;background:var(--ui-secondary);border-radius:18px}
 .cover img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}
@@ -18,7 +20,11 @@ main{width:min(100% - 48px,1000px);margin:auto;padding:clamp(32px,8vh,96px) 0 40
 h1,h2,p{margin:0;overflow-wrap:anywhere}h1,h2{font-size:clamp(24px,2.3vw,32px);line-height:1.13;font-weight:700;letter-spacing:-.035em}
 h1{margin-top:22px}.artist{margin-top:8px;color:var(--ui-muted-foreground);font-size:17px}
 .player{width:100%;height:122px;border:0;border-radius:11px;display:block;margin-top:20px}
-form{background:var(--ui-card);border:1px solid var(--ui-border);border-radius:22px;padding:clamp(22px,3vw,38px);min-width:0;display:flex;flex-direction:column;aspect-ratio:1}
+/* Fondo: la carátula muy desenfocada bajo un velo del color de fondo (más denso abajo), para dar color sin bajar el contraste. */
+.backdrop{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
+.backdrop img{width:100%;height:100%;object-fit:cover;filter:blur(72px) saturate(1.5);transform:scale(1.35);opacity:.6}
+.backdrop:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,color-mix(in srgb,var(--ui-background) 62%,transparent),color-mix(in srgb,var(--ui-background) 86%,transparent) 70%)}
+form{background:color-mix(in srgb,var(--ui-card) 78%,transparent);-webkit-backdrop-filter:blur(24px) saturate(1.3);backdrop-filter:blur(24px) saturate(1.3);border:1px solid color-mix(in srgb,var(--ui-border) 70%,transparent);border-radius:22px;padding:clamp(22px,3vw,38px);min-width:0;display:flex;flex-direction:column;aspect-ratio:1}
 /* En pantallas anchas la tarjeta es un cuadrado del tamaño de la carátula (crece si el paso trae más) y el botón queda abajo. */
 form.guided section:not([hidden]){flex:1;display:flex;flex-direction:column}
 form.guided section>button:last-child{margin-top:auto}

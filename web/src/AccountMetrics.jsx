@@ -157,7 +157,7 @@ export function MetricsView({ data }) {
   const genders = data.demographics?.gender || [];
 
   return (
-    <div className="grid gap-4">
+    <div className="account-metrics grid gap-4 2xl:grid-cols-2 2xl:gap-x-10">
       <p className="m-0 text-sm text-muted-foreground">
         @{data.account.username} · {fmt(data.account.followers)} seguidores hoy · últimos {data.range.days} días
         {' '}· actualizado {new Date(data.fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.
@@ -185,7 +185,7 @@ export function MetricsView({ data }) {
         </StatCard>
       </div>
 
-      <Card className="page-section">
+      <Card className="page-section metric-panel">
         <CardHeader>
           <CardTitle>Seguidores nuevos por día</CardTitle>
           {daily.length > 0 && (
@@ -207,7 +207,7 @@ export function MetricsView({ data }) {
         </CardContent>
       </Card>
 
-      <Card className="page-section">
+      <Card className="page-section metric-panel">
         <CardHeader>
           <CardTitle>Mejor hora para publicar</CardTitle>
           {hours.length > 0 && (
@@ -233,7 +233,7 @@ export function MetricsView({ data }) {
         </CardContent>
       </Card>
 
-      <Card className="page-section">
+      <Card className="page-section metric-panel">
         <CardHeader>
           <CardTitle>De dónde son tus seguidores</CardTitle>
           {shares && <CardDescription>España: {shares.spain}% · Europa: {shares.europe}% de los países que muestra Meta (los 45 principales).</CardDescription>}
@@ -246,7 +246,7 @@ export function MetricsView({ data }) {
         </CardContent>
       </Card>
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="metric-panel grid gap-4 md:grid-cols-2">
         <Card>
           <CardHeader><CardTitle>Edad</CardTitle></CardHeader>
           <CardContent className="grid gap-2">

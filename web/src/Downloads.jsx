@@ -1,3 +1,4 @@
+import { csvCell, downloadCsv } from './lib/csv.js';
 import { ActionsMenu } from '@/components/workspace';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 // Pestaña «Descargas y fans»: páginas con pasos opcionales y lista de fans.
@@ -176,7 +177,7 @@ function GateForm({ initial, soundcloud, storage, onSaved, onCancel }) {
   const field = 'grid gap-2';
   const help = 'm-0 text-sm text-muted-foreground';
   return (
-    <Card className="page-section my-4">
+    <Card className="page-section my-4 max-w-6xl">
       <CardHeader><CardTitle>{editing ? 'Editar página' : 'Nueva página de descarga'}</CardTitle></CardHeader>
       <form onSubmit={save} className="contents">
         <CardContent className="grid gap-6">
@@ -385,12 +386,6 @@ function GateCard({ gate, base, justCreated, onEdit, onToggle, onDelete, busy, c
   );
 }
 
-function csvCell(v) {
-  let s = String(v ?? '');
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // que Excel no lo lea como fórmula
-  return /[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
-
 export function fansCsv(rows) {
   const head = ['instagram', 'soundcloud', 'correo', 'descargas', 'temas', 'comentarios_ig', 'primera_vez', 'ultima_vez', 'acepto_avisos'];
   const lines = rows.map((r) => [r.instagram, r.soundcloud, r.email, r.downloads.length, [...new Set(r.downloads.map((d) => d.title))].join(' | '), r.comments, r.firstSeen, r.lastSeen, r.consentAt].map(csvCell).join(','));
@@ -417,12 +412,7 @@ function Fans() {
   }, [rows, q, only]);
 
   function exportCsv() {
-    const blob = new Blob([fansCsv(shown)], { type: 'text/csv;charset=utf-8' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `fans-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    downloadCsv(fansCsv(shown), 'fans');
   }
 
   async function remove(id) {
@@ -449,7 +439,7 @@ function Fans() {
         <CardAction><Button variant="outline" size="sm" onClick={exportCsv} disabled={!shown.length}>Exportar CSV</Button></CardAction>
       </CardHeader>
       <CardContent className="grid gap-4">
-        <div className="flex flex-wrap gap-2">
+        <div className="flex max-w-5xl flex-wrap gap-2">
           <Input type="search" className="min-w-0 flex-1 basis-44" value={q} placeholder="Buscar por usuario o correo" onChange={(e) => setQ(e.target.value)} aria-label="Buscar fans" />
           <Select value={only} onValueChange={setOnly}>
             <SelectTrigger className="w-40" aria-label="Filtrar"><SelectValue /></SelectTrigger>
@@ -595,19 +585,23 @@ export default function Downloads({ part }) {
               <EmptyContent><Button onClick={() => { setCreated(''); setEditing({}); }}>Nueva página</Button></EmptyContent>
             </Empty>
           )}
-          {data && !editing && [...data.gates].reverse().map((g) => (
-            <GateCard
-              key={g.id}
-              gate={g}
-              base={data.base}
-              justCreated={created === g.id}
-              busy={busy === g.id}
-              confirm={confirm}
-              onEdit={() => { setCreated(''); setEditing(g); }}
-              onToggle={() => toggle(g)}
-              onDelete={() => remove(g)}
-            />
-          ))}
+          {data && !editing && (
+            <div className="gate-list">
+              {[...data.gates].reverse().map((g) => (
+                <GateCard
+                  key={g.id}
+                  gate={g}
+                  base={data.base}
+                  justCreated={created === g.id}
+                  busy={busy === g.id}
+                  confirm={confirm}
+                  onEdit={() => { setCreated(''); setEditing(g); }}
+                  onToggle={() => toggle(g)}
+                  onDelete={() => remove(g)}
+                />
+              ))}
+            </div>
+          )}
         </>
       )}
     </div>
