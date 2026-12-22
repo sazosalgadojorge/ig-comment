@@ -205,7 +205,11 @@ En **Crear › Networking** (`#/networking`), usa **Nuevo contacto** para regist
 
 El directorio se ordena por próximo seguimiento y luego por nombre. Busca por texto, filtra por rol o estado y usa **Pendientes hasta hoy** para ver a quién escribir. **Exportar CSV** descarga los contactos filtrados. Los seguimientos aparecen en el calendario como eventos de día completo que abren la ficha. Al cambiar o quitar la fecha, el calendario se actualiza al volver a abrirlo. No se envían mensajes.
 
+Elige un país y busca tu ciudad. Puedes escribir sin tildes y usar una localidad que falte en la lista. Cambiar de país limpia la ciudad anterior.
+
 Las fichas se guardan en el servidor en `DATA_DIR/contacts.json` (en simulación, `contacts.mock.json`), separadas de Fans. Las rutas `/api/contacts` y `/api/contacts/:id` usan la sesión de la app.
+
+Las localidades provienen de [GeoNames](https://www.geonames.org/) vía [cities.json](https://github.com/lutangar/cities.json), con licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Al iniciar Vite o compilar, `web/scripts/cities.js` agrupa los nombres por país, elimina duplicados y los ordena. Solo se descarga el listado del país elegido.
 
 ## Calendario del artista
 

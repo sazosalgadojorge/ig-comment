@@ -9,6 +9,7 @@ import { useConfirm } from '@/components/confirm';
 import { ErrorAlert } from '@/components/notice';
 import { limits, roles, stages } from '../../server/src/contactFields.js';
 import { api } from './api.js';
+import LocationFields from './LocationFields';
 
 export function Options({ label, options, value, onChange, all }) {
   return (
@@ -70,9 +71,9 @@ export default function ContactEditor({ contact, onClose, onChange }) {
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="grid gap-2">Rol<Options label="Rol" options={roles} value={draft.role} onChange={(v) => set('role', v)} /></div>
                 {input('genre', 'Géneros musicales', 'House, reggaetón…')}
+                <LocationFields country={draft.country} city={draft.city}
+                  onChange={(country, city) => setDraft((old) => ({ ...old, country, city }))} />
                 {input('company', 'Sello o empresa')}
-                {input('country', 'País')}
-                {input('city', 'Ciudad')}
                 {input('instagram', 'Instagram', '@usuario o enlace')}
                 {input('email', 'Correo', 'contacto@ejemplo.com', 'email')}
                 {input('phone', 'Teléfono o WhatsApp', '+56…', 'tel')}
