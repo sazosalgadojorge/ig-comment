@@ -104,6 +104,8 @@ export function renderGatePage(gate, { nonce, error = '', values = {}, base = ''
   const commentBox = apiSteps.includes('comment')
     ? `<label>Comentario<textarea name="comment" maxlength="300" rows="2" placeholder="${esc(gate.commentPrompt || 'Escribe algo sobre el tema')}">${esc(values.comment)}</textarea></label>`
     : '';
+  // Si la página pide el correo, al conectar también se guarda el usuario de SoundCloud en su ficha.
+  const askEmailOnce = Boolean(gate.askEmail);
   const short = (a) => (a === 'follow' && artist ? `Seguir a ${artist}` : SHORT[a]);
   // Al volver: cada acción con su resultado. Antes: la lista (si la página lo exige) o casillas para elegir.
   const state = (a) => (done.includes(a) ? ' class="ok"' : failed.includes(a) ? ' class="no"' : '');
@@ -115,7 +117,7 @@ export function renderGatePage(gate, { nonce, error = '', values = {}, base = ''
         ${required || (returned && !retry) ? `<ul class="todo">${apiSteps.map(item).join('')}</ul>` : `<div class="todo">${apiSteps.map(chip).join('')}</div>`}
         ${returned && !retry ? '' : `${commentBox}
         <button type="submit" class="${returned ? 'secondary' : 'primary'}" formaction="/${esc(gate.code)}/soundcloud" data-connect>${icon('connect')} ${retry ? 'Reintentar en SoundCloud' : required ? 'Conectar con SoundCloud' : 'Hacerlo con SoundCloud'}</button>
-        <p class="note">Solo se usa una vez. No guardamos acceso a tu cuenta.</p>`}
+        <p class="note">Solo se usa una vez. No guardamos acceso a tu cuenta${askEmailOnce ? '; sí tu usuario, junto a tu correo' : ''}.</p>`}
       </div>`
     : '';
   const supportLead = returned && required ? 'Ya desbloqueaste la descarga.' : required ? 'Conecta SoundCloud para desbloquear la descarga gratis.' : prompt;

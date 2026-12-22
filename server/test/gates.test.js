@@ -314,6 +314,9 @@ test('SoundCloud simulado: hace lo elegido, cuenta lo hecho y vuelve a la descar
   assert.equal(stats.likeDone, 1);
   assert.equal(stats.followDone, 1);
   assert.equal(stats.commentDone, 0);
+  // Dejó su correo antes de conectar: su ficha queda con el usuario de SoundCloud.
+  const fan = (await (await req('/api/fans')).json()).fans.find((f) => f.email === 'fan-10.0.5.1@ejemplo.cl');
+  assert.equal(fan.soundcloud, 'fan-simulado');
   // El `state` es de un solo uso.
   assert.equal((await req(start.headers.get('location'))).status, 400);
   // Sin elegir nada: aviso, sin ir a SoundCloud.
@@ -332,6 +335,7 @@ test('SoundCloud real: PKCE, token de un uso y llamadas a la API', async () => {
     const ok = (data, status = 200) => ({ ok: true, status, json: async () => data });
     if (String(url).endsWith('/oauth/token')) return ok({ access_token: 'tok-1' });
     if (String(url).includes('/resolve?')) return ok({ kind: 'track', urn: 'soundcloud:tracks:42', user: { urn: 'soundcloud:users:7' } });
+    if (String(url).endsWith('/me')) return ok({ permalink: 'Ana-DJ', username: 'Ana DJ' });
     if (String(url).includes('/reposts/')) return { ok: false, status: 429, json: async () => ({}) };
     return ok(null, 201);
   });
@@ -354,6 +358,8 @@ test('SoundCloud real: PKCE, token de un uso y llamadas a la API', async () => {
     const comment = calls.find((c) => c.url.endsWith('/tracks/soundcloud:tracks:42/comments'));
     assert.deepEqual(JSON.parse(comment.body), { comment: { body: '¡Temazo!' } });
     assert.ok(calls.some((c) => c.url.endsWith('/sign-out')), 'se cierra la sesión del token');
+    const fan = (await (await req('/api/fans')).json()).fans.find((f) => f.email === 'fan-10.0.6.1@ejemplo.cl');
+    assert.equal(fan.soundcloud, 'ana-dj', 'el usuario de SoundCloud queda en la ficha del fan');
     const stats = await statsOf(g.id);
     assert.equal(stats.repostDone, 0);
     assert.equal(stats.commentDone, 1);

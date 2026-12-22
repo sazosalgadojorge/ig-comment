@@ -43,7 +43,7 @@ export function _reset() {
 
 const fail = (message, status) => Object.assign(new Error(message), { status });
 
-export function startConnect({ gate, actions, comment = '', base }) {
+export function startConnect({ gate, actions, comment = '', fanId = '', base }) {
   if (!isConfigured()) throw fail('La conexión con SoundCloud no está configurada', 503);
   const now = Date.now();
   for (const [k, v] of pending) if (v.expires < now) pending.delete(k);
@@ -51,7 +51,7 @@ export function startConnect({ gate, actions, comment = '', base }) {
   const state = randomBytes(24).toString('base64url');
   const verifier = randomBytes(48).toString('base64url');
   const uri = redirectUri(base);
-  pending.set(state, { gateId: gate.id, code: gate.code, actions, comment, verifier, redirectUri: uri, expires: now + STATE_TTL });
+  pending.set(state, { gateId: gate.id, code: gate.code, actions, comment, fanId, verifier, redirectUri: uri, expires: now + STATE_TTL });
   if (isSimulated()) return `/soundcloud/callback?code=simulado&state=${state}`;
   const q = new URLSearchParams({
     client_id: clientId(),
@@ -127,11 +127,17 @@ async function resolveTrack(token, url) {
 // Hace lo que el fan eligió. Cada acción falla por separado: una que no resulta no frena a las demás.
 export async function supportTrack(code, entry, gate) {
   const wanted = ORDER.filter((a) => entry.actions.includes(a) && (a !== 'comment' || entry.comment));
-  if (isSimulated()) return { done: wanted, failed: [] };
+  if (isSimulated()) return { done: wanted, failed: [], profile: { permalink: 'fan-simulado' } };
   const token = await exchangeCode(code, entry);
   const done = [];
   const failed = [];
+  let profile = null;
   try {
+    // Usuario del fan, solo si dejó sus datos con aceptación (para su ficha en la lista de fans).
+    if (entry.fanId) {
+      const me = await api(token, 'GET', '/me').catch((e) => console.error(`SoundCloud (${gate.slug}, perfil): ${e.message}`));
+      if (typeof me?.permalink === 'string') profile = { permalink: me.permalink.slice(0, 64) };
+    }
     const { track, user } = await resolveTrack(token, gate.soundcloudUrl);
     const calls = {
       follow: () => (user ? api(token, 'PUT', `/me/followings/${user}`) : Promise.reject(fail('Sin artista', 404))),
@@ -160,7 +166,7 @@ export async function supportTrack(code, entry, gate) {
       signal: AbortSignal.timeout(5000),
     }).catch(() => {});
   }
-  return { done, failed };
+  return { done, failed, profile };
 }
 
 // Permiso para descargar tras conectar SoundCloud (páginas que lo exigen, como Droploud). Vale una hora.
