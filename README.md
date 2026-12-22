@@ -19,10 +19,13 @@ Una barra lateral (abajo en el celular) agrupa todo por objetivo. La pantalla va
 
 ### Interfaz: Tailwind y shadcn/ui
 
-La web usa [Tailwind CSS](https://tailwindcss.com) v4 y componentes de [shadcn/ui](https://ui.shadcn.com) copiados en `web/src/components/ui/` (licencia MIT), con los colores de FlashReply en `web/src/index.css` (claro y oscuro según el sistema). Todas las pantallas usan sus botones, campos, pestañas y tarjetas (`Panel`, en `components/panel.jsx`, es la tarjeta como `<section>`). Comentarios y DMs usa solo componentes de shadcn/ui con su diseño de fábrica: tablas (`Table`) para los reels, los comentarios y los resultados, `Checkbox`, `RadioGroup`, `Switch`, `Select`, `Badge`, `Alert`, `DropdownMenu` (acciones de cada comentario), `Skeleton`, `Progress` y la confirmación antes de enviar de verdad (`AlertDialog`, con `useConfirm` de `components/confirm.jsx`). En las otras pantallas siguen nativos, con `styles.css`: las casillas, las opciones, los `select`, los avisos y la barra de estado.
+La web usa [Tailwind CSS](https://tailwindcss.com) v4 y [shadcn/ui](https://ui.shadcn.com). Los componentes base están en `web/src/components/ui/` (licencia MIT). Los temas claro y oscuro y los estilos compartidos están en `web/src/index.css`.
 
-- `styles.css` va en la capa `legacy`, debajo de las clases de Tailwind, y sus reglas de elementos (`button`, `input`, `h1`…) no tocan a los componentes de shadcn/ui (los que llevan `data-slot`).
-- No se carga el reinicio global de Tailwind (preflight), para no cambiar las pantallas que aún no se migran.
+En Comentarios y DMs e Historias, la vista previa permite recorrer variantes sin enviar mensajes. Las opciones de frecuencia y filtros se abren desde el resumen de la regla. El menú «···» de cada reel reúne las acciones secundarias, como detener el automático u olvidar la configuración.
+
+- Listas en tablas (`Table`), formularios con `Input`, `Textarea`, `Checkbox`, `RadioGroup`, `Switch` y `Select`, avisos con `Alert`, estados con `Badge`, carga con `Spinner`, `Skeleton` y `Progress`, vacíos con `Empty` y gráficos con `Chart` (recharts, cargado aparte al abrir Tu cuenta).
+- Todo lo que envía, publica o borra de verdad pide confirmación con `AlertDialog`, mediante `useConfirm` de `components/confirm.jsx`. `components/notice.jsx` junta los avisos de error, de información y de carga.
+- `Button` y los overlays de `AlertDialog` y `Sheet` usan `forwardRef`, porque la app usa React 18 y Radix necesita la ref (shadcn/ui está pensado para React 19).
 - Para sumar un componente: copia su archivo del estilo `new-york-v4` a `components/ui/` (o usa `npx shadcn add`, con `components.json`).
 
 ## Reglas de Meta que condicionan todo
@@ -41,7 +44,8 @@ Según la documentación de Meta (Private Replies):
 - **Respuesta pública**: después del DM, responde debajo del comentario (también con variantes). Solo se publica si el DM salió bien. Requiere el permiso de gestionar comentarios (`instagram_manage_comments` / `instagram_business_manage_comments`).
 - **Solo responder el comentario**: modo por reel que publica solo la respuesta pública, sin DM (a mano o con el automático). No tiene el límite de 7 días de los DMs y cada comentario se responde una vez; no cuenta como DM enviado, así que si después usas el modo DM a esa persona le llega igual.
 - **Palabra clave**: filtra comentarios que contengan alguna palabra (sin importar mayúsculas ni tildes). Los GIF/sticker se incluyen o excluyen con un interruptor.
-- **Envío automático**: revisa la publicación cada 1–10 min y responde solo a comentarios **nuevos** desde que se activó. Vive en memoria: al reiniciar el servidor se detiene. Respeta el Modo prueba.
+- **Automático** revisa la publicación cada 1–10 min y responde solo a comentarios nuevos desde que se activó. Puedes pasar de prueba a envío real con confirmación. Se conserva la regla probada y se reinician los contadores. Para editarla, detén el automático.
+- **Enviar ahora** carga los comentarios existentes al abrir la pestaña. Puedes elegir destinatarios, simular o enviar una sola vez. Los cambios de mensaje y filtro se guardan en el borrador del reel y no modifican un automático en curso.
 - **«Ya se lo mandé»**: si le mandaste el enlace a alguien por fuera de la app, márcalo en su comentario y deja de ser enviable (él y sus otros comentarios); «Desmarcar» lo revierte. Solo afecta entradas `manual`, nunca envíos reales. La app no lee tu bandeja de DMs: Meta limita mucho esas consultas.
 - Si Meta responde que el comentario **ya tiene respuesta privada** (p. ej. se la diste desde Instagram), se registra como hecho en vez de fallo.
 - Antes de cada envío real se vuelve a leer el registro y se reserva el comentario y el usuario, para que un envío manual y uno automático simultáneos no le escriban dos veces a la misma persona.
@@ -76,14 +80,26 @@ En la misma pantalla. Armas una **cola** de reels y una lista de **ganchos** (pr
 
 Crear › Páginas de descarga (y Medir › Fans). Reemplaza a Hypeddit con páginas propias para regalar remixes.
 
-- **Página de descarga** (`/d/<nombre>`, pública, sin contraseña): carátula, título y reproductor de SoundCloud. **Paso 1**: botón grande para comentar el tema en SoundCloud, y botones más chicos para dar like, repostear y seguir tu perfil. **Paso 2**: «Descargar», que lleva al enlace del archivo (Drive, Dropbox…). El enlace del archivo no aparece en la página.
-- **Los pasos de SoundCloud no se exigen ni se verifican.** Las reglas de la API de SoundCloud prohíben usarla para pedir o premiar follows y likes, y en junio de 2026 SoundCloud le cortó la API a Hypeddit. Por eso la página no usa la API de SoundCloud ni bloquea la descarga: invita, cuenta los toques y deja descargar igual. No hacen falta credenciales de SoundCloud.
-- **Desde el DM**: en «DMs a comentarios», activa el botón y pega el «Enlace para el botón del DM» (`…/d/<nombre>?ig={username}`). FlashReply reemplaza `{username}` en el enlace del botón por el usuario de cada persona, y la página lo ofrece en el campo de Instagram.
-- **Datos opcionales**: la persona puede dejar correo, Instagram y SoundCloud para que le avises de nuevos remixes. Solo se guardan si marca la casilla de aceptación (se guarda el texto aceptado y la fecha). Descargar sin dejar nada nunca pide la casilla. Máximo 10 registros por IP cada 10 min.
+- **Página de descarga** (`/<código>`, pública, sin contraseña). La carátula, el título y el reproductor de SoundCloud se mantienen visibles durante el recorrido. Cada página muestra solo los pasos que el artista activó. El fan puede dejar sus datos, abrir SoundCloud y luego descargar el archivo. Sin JavaScript se muestra todo en una sola vista.
+- **Apoyo en SoundCloud**. Comentar, dar like, repostear y seguir son opcionales. «Abierto» indica que el fan tocó el enlace. FlashReply no comprueba qué hizo después en SoundCloud.
+- **Conectar con SoundCloud** (con `SOUNDCLOUD_CLIENT_ID` y `SOUNDCLOUD_CLIENT_SECRET`, como Droploud). El fan marca qué hacer (y escribe su comentario), autoriza la app en SoundCloud (OAuth 2.1 con PKCE) y FlashReply da like, repostea, sigue y comenta con su cuenta. El token se usa una sola vez: después se cierra su sesión y no se guarda. Si una acción falla, las demás siguen y la página dice cuál no resultó. Lo hecho se cuenta aparte como verificado. Si el fan dejó su correo con aceptación, al volver se agrega su usuario de SoundCloud (de `/me`) a su ficha en Fans; la página lo avisa junto al botón.
+- **Exigir SoundCloud para descargar** (opcional, por página). La descarga se desbloquea solo después de conectar la cuenta, y se hacen todos los pasos activos. El servidor lo exige con un permiso firmado de una hora (con `SESSION_SECRET`, o una clave que cambia al reiniciar). Sin credenciales de SoundCloud no se exige nada.
+- **Configurar la app de SoundCloud**: créala en https://soundcloud.com/you/apps y pon como «Redirect URI» `https://<GATE_PUBLIC_URL>/soundcloud/callback` (o la de `SOUNDCLOUD_REDIRECT_URI`; tiene que coincidir exacto). Con `MOCK_META=1` y sin credenciales, la conexión se simula sin salir de la página.
+- **Desde el DM**: en «DMs a comentarios», activa el botón y pega el «Enlace para el botón del DM» (`…/<código>?ig={username}`). FlashReply reemplaza `{username}` en el enlace del botón por el usuario de cada persona (la página ya no lo usa; queda por compatibilidad con los botones anteriores).
+- **Archivo en tu servidor** (opcional, recomendado). En vez de un enlace de Drive o Dropbox, sube el WAV, MP3, AIFF, FLAC, M4A, OGG o ZIP desde el panel (máximo `GATE_MAX_FILE_MB`, 500 MB por defecto). El formato se comprueba por los bytes del archivo. Queda en `data/gate-files/` (en Railway, dentro del volumen de `DATA_DIR`: revisa que tenga espacio) y se descarga desde `/<código>/file` con un permiso firmado que vale una hora y que solo entrega la página, así no se puede compartir el archivo directo. Se descarga con su nombre original. Al cambiar el archivo o borrar la página se borra el anterior, y lo subido sin usar se borra al día siguiente.
+- **Archivos en Cloudflare R2** (recomendado si el volumen se queda corto). Con `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` y `R2_BUCKET`, los archivos nuevos van a R2: el navegador sube directo con un enlace prefirmado y el fan descarga directo de R2 (enlace de 15 min que solo entrega la página tras el permiso de una hora). No usan el disco ni el tráfico de Railway, y R2 no cobra por descargas. Los archivos ya subidos al disco siguen funcionando. Para configurarlo:
+  1. En Cloudflare › R2, crea un bucket (privado, sin dominio público).
+  2. R2 › «Manage API tokens» › crea un token con «Object Read & Write» solo para ese bucket. Copia el Access Key ID, el Secret Access Key y el Account ID.
+  3. En el bucket › Settings › CORS policy, permite subir desde la app (pon tus dominios):
+     ```json
+     [{ "AllowedOrigins": ["https://server-production-d7a9ba2a.up.railway.app", "http://localhost:5180"], "AllowedMethods": ["PUT"], "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3600 }]
+     ```
+  4. Agrega las cuatro variables en Railway. El formulario dirá «Se guarda en Cloudflare R2».
+- **Correo para descargar**: si la página lo pide (opción por página), el fan tiene que escribir su correo y marcar la casilla de aceptación para continuar; «Continuar» se activa recién entonces y el servidor también lo exige (se guarda el texto aceptado y la fecha). Sin esa opción, se descarga sin dejar datos. Máximo 10 registros por IP cada 10 min (la descarga sigue igual).
 - **Números por página**: visitas, toques en comentar, like, repost y seguir, descargas y cuántos dejaron datos. Cada persona cuenta una vez cada 30 min; las IP solo se usan en memoria. Son toques en los botones: SoundCloud no informa si la persona terminó comentando.
 - **Fans**: una fila por persona, uniendo a quienes dejaron datos con quienes comentaron tus reels y recibieron DM o respuesta desde FlashReply (sale del registro de envíos). Buscar, filtrar, exportar CSV y borrar los datos de alguien que lo pida. La app no lee tu bandeja de DMs, así que quien solo te escribió por mensaje no aparece. FlashReply no envía correos: la lista es para que la uses donde quieras.
 - «Traer título y carátula» usa el oEmbed público de SoundCloud (sin credenciales). En `MOCK_META=1` devuelve datos de ejemplo.
-- Queda en `data/gates.json` y `data/fans.json` (en Railway, dentro del volumen de `DATA_DIR`). El enlace que muestra la pestaña usa `PUBLIC_URL` si está, o el dominio desde el que abres la app.
+- Queda en `data/gates.json` y `data/fans.json` (en Railway, dentro del volumen de `DATA_DIR`). Los enlaces usan un código estable de 12 caracteres que se conserva al editar el título. Las direcciones anteriores con `/d/<nombre>` siguen funcionando y comparten estadísticas. Para elegir el dominio de descarga, configura `GATE_PUBLIC_URL` con el origen HTTPS. Si está vacío, se usa `PUBLIC_URL` o el origen de la petición.
 ## Métricas de la cuenta
 
 Medir › **Tu cuenta** (solo lee, nada se publica). Para los últimos 7, 14 o 28 días muestra:
@@ -185,7 +201,13 @@ El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gi
 
 ## Publicar y programar
 
-Crear › **Publicar**. Sube un **reel**, una **foto**, un **carrusel** (2 a 10 fotos o videos) o una **historia**, escribe la descripción y elige **Publicar ahora** o **Programar** (día y hora de Chile, `REPOST_TZ`). En Crear › Programadas están las programadas, con «Cancelar», y el historial con el enlace a Instagram; si una falla se puede reintentar o descartar. «Revisar sin publicar» revisa todo y el cupo de Meta sin publicar nada.
+En **Crear › Publicar › Instagram** puedes preparar la publicación y sus respuestas en el mismo flujo.
+
+1. **Publicación**. Sube un reel, una foto o un carrusel de 2 a 10 archivos. Añade la descripción y elige publicar ahora o programar en la zona horaria configurada con `REPOST_TZ`.
+2. **Automatización**. Puedes omitir este paso. Si lo activas, elige las palabras clave, la frecuencia y la respuesta. El botón del DM puede llevar a una página de descarga activa. El modo prueba simula solo las respuestas. La publicación sí saldrá en Instagram. Las historias pasan directo a la revisión.
+3. **Revisar**. Comprueba el contenido, la hora, el cupo y la vista previa. Puedes volver a editar antes de confirmar.
+
+Al recibir el identificador de Instagram, el servidor activa la regla y la guarda en **Comentarios y DMs**. Si falla la activación, en **Crear › Programadas › Historial** puedes usar **Reintentar envío**. Esto revisa los comentarios desde la publicación original sin volver a publicarla. Las programadas se pueden cancelar y las publicaciones fallidas se pueden reintentar o descartar.
 
 - **Instagram no tiene agenda por API**: el servidor guarda la publicación en `data/publish.json` (en el volumen) y la publica él mismo a la hora. Sigue programada después de reiniciar o desplegar. Si el servidor estuvo apagado más de 12 h después de la hora, no la publica solo: queda como «No salió a su hora» para que decidas.
 - **Reinicios a mitad**: si se reinicia antes de pedirle a Meta que publique, se reintenta sola; si fue justo después, queda como fallida con el aviso de revisar en Instagram, para no publicarla dos veces.
@@ -195,13 +217,31 @@ Crear › **Publicar**. Sube un **reel**, una **foto**, un **carrusel** (2 a 10 
 - Cupo de Meta: 100 publicaciones por API cada 24 h (un carrusel cuenta como una; las resubidas también cuentan). Si está lleno, la publicación espera y se reintenta cada hora.
 - Requiere el permiso de publicar contenido: `instagram_business_content_publish` (o `instagram_content_publish` con token `EAA`), el mismo de la resubida.
 
+## Publicar en TikTok
+
+Crear › **Publicar › TikTok**. Conectas tu cuenta de TikTok una vez («Conectar TikTok», Login Kit) y desde ahí subes un video, escribes la descripción y eliges **Publicar ahora** o **Programar**, igual que en Instagram. Aparece en Programadas e historial con «TikTok · Video». Usa la [Content Posting API](https://developers.tiktok.com/docs/en/content-posting-api-overview) en modo Direct Post (`server/src/tiktok.js`).
+
+- **Antes de que TikTok audite tu app**: todo se publica en «Solo yo», la cuenta tiene que estar **en privado** al publicar (si no, TikTok responde `unaudited_client_can_only_post_to_private_accounts`) y solo 5 cuentas pueden publicar cada 24 h. Cuando TikTok apruebe la app, agrega `TIKTOK_AUDITED=1` y se habilitan Todos, Amigos y Seguidores. Lo que ya se publicó en privado no cambia solo: eso se hace en la app de TikTok.
+- **Lo que pide TikTok en la pantalla** ([guías](https://developers.tiktok.com/docs/en/content-sharing-guidelines)): se muestra la cuenta, se leen sus opciones cada vez, la privacidad se elige a mano (ninguna marcada), comentarios, dúos y stitch parten apagados (y quedan grises si la persona los apagó en TikTok), la divulgación de contenido comercial es opcional (Tu marca / Contenido de marca, que no puede ser «Solo yo») y el aviso de la Confirmación de uso de música va antes del botón.
+- **Archivos**: el servidor sube el video a TikTok por partes desde `data/publish-media/` (no hace falta que TikTok lo descargue). Solo archivos subidos: TikTok no acepta enlaces de dominios no verificados.
+- **Tokens**: en `data/tiktok.json` (en el volumen). El de acceso dura 2 h y se renueva solo; la conexión vence a los 180 días sin uso y hay que conectar de nuevo. «Desconectar» revoca el acceso en TikTok.
+- **Reinicios a mitad**: si se reinicia antes de terminar de subir, se reintenta sola; si TikTok ya tenía el video, queda como fallida con el aviso de revisar en TikTok.
+
+### Configurar la app en TikTok for Developers
+
+1. En [developers.tiktok.com](https://developers.tiktok.com) crea una app (tipo web) y agrega los productos **Login Kit** y **Content Posting API**.
+2. En Content Posting API activa **Direct Post**. Pide los scopes `user.info.basic` y `video.publish`.
+3. En Login Kit agrega la **Redirect URI**: `PUBLIC_URL/tiktok/callback` (p. ej. `https://<tu-servicio>.up.railway.app/tiktok/callback`), exacta, sin `?` ni `#`.
+4. Copia **Client key** y **Client secret** a Railway como `TIKTOK_CLIENT_KEY` y `TIKTOK_CLIENT_SECRET` (y `PUBLIC_URL`, si no está).
+5. Envía la app a revisión y, aparte, pide la **auditoría** de Content Posting API para poder publicar en público.
+
 ## API del servidor
 
 | Método | Ruta | Descripción |
 | --- | --- | --- |
 | GET | `/api/me` | Cuenta conectada |
 | GET | `/api/media` | Últimas publicaciones |
-| GET | `/api/bootstrap` | Estado, cuenta, configuración (con la ficha de cada reel) y automáticos en un solo pedido; publicaciones y comentarios se piden al abrir un reel |
+| GET | `/api/bootstrap` | Estado, cuenta, configuración (con la ficha de cada reel) y automáticos en un solo pedido; las publicaciones se piden al abrir el selector y los comentarios al entrar en Enviar ahora |
 | GET | `/api/media/:id/comments` | Comentarios con banderas (vencido, sin texto, ya enviado, repetido). Caché de 20 s compartida con los automáticos; `?fresh=1` la salta |
 | POST / DELETE | `/api/manual` | Marca o desmarca un comentario como enviado a mano; devuelve los comentarios actualizados sin llamar a Meta |
 | POST | `/api/jobs` | Inicia un envío `{items, mediaId, templates, publicReplies, button, dryRun}` |
@@ -219,19 +259,29 @@ Crear › **Publicar**. Sube un **reel**, una **foto**, un **carrusel** (2 a 10 
 | GET | `/api/reposts/metrics` | Métricas del original y de cada resubida |
 | GET/PUT | `/api/reposts/schedule` | Resubida automática diaria `{enabled, time, dryRun, graduation, queue, hooks}` |
 | POST | `/api/reposts/schedule/run` | Revisar y resubir ahora, con las mismas reglas |
-| GET / POST | `/api/gates` | Páginas de descarga (con números) / crear `{title, artist, soundcloudUrl, downloadUrl, artworkUrl, description, commentPrompt, steps, askEmail, showPlayer, enabled, slug}` |
+| GET / POST | `/api/gates` | Páginas de descarga (con números) / crear `{title, artist, soundcloudUrl, downloadUrl, artworkUrl, description, commentPrompt, steps, askEmail, showPlayer, requireSoundcloud, file, fileName, enabled, slug}` (`downloadUrl` o `file`). También devuelve `soundcloud: {configured, redirectUri}` |
 | PUT / DELETE | `/api/gates/:id` | Editar o borrar una página |
 | GET | `/api/gates/soundcloud-info?url=` | Título, artista y carátula de un tema (oEmbed de SoundCloud) |
 | GET | `/api/fans` | Lista de fans unida (descargas + comentarios) |
 | DELETE | `/api/fans/:id` | Borra los datos que un fan dejó al descargar |
-| GET | `/d/:slug` | Página pública de descarga (sin contraseña) |
-| POST | `/d/:slug/click/:action` | Cuenta un toque en `comment`, `like`, `repost` o `follow` |
-| GET / POST | `/d/:slug/download` | Cuenta la descarga, guarda los datos si aceptó y redirige al archivo |
+| GET | `/:code` o `/d/:slug` | Página pública de descarga (sin contraseña) |
+| POST | `/:code/click/:action` | Cuenta un toque en `comment`, `like`, `repost` o `follow` |
+| POST | `/:code/soundcloud` | Guarda los datos (si aceptó) y lleva a autorizar SoundCloud con las acciones elegidas `do` y `comment` |
+| GET | `/soundcloud/callback` | Regreso desde SoundCloud: hace las acciones, descarta el token y vuelve a la página |
+| POST | `/api/gates/files?name=` | Sube el archivo de una página (el cuerpo es el archivo). Devuelve `{file, fileName, fileSize}` para guardarlo en la página |
+| POST | `/api/gates/files/r2` y `/api/gates/files/r2/confirm` | Con R2: enlace prefirmado para subir `{name, size}` → `{file, uploadUrl}`; después revisa el archivo `{file, name}` |
+| GET | `/:code/file?t=` | Archivo guardado en el servidor; sin permiso vigente vuelve a la página |
+| GET / POST | `/:code/download` | Cuenta la descarga, guarda los datos si aceptó y redirige al archivo |
 | GET | `/api/publish` | Publicaciones programadas e historial |
 | POST | `/api/publish/media` | Sube una foto o video (el archivo tal cual en el cuerpo) |
-| POST | `/api/publish` | Publica o programa `{kind, items, caption, shareToFeed, thumbOffsetSec, when, scheduledLocal, dryRun}` |
+| POST | `/api/publish` | Publica o programa `{kind, items, caption, shareToFeed, thumbOffsetSec, when, scheduledLocal, dryRun}` con `automation: { prefs, dryRun }` opcional para Instagram. Para TikTok, `{network: "tiktok", items, caption, tiktok: {privacy, allowComment, allowDuet, allowStitch, disclose, yourBrand, branded}, …}` |
 | POST | `/api/publish/:id/cancel` | Cancela una programada o descarta una fallida |
-| POST | `/api/publish/:id/retry` | Reintenta una fallida |
+| POST | `/api/publish/:id/retry` | Reintenta una publicación fallida |
+| POST | `/api/publish/:id/automation/retry` | Reintenta solo la activación del envío de una publicación confirmada |
+| GET | `/api/tiktok` | Si TikTok está configurado y conectado, y las opciones actuales de la cuenta |
+| POST | `/api/tiktok/connect` | Devuelve la dirección para autorizar en TikTok `{returnTo}` |
+| POST | `/api/tiktok/disconnect` | Revoca el acceso y olvida los tokens |
+| GET | `/tiktok/callback` | Regreso desde TikTok (sin sesión; solo con el `state` creado en `/api/tiktok/connect`) |
 | GET | `/api/compare` | Tu cuenta y las de la lista con sus números, el historial y si el token sirve (`?fresh=1` salta la caché de 30 min) |
 | POST | `/api/compare/accounts` | Agrega `{username}` (también acepta `@usuario` o un enlace); la revisa en Meta antes de guardarla |
 | DELETE | `/api/compare/accounts/:username` | Quita la cuenta y su historial |
@@ -272,6 +322,9 @@ Así el envío automático sigue aunque apagues la Mac.
    | `PUBLIC_URL` | la URL del servicio, p. ej. `https://<tu-servicio>.up.railway.app` (respaldo para resubir reels y avisos de historias) |
    | `IG_WEBHOOK_VERIFY_TOKEN` | una cadena que inventas, la misma que pones en el webhook de tu app de Meta (historias) |
    | `IG_APP_SECRET` | el secreto de la app de Instagram, para verificar los avisos de Meta (historias) |
+   | `TIKTOK_CLIENT_KEY` | opcional: Client key de tu app de TikTok (publicar en TikTok) |
+   | `TIKTOK_CLIENT_SECRET` | opcional: Client secret de esa app |
+   | `TIKTOK_AUDITED` | `1` solo cuando TikTok haya auditado la app (habilita publicar en público) |
 
 4. **Settings → Networking → Generate Domain** para obtener la URL. Entra con `APP_PASSWORD`.
 5. **Pasa el registro de la Mac**: en la app local, «Descargar respaldo»; en la de Railway, «Importar respaldo». Solo agrega lo que falta, nunca pisa ni borra. Sin esto, quienes ya recibieron mensaje volverían a aparecer como enviables.

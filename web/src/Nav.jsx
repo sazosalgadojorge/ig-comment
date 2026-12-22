@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   House, MessageCircle, MessagesSquare, Aperture, SquarePlus, Send, CalendarClock, Repeat, Download,
   ChartColumn, TrendingUp, LayoutList, Users, Heart, Settings, ChevronRight,
@@ -39,7 +39,7 @@ function Item({ id, screen, go, badge }) {
 
 // Barra lateral (computador, con el componente Sidebar de shadcn/ui). Se achica a íconos con el botón de arriba,
 // con el borde o con Ctrl/⌘+B. Cada grupo se pliega; el de la pantalla actual siempre queda abierto.
-export function AppSidebar({ screen, go, active, live, stopping, onStopAll, badges = {} }) {
+export function AppSidebar({ screen, go, badges = {} }) {
   const { state } = useSidebar();
   const icons = state === 'collapsed';
   const [closed, setClosed] = useState(loadClosed);
@@ -63,7 +63,7 @@ export function AppSidebar({ screen, go, active, live, stopping, onStopAll, badg
               <a href="#/" onClick={(e) => { e.preventDefault(); go('inicio'); }}>
                 <img src="/icon.svg" alt="" className="size-8 shrink-0" />
                 <span className="grid leading-tight">
-                  <strong className="font-serif text-lg font-medium">FlashReply</strong>
+                  <strong className="font-semibold">FlashReply</strong>
                   <small className="text-xs text-muted-foreground">by @{AUTHOR}</small>
                 </span>
               </a>
@@ -106,21 +106,6 @@ export function AppSidebar({ screen, go, active, live, stopping, onStopAll, badg
       </SidebarContent>
 
       <SidebarFooter>
-        <div className={cn(
-          'grid gap-1 rounded-md border p-3 text-sm group-data-[collapsible=icon]:hidden',
-          live ? 'border-destructive' : 'border-sidebar-border',
-        )}>
-          <span className="flex items-center gap-2">
-            <span className={cn('size-2 rounded-full', live ? 'bg-destructive' : active ? 'bg-[var(--success)]' : 'bg-muted-foreground')} />
-            {active ? `${active} automático${active > 1 ? 's' : ''} activo${active > 1 ? 's' : ''}` : 'Automático apagado'}
-          </span>
-          {active > 0 && <span className="text-xs text-muted-foreground">{live ? `${live} envía${live > 1 ? 'n' : ''} de verdad` : 'en modo prueba'}</span>}
-          {active > 0 && (
-            <Button size="sm" variant={live ? 'destructive' : 'outline'} className="mt-1 justify-self-start" onClick={onStopAll} disabled={Boolean(stopping)}>
-              {stopping === 'all' ? 'Deteniendo…' : active > 1 ? 'Detener todos' : 'Detener'}
-            </Button>
-          )}
-        </div>
         <SidebarMenu><Item id="ajustes" screen={screen} go={go} /></SidebarMenu>
       </SidebarFooter>
       <SidebarRail />
@@ -149,7 +134,7 @@ export function BottomNav({ screen, go }) {
             variant="ghost"
             onClick={() => go(i.to)}
             aria-current={i.on ? 'page' : undefined}
-            className={cn('h-13 flex-col gap-0.5 px-0 text-[0.7rem] font-medium text-muted-foreground', i.on && 'bg-sidebar-accent text-sidebar-accent-foreground')}
+            className={cn('h-13 flex-col gap-0.5 px-0 text-xs font-medium text-muted-foreground', i.on && 'bg-accent text-accent-foreground')}
           >
             <Icon className="size-5" />
             {i.label}
@@ -162,18 +147,28 @@ export function BottomNav({ screen, go }) {
 
 // Celular: las partes de la sección actual como botones arriba (en el computador están en la barra lateral).
 export function SubNav({ screen, go }) {
+  const nav = useRef(null);
+  useEffect(() => {
+    const el = nav.current;
+    const active = el?.querySelector('[aria-current="page"]');
+    if (!active || !el.clientWidth) return;
+    const x = active.getBoundingClientRect().left - el.getBoundingClientRect().left;
+    if (x < 0 || x + active.offsetWidth > el.clientWidth) {
+      el.scrollLeft += x - (el.clientWidth - active.offsetWidth) / 2;
+    }
+  }, [screen]);
   const group = groupOf(screen);
   if (!group) return null;
   return (
-    <nav aria-label={group.label} className="-mx-4 mt-1 mb-2 flex gap-1.5 overflow-x-auto px-4 pb-1.5 [scrollbar-width:none] md:hidden">
+    <nav ref={nav} aria-label={group.label} className="-mx-4 mt-1 mb-2 flex gap-1.5 overflow-x-auto px-4 pb-1.5 [scrollbar-width:none] md:hidden">
       {group.screens.map((id) => (
         <Button
           key={id}
           size="sm"
-          variant="outline"
+          variant={screen === id ? 'secondary' : 'ghost'}
           onClick={() => go(id)}
           aria-current={screen === id ? 'page' : undefined}
-          className={cn('shrink-0 rounded-full', screen === id && 'border-primary bg-sidebar-accent text-sidebar-accent-foreground')}
+          className="shrink-0"
         >
           {SCREENS[id]}
         </Button>

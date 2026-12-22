@@ -95,8 +95,12 @@ function update(change) {
   return queue;
 }
 
-export function saveReel(mediaId, config) {
-  return update((s) => ({ ...s, mediaId, reels: { ...s.reels, [mediaId]: { ...sanitizeConfig(config), updatedAt: new Date().toISOString() } } }));
+export function saveReel(mediaId, config, { onlyIfNew = false } = {}) {
+  return update((s) => {
+    if (onlyIfNew && s.reels[mediaId]) return s;
+    const entry = { ...sanitizeConfig(config), updatedAt: new Date().toISOString() };
+    return { ...s, ...(!onlyIfNew && { mediaId }), reels: { ...s.reels, [mediaId]: entry } };
+  });
 }
 
 export function removeReel(mediaId) {

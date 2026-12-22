@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { weekStrip, measureHint, upcoming, fmtNum } from './homeData.js';
-import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardTitle } from '@/components/ui/card';
+import { ArrowUpRight, CalendarDays, ChevronRight, Clapperboard, Download, Eye, Plus, Radio, UserPlus, Zap } from 'lucide-react';
+
+const METRICS = { follows: UserPlus, reach: Radio, profileViews: Eye };
 
 const KIND = { reel: 'Reel', image: 'Foto', carousel: 'Carrusel', story: 'Historia' };
 
@@ -17,7 +17,7 @@ function when(iso, tz) {
 const today = () => new Intl.DateTimeFormat('es-CL', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
 
 // Pantalla de Inicio: los números de la semana arriba y, debajo, qué responder, qué se publica y qué mirar de las métricas.
-export default function Home({ me, autos, mediaById, schedule, stopping, onStopAll, go }) {
+export default function Home({ autos, mediaById, schedule, busy, onOpen, go }) {
   const [insights, setInsights] = useState(null);
   const [insightsError, setInsightsError] = useState('');
   const [publish, setPublish] = useState(null);
@@ -29,8 +29,8 @@ export default function Home({ me, autos, mediaById, schedule, stopping, onStopA
     api.stories().then(setStories).catch(() => {});
   }, []);
 
-  const active = autos.filter((a) => a.status === 'running');
-  const live = active.filter((a) => !a.dryRun);
+  const active = autos.filter((a) => a.status === 'running').sort((a, b) => Number(a.dryRun) - Number(b.dryRun));
+  const failedResponses = publish?.history?.some((p) => p.automation?.status === 'failed' && !active.some((a) => a.mediaId === p.mediaId));
   const pendingStories = stories?.replies?.totals?.pending || 0;
   const strip = weekStrip(insights);
   const hint = measureHint(insights);
@@ -38,91 +38,85 @@ export default function Home({ me, autos, mediaById, schedule, stopping, onStopA
   const tz = publish?.timeZone;
   const title = (id) => (mediaById(id)?.caption || 'Reel sin texto').split('\n')[0].slice(0, 48);
 
-  const big = 'm-0 text-2xl leading-tight font-semibold';
-  const lines = 'm-0 grid list-none gap-1 p-0 text-sm [overflow-wrap:anywhere]';
-
   return (
-    <div className="mt-3 grid gap-4">
-      <p className="m-0 text-[1.05rem]">Hola{me?.username ? `, @${me.username}` : ''}. Esto es lo que hay para hoy, {today()}.</p>
+    <div className="grid min-w-0 gap-9 pt-4">
+      <section aria-labelledby="week">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h2 id="week" className="font-semibold">Últimos 7 días</h2>
+          <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => go('cuenta')}>Ver métricas <ArrowUpRight /></Button>
+        </div>
+        <div className="grid gap-y-4 rounded-xl bg-muted/70 py-5 sm:grid-cols-3 sm:divide-x">
+          {strip.map((s) => {
+            const Icon = METRICS[s.key];
+            return (
+              <button key={s.key} title={s.error || undefined} className="group flex min-w-0 items-center justify-between gap-2 px-5 text-left sm:grid sm:justify-stretch lg:px-7" onClick={() => go('cuenta')}>
+                <span className="flex items-center gap-2 text-sm text-muted-foreground group-hover:text-foreground">
+                  <Icon className="size-4 shrink-0" />{s.label}
+                </span>
+                <span className="text-xl font-semibold tracking-tight tabular-nums sm:text-3xl">{insights || insightsError ? s.text : '…'}</span>
+              </button>
+            );
+          })}
+        </div>
+        {hint && <p className="mt-3 text-sm text-muted-foreground" title={hint.detail}><strong className="font-medium text-foreground">{hint.big}</strong> {hint.label}.</p>}
+        {insightsError && <p className="mt-3 text-sm text-muted-foreground">No se pudieron cargar las métricas. {insightsError}</p>}
+        {insights?.missingPermission && <p className="mt-3 text-sm text-muted-foreground">Falta el permiso de métricas. Revisa la conexión en Tu cuenta.</p>}
+      </section>
 
-      <Card className="grid grid-cols-3 gap-0 overflow-hidden py-0" role="group" aria-label="Números de los últimos 7 días">
-        {strip.map((s) => (
-          <button
-            key={s.key}
-            data-slot="kpi"
-            onClick={() => go('cuenta')}
-            title={s.error || undefined}
-            className="grid justify-items-start gap-0.5 border-l px-2.5 py-2.5 text-left first:border-l-0 hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none sm:px-4.5 sm:py-3"
-          >
-            <span className="text-[0.72rem] font-medium text-muted-foreground sm:text-xs">{s.label} · 7 días</span>
-            <span className={cn('text-lg leading-tight font-semibold sm:text-2xl', s.positive && s.value > 0 && 'text-[var(--success)]')}>
-              {insights || insightsError ? s.text : '…'}
-            </span>
-          </button>
-        ))}
-      </Card>
-      {insightsError && <p className="m-0 text-xs text-muted-foreground">No pude traer las métricas: {insightsError}</p>}
-      {insights?.missingPermission && <p className="m-0 text-xs text-muted-foreground">Al token le falta el permiso de métricas. En Medir › Tu cuenta está qué hacer.</p>}
-
-      {active.length > 0 && (
-        <Card className={cn('flex-row flex-wrap items-center justify-between gap-3 px-4 py-3', live.length && 'border-destructive')}>
-          <span className="flex items-center gap-2">
-            <span className={cn('size-2 rounded-full', live.length ? 'bg-destructive' : 'bg-[var(--success)]')} />
-            <strong>{active.length} automático{active.length > 1 ? 's' : ''} activo{active.length > 1 ? 's' : ''}</strong>
-            <span className="text-muted-foreground">· {live.length ? `${live.length} envía${live.length > 1 ? 'n' : ''} de verdad` : 'en modo prueba'}</span>
-          </span>
-          <Button variant={live.length ? 'destructive' : 'outline'} onClick={onStopAll} disabled={Boolean(stopping)}>
-            {stopping === 'all' ? 'Deteniendo…' : active.length > 1 ? 'Detener todos' : 'Detener'}
-          </Button>
-        </Card>
-      )}
-
-      <div className="grid gap-4 xl:grid-cols-3">
-        <Card className="gap-3 px-5 py-5">
-          <Badge variant="secondary">Responder</Badge>
-          <p className={big}>{active.length} <span className="text-sm font-normal text-muted-foreground">automático{active.length === 1 ? '' : 's'} activo{active.length === 1 ? '' : 's'}</span></p>
-          <ul className={lines}>
-            {active.slice(0, 2).map((a) => (
-              <li key={a.mediaId}>«{title(a.mediaId)}» · {a.dryRun ? 'simulados' : a.mode === 'reply' ? 'respondidos' : 'enviados'}: {fmtNum(a.sent)}</li>
+      <div className="grid min-w-0 gap-9 xl:grid-cols-[1.2fr_1fr] xl:gap-12">
+        <section className="min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+            <h2 className="font-semibold">Automatizaciones</h2>
+            <Button size="sm" disabled={busy} onClick={() => go('dms', { pick: true })}><Plus />Configurar reel</Button>
+          </div>
+          <ul className="divide-y">
+            {active.map((a) => (
+              <li key={a.mediaId}>
+                <button type="button" className="group flex w-full items-center gap-3 py-4 text-left" disabled={busy} onClick={() => onOpen(a.mediaId)}>
+                  <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted"><Zap className="size-4 text-primary" /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium group-hover:underline">{title(a.mediaId)}</span>
+                    <span className="text-xs text-muted-foreground">{a.dryRun ? 'En prueba' : 'Envío real'} · {fmtNum(a.sent)} {a.dryRun ? 'simulado' : a.mode === 'reply' ? 'respondido' : 'enviado'}{a.sent !== 1 && 's'}</span>
+                  </span>
+                  <ChevronRight className="size-4 text-muted-foreground" />
+                </button>
+              </li>
             ))}
-            {active.length === 0 && <li>Ningún reel está respondiendo solo ahora.</li>}
-            {pendingStories > 0 && <li>{pendingStories} aviso{pendingStories > 1 ? 's' : ''} de historias por responder</li>}
+            {!active.length && <li className="py-5 text-sm text-muted-foreground">No hay reels con respuestas automáticas activas.</li>}
+            {failedResponses && <li><button className="py-3 text-left text-sm text-destructive hover:underline" onClick={() => go('programadas')}>Hay envíos que no se activaron al publicar. Revisar historial</button></li>}
+            {pendingStories > 0 && <li><Button className="px-0" variant="link" onClick={() => go('historias')}>{pendingStories} aviso{pendingStories > 1 ? 's' : ''} de historias por responder</Button></li>}
           </ul>
-          <Button className="mt-auto self-start" onClick={() => go(pendingStories && !active.length ? 'historias' : 'dms')}>Ir a responder</Button>
-        </Card>
+          <Button className="-ml-2" variant="ghost" size="sm" onClick={() => go('dms')}>Ver mis reels <ChevronRight /></Button>
+        </section>
 
-        <Card className="gap-3 px-5 py-5">
-          <Badge variant="secondary">Publicar</Badge>
-          {next.posts[0]
-            ? <p className={big}>{when(next.posts[0].scheduledAt, tz)}</p>
-            : <p className={big}>{next.repost ? 'Resubida' : 'Nada'} <span className="text-sm font-normal text-muted-foreground">{next.repost ? next.repost.next : 'programado'}</span></p>}
-          <ul className={lines}>
-            {next.posts.slice(0, 2).map((p) => (
-              <li key={p.id}>{KIND[p.kind] || 'Publicación'}{p.caption ? ` · «${p.caption.split('\n')[0].slice(0, 40)}»` : ''}{p.status === 'publishing' ? ' · publicando' : ''}</li>
+        <section className="min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+            <h2 className="font-semibold">Próximas publicaciones</h2>
+            <Button size="sm" variant="outline" onClick={() => go('publicar')}><Plus />Publicar</Button>
+          </div>
+          <ul className="divide-y">
+            {next.posts.slice(0, 3).map((p) => (
+              <li key={p.id}>
+                <button className="group flex w-full items-center gap-3 py-4 text-left" onClick={() => go('programadas')}>
+                  <Clapperboard className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-medium group-hover:underline">{p.caption || KIND[p.kind] || 'Publicación'}</span>
+                    <span className="text-xs text-muted-foreground">{p.status === 'publishing' ? 'Publicando…' : when(p.scheduledAt, tz)}</span>
+                  </span>
+                </button>
+              </li>
             ))}
-            {next.repost && <li>Resubida diaria {next.repost.next}{next.repost.dryRun ? ' (prueba)' : ''}</li>}
-            {next.empty && publish && <li>No tienes publicaciones programadas.</li>}
+            {next.repost && <li><button className="py-4 text-left text-sm hover:underline" onClick={() => go('resubir')}>Resubida diaria {next.repost.next}{next.repost.dryRun ? ' (prueba)' : ''}</button></li>}
+            {next.empty && <li className="py-5 text-sm text-muted-foreground">{publish ? 'No tienes publicaciones programadas.' : 'Cargando…'}</li>}
           </ul>
-          <Button variant="outline" className="mt-auto self-start" onClick={() => go('publicar')}>Programar algo</Button>
-        </Card>
-
-        <Card className="gap-3 px-5 py-5">
-          <Badge variant="secondary">Medir · 7 días</Badge>
-          {hint
-            ? <><p className={big}>{hint.big} <span className="text-sm font-normal text-muted-foreground">{hint.label}</span></p><ul className={lines}><li>{hint.detail}</li></ul></>
-            : <ul className={lines}><li>{insights || insightsError ? 'Meta no entregó métricas de la semana.' : 'Cargando…'}</li></ul>}
-          <Button variant="outline" className="mt-auto self-start" onClick={() => go('cuenta')}>Ver métricas</Button>
-        </Card>
+          <Button className="-ml-2" size="sm" variant="ghost" onClick={() => go('programadas')}>Ver agenda <ChevronRight /></Button>
+        </section>
       </div>
 
-      <Card className="gap-3 px-5 py-5">
-        <CardTitle className="font-serif text-lg font-medium">Accesos rápidos</CardTitle>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => go('publicar')}>Nueva publicación</Button>
-          <Button variant="outline" onClick={() => go('dms', { pick: true })}>Configurar un reel para DMs</Button>
-          <Button variant="outline" onClick={() => go('descargas')}>Páginas de descarga</Button>
-        </div>
-      </Card>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-xs text-muted-foreground">
+        <span className="flex items-center gap-2"><CalendarDays className="size-4" />{today()}</span>
+        <Button size="sm" variant="ghost" onClick={() => go('descargas')}><Download />Páginas de descarga</Button>
+      </div>
     </div>
   );
 }

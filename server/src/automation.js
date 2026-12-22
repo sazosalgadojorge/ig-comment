@@ -79,11 +79,14 @@ export async function resumeAutomation(attempt = 1) {
   return getAutomations();
 }
 
-export function startAutomation({ igUserId, ownUsername, mediaId, mode = 'dm', keywords, includeMedia, templates, publicReplies, button, dryRun, intervalMin, since }) {
+export function automationLimitWarning(mediaId) {
   const active = [...automations.values()].filter((x) => x.status === 'running' && x.mediaId !== mediaId).length;
-  if (active >= MAX_AUTOMATIONS) {
-    throw Object.assign(new Error(`Ya hay ${MAX_AUTOMATIONS} automáticos activos. Detén alguno antes de activar otro.`), { status: 409 });
-  }
+  return active >= MAX_AUTOMATIONS ? `Ya hay ${MAX_AUTOMATIONS} automáticos activos. Detén alguno antes de activar otro.` : '';
+}
+
+export function startAutomation({ igUserId, ownUsername, mediaId, mode = 'dm', keywords, includeMedia, templates, publicReplies, button, dryRun, intervalMin, since }) {
+  const warning = automationLimitWarning(mediaId);
+  if (warning) throw Object.assign(new Error(warning), { status: 409 });
   stopAutomation(mediaId, { save: false });
   const now = Date.now();
   const a = {

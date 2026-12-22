@@ -5,6 +5,9 @@ import Brand from './Brand.jsx';
 import { Spinner } from './Flash.jsx';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
+import { Label } from '@/components/ui/label';
+import { ErrorAlert } from '@/components/notice';
 
 // Pide la contraseña cuando la app está publicada (APP_PASSWORD en el servidor).
 export default function Gate() {
@@ -42,26 +45,31 @@ export default function Gate() {
 
   if (!session) {
     return (
-      <main>
-        {error ? <p className="error">No pude conectar con el servidor{apiServer ? ` (${apiServer})` : ''}: {error}</p> : <Spinner />}
+      <main data-slot="page" className="mx-auto grid min-h-svh max-w-md place-items-center p-6">
+        {error ? <ErrorAlert title="No pude conectar con el servidor">{apiServer ? `${apiServer}: ` : ''}{error}</ErrorAlert> : <Spinner />}
       </main>
     );
   }
   if (session.authenticated) return <App onLogout={session.authRequired ? logout : null} />;
 
   return (
-    <main className="login">
-      <Brand />
-      <p className="muted">DMs automáticos a quienes comentan tus reels.</p>
-      {apiServer && <p className="muted">Servidor: {apiServer}</p>}
-      <form onSubmit={login}>
-        <label>
-          Contraseña
-          <Input type="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
-        </label>
-        {error && <p className="error">{error}</p>}
-        <Button disabled={busy || !password}>Entrar</Button>
-      </form>
+    <main data-slot="page" className="grid min-h-svh place-items-center bg-muted p-6">
+      <Card className="w-full max-w-sm">
+        <CardHeader>
+          <Brand />
+          <CardDescription>DMs automáticos a quienes comentan tus reels.{apiServer ? ` Servidor: ${apiServer}` : ''}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={login} className="grid gap-4">
+            <div className="grid gap-2">
+              <Label htmlFor="password">Contraseña</Label>
+              <Input id="password" type="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
+            </div>
+            <ErrorAlert>{error}</ErrorAlert>
+            <Button type="submit" className="w-full" disabled={busy || !password}>Entrar</Button>
+          </form>
+        </CardContent>
+      </Card>
     </main>
   );
 }

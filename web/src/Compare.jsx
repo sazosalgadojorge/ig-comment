@@ -1,8 +1,14 @@
+import { ActionsMenu } from '@/components/workspace';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
-import { Panel } from '@/components/panel';
+import { ArrowDown } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { ErrorAlert, Loading, Notice } from '@/components/notice';
+import { useConfirm } from '@/components/confirm';
 
 const fmt = (n) => (n == null ? '—' : Number(n).toLocaleString());
 const pct = (n) => (n == null ? '—' : `${n.toLocaleString(undefined, { maximumFractionDigits: 2 })} %`);
@@ -29,7 +35,7 @@ function Spark({ list }) {
   const span = Math.max(...vals) - min || 1;
   const d = pts.map((s, i) => `${(i / (pts.length - 1)) * 80},${18 - ((s.followers - min) / span) * 16}`).join(' ');
   return (
-    <svg className="spark" viewBox="0 0 80 20" width="80" height="20" aria-label={`Seguidores desde el ${dayLabel(pts[0].date)}`}>
+    <svg className="text-primary" viewBox="0 0 80 20" width="80" height="20" aria-label={`Seguidores desde el ${dayLabel(pts[0].date)}`}>
       <polyline points={d} fill="none" stroke="currentColor" strokeWidth="1.5" />
     </svg>
   );
@@ -41,6 +47,7 @@ export default function Compare() {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState('');
   const [sort, setSort] = useState('followers');
+  const [confirm, confirmDialog] = useConfirm();
 
   async function load(fresh = false) {
     setBusy(fresh ? 'refresh' : 'load');
@@ -72,7 +79,7 @@ export default function Compare() {
   }
 
   async function remove(username) {
-    if (!window.confirm(`¿Quitar @${username} de la comparación? También se borra su historial guardado.`)) return;
+    if (!(await confirm({ title: `¿Quitar @${username} de la comparación?`, description: 'También se borra su historial guardado.', confirmLabel: 'Quitar', destructive: true }))) return;
     setBusy(`rm:${username}`);
     setError('');
     try {
@@ -94,101 +101,87 @@ export default function Compare() {
   rows.sort((a, b) => (value(b) ?? -Infinity) - (value(a) ?? -Infinity));
 
   return (
-    <Panel>
-      <h2>Comparar cuentas</h2>
-      <p className="muted">
-        Tus números públicos al lado de otros DJs o productores. Solo funciona con cuentas profesionales (Business o Creator)
-        y muestra lo que cualquiera ve en su perfil, no su alcance ni su audiencia.
-      </p>
+    <Card className="page-section my-4">
+      {confirmDialog}
+      <CardContent className="grid gap-4">
+        <p className="text-sm text-muted-foreground">Compara las métricas públicas de cuentas profesionales de Instagram.</p>
+        {mode && !mode.ok && (
+          <Notice title="Con tu token actual no se puede comparar">
+            {mode.message} El resto de la app sigue funcionando igual. Puedes ir armando la lista: los números aparecen cuando el token esté listo.
+            Los pasos están en el README, en «Comparar cuentas».
+          </Notice>
+        )}
+        <ErrorAlert>{error}</ErrorAlert>
 
-      {mode && !mode.ok && (
-        <div className="banner">
-          <strong>Con tu token actual no se puede comparar.</strong> {mode.message}
-          {' '}El resto de la app sigue funcionando igual. Puedes ir armando la lista: los números aparecen cuando el token esté listo.
-          Los pasos están en el README, en «Comparar cuentas».
-        </div>
-      )}
-      {mode?.mock && <p className="muted small">Datos simulados (MOCK_META=1).</p>}
-      {error && <p className="error">{error}</p>}
+        <form className="flex flex-wrap gap-2 [&_input]:basis-48" onSubmit={add}>
+          <Input
+            type="text"
+            className="min-w-0 flex-1"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            value={input}
+            onChange={(e) => { setInput(e.target.value); setError(''); }}
+            placeholder="@usuario o enlace de Instagram"
+            aria-label="Cuenta para comparar"
+            maxLength={120}
+          />
+          <Button type="submit" disabled={busy === 'add' || !input.trim()}>{busy === 'add' ? 'Buscando…' : 'Agregar'}</Button>
+          <Button variant="outline" type="button" onClick={() => load(true)} disabled={Boolean(busy) || !mode?.ok}>{busy === 'refresh' ? 'Actualizando…' : 'Actualizar números'}</Button>
+        </form>
 
-      <form className="actions compare-add" onSubmit={add}>
-        <Input
-          type="text"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          value={input}
-          onChange={(e) => { setInput(e.target.value); setError(''); }}
-          placeholder="@usuario o enlace de Instagram"
-          aria-label="Cuenta para comparar"
-          maxLength={120}
-        />
-        <Button type="submit" disabled={busy === 'add' || !input.trim()}>{busy === 'add' ? 'Buscando…' : 'Agregar'}</Button>
-        <Button
-          variant="outline"
-          type="button"
-          onClick={() => load(true)}
-          disabled={Boolean(busy) || !mode?.ok}>{busy === 'refresh' ? 'Actualizando…' : 'Actualizar números'}</Button>
-      </form>
+        {busy === 'load' && !data && <Loading />}
+        {data && rows.length === 0 && <p className="m-0 text-sm text-muted-foreground">Agrega la primera cuenta para comparar.</p>}
 
-      {busy === 'load' && !data && <p className="muted">Cargando…</p>}
-
-      {data && rows.length === 0 && <p className="muted">Agrega la primera cuenta para comparar.</p>}
-
-      {rows.length > 0 && (
-        <div className="metrics">
-          <table>
-            <thead>
-              <tr>
-                <th>Cuenta</th>
+        {rows.length > 0 && (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Cuenta</TableHead>
                 {COLUMNS.map((c) => (
-                  <th key={c.key} title={c.title} className={c.opt ? 'opt' : undefined}>
-                    <Button
-                      variant="link"
-                      type="button"
-                      onClick={() => setSort(c.key)}
-                      aria-pressed={sort === c.key}
-                      className="h-auto p-0 text-xs">
-                      {c.label}{sort === c.key ? ' ↓' : ''}
+                  <TableHead key={c.key} title={c.title} className={c.opt ? 'hidden text-right lg:table-cell' : 'text-right'}>
+                    <Button variant="ghost" size="sm" type="button" className="-mr-3" onClick={() => setSort(c.key)} aria-pressed={sort === c.key}>
+                      {c.label}{sort === c.key && <ArrowDown />}
                     </Button>
-                  </th>
+                  </TableHead>
                 ))}
-                <th className="opt">Tendencia</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
+                <TableHead className="hidden lg:table-cell">Tendencia</TableHead>
+                <TableHead><span className="sr-only">Acciones</span></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {rows.map((r) => (
-                <tr key={r.username} className={r.own ? 'own' : ''}>
-                  <td>
-                    <a href={`https://www.instagram.com/${r.username}/`} target="_blank" rel="noreferrer">@{r.username} ↗</a>
-                    {r.own && <span className="muted small"> (tú)</span>}
-                    {r.error && <div className="muted small">{r.error}</div>}
-                  </td>
-                  {COLUMNS.map((c) => <td key={c.key} className={c.opt ? 'opt' : undefined}>{r.error || !mode?.ok ? '—' : c.render ? c.render(r) : fmt(r[c.key])}</td>)}
-                  <td className="opt"><Spark list={data.history?.[r.username]} /></td>
-                  <td>
-                    {!r.own && (
-                      <Button
-                        variant="link"
-                        onClick={() => remove(r.username)}
-                        disabled={busy === `rm:${r.username}`}
-                        className="h-auto p-0 text-xs">Quitar</Button>
-                    )}
-                  </td>
-                </tr>
+                <TableRow key={r.username} data-state={r.own ? 'selected' : undefined}>
+                  <TableCell>
+                    <a href={`https://www.instagram.com/${r.username}/`} target="_blank" rel="noreferrer" className="font-medium hover:underline">@{r.username}</a>
+                    {r.own && <span className="text-muted-foreground"> (tú)</span>}
+                    {r.error && <div className="text-xs text-muted-foreground">{r.error}</div>}
+                  </TableCell>
+                  {COLUMNS.map((c) => (
+                    <TableCell key={c.key} className={c.opt ? 'hidden text-right tabular-nums lg:table-cell' : 'text-right tabular-nums'}>
+                      {r.error || !mode?.ok ? '—' : c.render ? c.render(r) : fmt(r[c.key])}
+                    </TableCell>
+                  ))}
+                  <TableCell className="hidden lg:table-cell"><Spark list={data.history?.[r.username]} /></TableCell>
+                  <TableCell className="text-right">
+                    {!r.own && <ActionsMenu label={`Acciones de @${r.username}`} disabled={busy === `rm:${r.username}`}>
+                      <DropdownMenuItem variant="destructive" onSelect={() => remove(r.username)}>Quitar de la lista</DropdownMenuItem>
+                    </ActionsMenu>}
+                  </TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {rows.length > 0 && mode?.ok && (
-        <p className="muted small">
-          Promedios de las últimas 25 publicaciones de cada cuenta. «7 días», «30 días» y la tendencia salen de una foto por día
-          que se guarda al abrir esta pestaña, así que se llenan con el uso. Los números se renuevan cada 30 minutos para no gastar
-          el límite de consultas de Meta. Si una cuenta oculta los me gusta, su interacción queda en blanco.
-        </p>
-      )}
-    </Panel>
+            </TableBody>
+          </Table>
+        )}
+        {rows.length > 0 && mode?.ok && (
+          <details className="text-sm text-muted-foreground">
+            <summary className="mb-2">Cómo se calculan las métricas</summary>
+            Promedios de las últimas 25 publicaciones de cada cuenta. «7 días», «30 días» y la tendencia salen de una foto por día
+            que se guarda al abrir esta pestaña, así que se llenan con el uso. Los números se renuevan cada 30 minutos para no gastar
+            el límite de consultas de Meta. Si una cuenta oculta los me gusta, su interacción queda en blanco.
+          </details>
+        )}
+      </CardContent>
+    </Card>
   );
 }

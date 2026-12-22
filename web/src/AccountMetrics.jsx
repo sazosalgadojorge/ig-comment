@@ -1,9 +1,16 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { bestHours, countryShares, EUROPE, pct, sum } from './accountMetricsData.js';
-import { Panel } from '@/components/panel';
+import { Bar, BarChart, CartesianGrid, Cell, XAxis } from 'recharts';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Progress } from '@/components/ui/progress';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { ErrorAlert, Loading, Notice } from '@/components/notice';
 
 // Métricas de la cuenta: si llegas a quienes no te siguen, cuántos seguidores ganas, a qué hora conviene
 // publicar y de dónde es tu audiencia (para ver si los anuncios a España/Europa suman gente).
@@ -35,7 +42,7 @@ const zoneName = () => {
 };
 const hh = (h) => `${String(h).padStart(2, '0')}:00`;
 
-const NoData = () => <p className="muted small">Sin datos todavía (Meta los da a cuentas con 100 seguidores o más).</p>;
+const NoData = () => <p className="m-0 text-sm text-muted-foreground">Sin datos todavía (Meta los da a cuentas con 100 seguidores o más).</p>;
 
 function SectionError({ error }) {
   if (!error) return null;
@@ -44,7 +51,7 @@ function SectionError({ error }) {
   const why = error.permission
     ? 'Meta no autoriza esta métrica para tu token. Arriba, en «Por qué Meta rechaza algunas métricas», está lo que se pudo revisar'
     : error.message;
-  return <p className="muted small">Meta no dio este dato: {why}{meta}.</p>;
+  return <p className="m-0 text-sm text-muted-foreground">Meta no dio este dato: {why}{meta}.</p>;
 }
 
 // Lo que se ve del token cuando Meta responde con error 10: la causa más probable y los datos para revisarla.
@@ -53,56 +60,80 @@ function Diagnosis({ diagnosis }) {
   const { facts, hints } = diagnosis;
   const page = facts.pages?.find((p) => p.igId && p.igId === facts.igUserId);
   return (
-    <div className="banner">
-      <p><strong>Por qué Meta rechaza algunas métricas</strong></p>
-      <ul className="rules">{hints.map((h) => <li key={h.kind}>{h.text}</li>)}</ul>
-      <details>
-        <summary>Lo que se revisó del token</summary>
-        <ul className="rules small">
-          <li>App con la que se generó: {facts.app?.name || 'no se pudo leer'}</li>
-          <li>Permisos concedidos: {facts.permissions ? facts.permissions.filter((p) => p.status === 'granted').map((p) => p.permission).join(', ') || 'ninguno' : 'no se pudieron leer'}</li>
-          <li>Página conectada a la cuenta: {page ? `${page.name} (tareas: ${page.tasks.join(', ') || 'ninguna'})` : facts.pages ? 'el token no la ve' : 'no se pudo leer'}</li>
-          <li>Páginas que ve el token: {facts.pages ? facts.pages.map((p) => p.name).join(', ') || 'ninguna' : 'no se pudieron leer'}</li>
-          <li>API: {facts.host} {facts.version}</li>
-        </ul>
-      </details>
-    </div>
+    <Notice title="Por qué Meta rechaza algunas métricas">
+      <ul className="m-0 list-disc pl-4">{hints.map((h) => <li key={h.kind}>{h.text}</li>)}</ul>
+      <Collapsible className="mt-2">
+        <CollapsibleTrigger asChild><Button variant="link" className="h-auto p-0">Lo que se revisó del token</Button></CollapsibleTrigger>
+        <CollapsibleContent>
+          <ul className="m-0 mt-2 list-disc pl-4">
+            <li>App con la que se generó: {facts.app?.name || 'no se pudo leer'}</li>
+            <li>Permisos concedidos: {facts.permissions ? facts.permissions.filter((p) => p.status === 'granted').map((p) => p.permission).join(', ') || 'ninguno' : 'no se pudieron leer'}</li>
+            <li>Página conectada a la cuenta: {page ? `${page.name} (tareas: ${page.tasks.join(', ') || 'ninguna'})` : facts.pages ? 'el token no la ve' : 'no se pudo leer'}</li>
+            <li>Páginas que ve el token: {facts.pages ? facts.pages.map((p) => p.name).join(', ') || 'ninguna' : 'no se pudieron leer'}</li>
+            <li>API: {facts.host} {facts.version}</li>
+          </ul>
+        </CollapsibleContent>
+      </Collapsible>
+    </Notice>
   );
 }
 
-function Bars({ rows, highlight = () => false, total }) {
-  const max = Math.max(1, ...rows.map((r) => r.value));
+// Partes de un total (países, edad, género) en una tabla con su barra.
+function ShareTable({ label, rows, total, highlight }) {
   return (
-    <ul className="hbars">
-      {rows.map((r) => (
-        <li key={r.key} className={highlight(r.key) ? 'hl' : ''}>
-          <span className="hbar-label">{r.label}</span>
-          <span className="hbar-track"><span className="hbar-fill" style={{ width: `${(r.value / max) * 100}%` }} /></span>
-          <span className="hbar-value">{total ? pctText(r.value, total) : fmt(r.value)}</span>
-        </li>
-      ))}
-    </ul>
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>{label}</TableHead>
+          <TableHead className="w-1/2"><span className="sr-only">Proporción</span></TableHead>
+          <TableHead className="text-right">%</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map((r) => (
+          <TableRow key={r.key}>
+            <TableCell>{r.label}{highlight?.(r.key) && <Badge variant="secondary" className="ml-2">Europa</Badge>}</TableCell>
+            <TableCell><Progress value={total ? (r.value / total) * 100 : 0} /></TableCell>
+            <TableCell className="text-right tabular-nums">{pctText(r.value, total)}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }
 
 function PermissionHelp({ tokenType }) {
   return (
-    <div className="banner">
-      <p><strong>Tu token no tiene el permiso de métricas de Instagram.</strong> Sin él, Meta no entrega estas cifras.</p>
+    <Notice title="Tu token no tiene el permiso de métricas de Instagram">
+      <p className="m-0">Sin él, Meta no entrega estas cifras.</p>
       {tokenType === 'facebook' ? (
-        <ol className="rules">
-          <li>En developers.facebook.com, abre tu app y agrega los permisos <code>instagram_manage_insights</code> y <code>pages_read_engagement</code> (y <code>ads_read</code> si manejas la página de Facebook desde Business Manager).</li>
+        <ol className="m-0 mt-2 list-decimal pl-4">
+          <li>En developers.facebook.com, abre tu app y agrega los permisos instagram_manage_insights y pages_read_engagement (y ads_read si manejas la página de Facebook desde Business Manager).</li>
           <li>Genera un token nuevo (o el del usuario del sistema) marcando esos permisos además de los que ya tenías.</li>
-          <li>Reemplaza <code>IG_ACCESS_TOKEN</code> en las variables de Railway (o en tu <code>.env</code>) y vuelve a cargar esta pestaña.</li>
+          <li>Reemplaza IG_ACCESS_TOKEN en las variables de Railway (o en tu .env) y vuelve a cargar esta pestaña.</li>
         </ol>
       ) : (
-        <ol className="rules">
-          <li>En developers.facebook.com, abre tu app, entra al caso de uso de Instagram (API con inicio de sesión de Instagram) y agrega el permiso <code>instagram_business_manage_insights</code>.</li>
+        <ol className="m-0 mt-2 list-decimal pl-4">
+          <li>En developers.facebook.com, abre tu app, entra al caso de uso de Instagram (API con inicio de sesión de Instagram) y agrega el permiso instagram_business_manage_insights.</li>
           <li>Genera un token nuevo para tu cuenta con ese permiso además de los que ya tenías (comentarios, mensajes y publicar).</li>
-          <li>Reemplaza <code>IG_ACCESS_TOKEN</code> en las variables de Railway (o en tu <code>.env</code>) y vuelve a cargar esta pestaña.</li>
+          <li>Reemplaza IG_ACCESS_TOKEN en las variables de Railway (o en tu .env) y vuelve a cargar esta pestaña.</li>
         </ol>
       )}
-    </div>
+    </Notice>
+  );
+}
+
+const shortDay = (date) => new Date(`${date}T12:00:00`).toLocaleDateString([], { day: 'numeric', month: 'short' });
+
+function StatCard({ label, value, children }) {
+  return (
+    <Card className="gap-2 border-0 bg-muted/70 py-4">
+      <CardHeader>
+        <CardDescription>{label}</CardDescription>
+        <CardTitle className="text-2xl tabular-nums">{value}</CardTitle>
+      </CardHeader>
+      <CardContent className="grid gap-1 text-sm text-muted-foreground">{children}</CardContent>
+    </Card>
   );
 }
 
@@ -113,12 +144,11 @@ export function MetricsView({ data }) {
   const views = data.views;
   const follows = data.follows;
   const net = follows?.follows != null && follows?.unfollows != null ? follows.follows - follows.unfollows : null;
-  const daily = data.followerCount || [];
-  const maxDaily = Math.max(1, ...daily.map((d) => d.value));
+  const daily = (data.followerCount || []).map((d) => ({ ...d, label: shortDay(d.date) }));
 
   // Horas en la zona del navegador, con las 3 de más seguidores conectados.
   const { hours, top } = bestHours(data.online?.hoursUtc, offsetHours());
-  const maxHour = Math.max(1, ...hours.map((h) => h.value));
+  const hourRows = hours.map((h) => ({ ...h, label: hh(h.hour).slice(0, 2) }));
 
   const countries = data.demographics?.country || [];
   const countryTotal = sum(countries);
@@ -127,116 +157,116 @@ export function MetricsView({ data }) {
   const genders = data.demographics?.gender || [];
 
   return (
-    <>
-      <p className="muted">
+    <div className="grid gap-4">
+      <p className="m-0 text-sm text-muted-foreground">
         @{data.account.username} · {fmt(data.account.followers)} seguidores hoy · últimos {data.range.days} días
-        {' '}· actualizado {new Date(data.fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-      </p>
-
-      <p className="muted small">
-        Si el alcance a quienes no te siguen es bajo, Instagram casi no te está mostrando a gente nueva y es difícil ganar seguidores.
+        {' '}· actualizado {new Date(data.fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.
       </p>
 
       <Diagnosis diagnosis={data.diagnosis} />
 
-      <div className="stat-grid">
-        <div className="stat">
-          <span className="stat-label">Alcance a quienes no te siguen</span>
+      <div className="grid gap-3 lg:grid-cols-3">
+        <StatCard label="Alcance a quienes no te siguen" value={reach?.splitError ? '—' : pctText(reach?.nonFollowers, reach?.total)}>
           {reach?.splitError ? (
             <>
-              <span className="stat-value">—</span>
-              <span className="muted small">
-                Alcanzaste {fmt(reach.total)} cuentas, pero Meta no separó cuántas no te siguen. Mira «Vistas de quienes no te siguen».
-              </span>
+              <span>Alcanzaste {fmt(reach.total)} cuentas, pero Meta no separó cuántas no te siguen. Mira «Vistas de quienes no te siguen».</span>
               <SectionError error={reach.splitError} />
             </>
-          ) : (
-            <>
-              <span className="stat-value">{pctText(reach?.nonFollowers, reach?.total)}</span>
-              <span className="muted small">{fmt(reach?.nonFollowers)} de {fmt(reach?.total)} cuentas alcanzadas</span>
-            </>
-          )}
+          ) : <span>{fmt(reach?.nonFollowers)} de {fmt(reach?.total)} cuentas alcanzadas</span>}
           <SectionError error={errors.reach} />
-        </div>
-        <div className="stat">
-          <span className="stat-label">Vistas de quienes no te siguen</span>
-          <span className="stat-value">{pctText(views?.nonFollowers, views?.total)}</span>
-          <span className="muted small">{fmt(views?.nonFollowers)} de {fmt(views?.total)} vistas</span>
+        </StatCard>
+        <StatCard label="Vistas de quienes no te siguen" value={pctText(views?.nonFollowers, views?.total)}>
+          <span>{fmt(views?.nonFollowers)} de {fmt(views?.total)} vistas</span>
           <SectionError error={errors.views} />
-        </div>
-        <div className="stat">
-          <span className="stat-label">Seguidores en el período</span>
-          <span className="stat-value">{net == null ? '—' : `${net > 0 ? '+' : ''}${fmt(net)}`}</span>
-          <span className="muted small">{fmt(follows?.follows)} te siguieron · {fmt(follows?.unfollows)} dejaron de seguirte</span>
+        </StatCard>
+        <StatCard label="Seguidores en el período" value={net == null ? '—' : `${net > 0 ? '+' : ''}${fmt(net)}`}>
+          <span>{fmt(follows?.follows)} te siguieron · {fmt(follows?.unfollows)} dejaron de seguirte</span>
           <SectionError error={errors.follows} />
-        </div>
+        </StatCard>
       </div>
 
-      <h3 className="sub">Seguidores nuevos por día</h3>
-      {daily.length > 0 ? (
-        <>
-          <div className="vbars" role="img" aria-label="Seguidores nuevos por día">
-            {daily.map((d) => (
-              <span key={d.date} className="vbar" style={{ height: `${Math.max(2, (d.value / maxDaily) * 100)}%` }}
-                title={`${new Date(`${d.date}T12:00:00`).toLocaleDateString([], { day: 'numeric', month: 'short' })}: ${d.value}`} />
-            ))}
-          </div>
-          <p className="muted small">
-            {fmt(sum(daily))} en {daily.length} días · del {new Date(`${daily[0].date}T12:00:00`).toLocaleDateString([], { day: 'numeric', month: 'short' })}
-            {' '}al {new Date(`${daily.at(-1).date}T12:00:00`).toLocaleDateString([], { day: 'numeric', month: 'short' })}. Meta no incluye hoy.
-          </p>
-        </>
-      ) : !errors.followerCount && <p className="muted small">Sin datos (Meta solo lo da a cuentas con 100 seguidores o más).</p>}
-      <SectionError error={errors.followerCount} />
+      <Card className="page-section">
+        <CardHeader>
+          <CardTitle>Seguidores nuevos por día</CardTitle>
+          {daily.length > 0 && (
+            <CardDescription>{fmt(sum(daily))} en {daily.length} días · del {daily[0].label} al {daily.at(-1).label}. Meta no incluye hoy.</CardDescription>
+          )}
+        </CardHeader>
+        <CardContent className="grid gap-2">
+          {daily.length > 0 ? (
+            <ChartContainer config={{ value: { label: 'Seguidores nuevos', color: 'var(--color-primary)' } }} className="aspect-auto h-48 w-full">
+              <BarChart data={daily} accessibilityLayer>
+                <CartesianGrid vertical={false} />
+                <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} minTickGap={24} />
+                <ChartTooltip content={<ChartTooltipContent />} />
+                <Bar dataKey="value" fill="var(--color-value)" radius={4} />
+              </BarChart>
+            </ChartContainer>
+          ) : !errors.followerCount && <p className="m-0 text-sm text-muted-foreground">Sin datos (Meta solo lo da a cuentas con 100 seguidores o más).</p>}
+          <SectionError error={errors.followerCount} />
+        </CardContent>
+      </Card>
 
-      <h3 className="sub">Mejor hora para publicar</h3>
-      {hours.length > 0 ? (
-        <>
-          <p>
-            Tus seguidores están más conectados a las <strong>{top.map(hh).join(', ')}</strong>
-            <span className="muted small"> ({zoneName()}, promedio de {data.online.days} días)</span>. Publica un poco antes.
-          </p>
-          <div className="vbars hours" role="img" aria-label="Seguidores conectados por hora">
-            {hours.map((h) => (
-              <span key={h.hour} className={`vbar${top.includes(h.hour) ? ' hl' : ''}`} style={{ height: `${Math.max(2, (h.value / maxHour) * 100)}%` }}
-                title={`${hh(h.hour)}: ${fmt(h.value)} conectados`} />
-            ))}
-          </div>
-          <div className="hours-axis muted small"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>
-        </>
-      ) : !errors.online && <p className="muted small">Sin datos todavía (Meta solo lo da a cuentas con 100 seguidores o más).</p>}
-      <SectionError error={errors.online} />
+      <Card className="page-section">
+        <CardHeader>
+          <CardTitle>Mejor hora para publicar</CardTitle>
+          {hours.length > 0 && (
+            <CardDescription>
+              Tus seguidores están más conectados a las {top.map(hh).join(', ')} ({zoneName()}, promedio de {data.online.days} días). Publica un poco antes.
+            </CardDescription>
+          )}
+        </CardHeader>
+        <CardContent className="grid gap-2">
+          {hours.length > 0 ? (
+            <ChartContainer config={{ value: { label: 'Conectados', color: 'var(--color-primary)' } }} className="aspect-auto h-48 w-full">
+              <BarChart data={hourRows} accessibilityLayer>
+                <CartesianGrid vertical={false} />
+                <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} interval={2} />
+                <ChartTooltip content={<ChartTooltipContent />} />
+                <Bar dataKey="value" fill="var(--color-value)" radius={4}>
+                  {hourRows.map((h) => <Cell key={h.hour} fillOpacity={top.includes(h.hour) ? 1 : 0.35} />)}
+                </Bar>
+              </BarChart>
+            </ChartContainer>
+          ) : !errors.online && <p className="m-0 text-sm text-muted-foreground">Sin datos todavía (Meta solo lo da a cuentas con 100 seguidores o más).</p>}
+          <SectionError error={errors.online} />
+        </CardContent>
+      </Card>
 
-      <h3 className="sub">De dónde son tus seguidores</h3>
-      {shares ? (
-        <>
-          <p>
-            España: <strong>{shares.spain}%</strong> · Europa: <strong>{shares.europe}%</strong>
-            <span className="muted small"> de los países que muestra Meta (los 45 principales)</span>
-          </p>
-          <Bars rows={countries.slice(0, 10).map((c) => ({ key: c.key, label: countryName(c.key), value: c.value }))}
-            highlight={(k) => EUROPE.has(k)} total={countryTotal} />
-        </>
-      ) : !errors.demographics_country && <NoData />}
-      <SectionError error={errors.demographics_country} />
+      <Card className="page-section">
+        <CardHeader>
+          <CardTitle>De dónde son tus seguidores</CardTitle>
+          {shares && <CardDescription>España: {shares.spain}% · Europa: {shares.europe}% de los países que muestra Meta (los 45 principales).</CardDescription>}
+        </CardHeader>
+        <CardContent className="grid gap-2">
+          {shares
+            ? <ShareTable label="País" rows={countries.slice(0, 10).map((c) => ({ key: c.key, label: countryName(c.key), value: c.value }))} total={countryTotal} highlight={(k) => EUROPE.has(k)} />
+            : !errors.demographics_country && <NoData />}
+          <SectionError error={errors.demographics_country} />
+        </CardContent>
+      </Card>
 
-      <div className="demo-grid">
-        <div>
-          <h3 className="sub">Edad</h3>
-          {ages.length > 0
-            ? <Bars rows={[...ages].sort((a, b) => a.key.localeCompare(b.key)).map((a) => ({ key: a.key, label: a.key, value: a.value }))} total={sum(ages)} />
-            : !errors.demographics_age && <NoData />}
-          <SectionError error={errors.demographics_age} />
-        </div>
-        <div>
-          <h3 className="sub">Género</h3>
-          {genders.length > 0
-            ? <Bars rows={genders.map((g) => ({ key: g.key, label: GENDER[g.key] || g.key, value: g.value }))} total={sum(genders)} />
-            : !errors.demographics_gender && <NoData />}
-          <SectionError error={errors.demographics_gender} />
-        </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        <Card>
+          <CardHeader><CardTitle>Edad</CardTitle></CardHeader>
+          <CardContent className="grid gap-2">
+            {ages.length > 0
+              ? <ShareTable label="Edad" rows={[...ages].sort((a, b) => a.key.localeCompare(b.key)).map((a) => ({ key: a.key, label: a.key, value: a.value }))} total={sum(ages)} />
+              : !errors.demographics_age && <NoData />}
+            <SectionError error={errors.demographics_age} />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader><CardTitle>Género</CardTitle></CardHeader>
+          <CardContent className="grid gap-2">
+            {genders.length > 0
+              ? <ShareTable label="Género" rows={genders.map((g) => ({ key: g.key, label: GENDER[g.key] || g.key, value: g.value }))} total={sum(genders)} />
+              : !errors.demographics_gender && <NoData />}
+            <SectionError error={errors.demographics_gender} />
+          </CardContent>
+        </Card>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -263,30 +293,25 @@ export default function AccountMetrics() {
   useEffect(() => { load(days); }, [days]);
 
   return (
-    <Panel>
-      <div className="section-head">
-        <h2>Métricas de la cuenta</h2>
-        <div className="actions">
+    <div className="my-4 grid gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
           <Tabs value={String(days)} onValueChange={(v) => setDays(Number(v))}>
             <TabsList aria-label="Período">
-              {PERIODS.map((p) => (
-                <TabsTrigger key={p} value={String(p)} disabled={loading}>{p} días</TabsTrigger>
-              ))}
+              {PERIODS.map((p) => <TabsTrigger key={p} value={String(p)} disabled={loading}>{p} días</TabsTrigger>)}
             </TabsList>
           </Tabs>
-          <Button variant="outline" onClick={() => load(days, true)} disabled={loading}>{loading ? 'Cargando…' : 'Actualizar'}</Button>
-        </div>
+          <Button variant="outline" size="sm" onClick={() => load(days, true)} disabled={loading}>{loading ? 'Cargando…' : 'Actualizar'}</Button>
       </div>
 
-      {error && <p className="error">{error}</p>}
-      {!data && loading && <p className="muted">Pidiendo tus métricas a Instagram…</p>}
+      <ErrorAlert>{error}</ErrorAlert>
+      {!data && loading && <Loading>Pidiendo tus métricas a Instagram…</Loading>}
       {data?.missingPermission && <PermissionHelp tokenType={data.tokenType} />}
 
       {data && !data.missingPermission && (
-        <div className={loading ? 'is-loading' : ''} aria-busy={loading}>
+        <div className={loading ? 'opacity-60' : undefined} aria-busy={loading}>
           <MetricsView data={data} />
         </div>
       )}
-    </Panel>
+    </div>
   );
 }

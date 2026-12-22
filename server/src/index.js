@@ -10,7 +10,8 @@ import { parseMessages } from './messages.js';
 import { getAutomations, startAutomation, stopAutomation, stopAllAutomations, resumeAutomation } from './automation.js';
 import { getSettings, saveReel, removeReel, setLastMedia, saveSnapshots, sanitizeMedia, validMediaId } from './settings.js';
 import { getRules, getReposts, getCurrent, startRepost, getRepostMetrics, publicVideoPath } from './reposts.js';
-import { listPosts, createPost, cancelPost, retryPost, saveUpload, deleteUpload, mediaFilePath, startPublishScheduler } from './publish.js';
+import { listPosts, createPost, cancelPost, retryPost, retryPostAutomation, saveUpload, deleteUpload, mediaFilePath, startPublishScheduler } from './publish.js';
+import * as tiktok from './tiktok.js';
 import { getSchedule, saveSchedule, runScheduleNow, startScheduler } from './repostSchedule.js';
 import { mountGates } from './gateRoutes.js';
 import { getCompare, addAccount, removeAccount } from './compare.js';
@@ -49,7 +50,7 @@ app.use((req, res, next) => {
 
 app.get('/healthz', (req, res) => res.json({ ok: true }));
 
-// Páginas de descarga públicas (/d/:slug) y su administración (/api/gates, /api/fans; con sesión).
+// Páginas de descarga públicas (/:code y /d/:slug) y su administración (/api/gates, /api/fans; con sesión).
 mountGates(app);
 
 // ---------- Avisos de Meta (webhook): menciones y respuestas a tus historias ----------
@@ -91,6 +92,13 @@ app.get('/publish-media/:name', (req, res) => {
   res.sendFile(file, { headers: { 'Content-Type': PUBLISH_TYPES[req.params.name.split('.').pop()], 'Cache-Control': 'no-store' } }, (e) => {
     if (e && !res.headersSent) res.sendStatus(404);
   });
+});
+
+// Regreso desde TikTok al conectar la cuenta (la dirección que va en «Redirect URI» de la app de TikTok).
+// Va fuera de /api porque TikTok no trae la cookie de sesión: se acepta solo con el `state` que se creó
+// con sesión iniciada en /api/tiktok/connect.
+app.get('/tiktok/callback', async (req, res) => {
+  res.redirect(303, await tiktok.finishConnect(req.query));
 });
 
 // ---------- Sesión ----------
@@ -312,6 +320,11 @@ app.post('/api/reposts', wrap(async (req, res) => {
 
 app.get('/api/reposts/metrics', wrap(async (req, res) => res.json(await getRepostMetrics())));
 
+// ---------- TikTok (server/src/tiktok.js) ----------
+app.get('/api/tiktok', wrap(async (req, res) => res.json(await tiktok.getStatus())));
+app.post('/api/tiktok/connect', wrap(async (req, res) => res.json(tiktok.startConnect({ returnTo: req.body?.returnTo }))));
+app.post('/api/tiktok/disconnect', wrap(async (req, res) => res.json(await tiktok.disconnect())));
+
 // ---------- Publicar y programar (server/src/publish.js) ----------
 app.get('/api/publish', wrap(async (req, res) => res.json(await listPosts())));
 // El archivo llega tal cual en el cuerpo (sin formulario), para no cargarlo entero en memoria.
@@ -320,6 +333,7 @@ app.delete('/api/publish/media/:name', wrap(async (req, res) => res.json(await d
 app.post('/api/publish', wrap(async (req, res) => res.json(await createPost(req.body, { dryRun: req.body?.dryRun !== false }))));
 app.post('/api/publish/:id/cancel', wrap(async (req, res) => res.json(await cancelPost(req.params.id))));
 app.post('/api/publish/:id/retry', wrap(async (req, res) => res.json(await retryPost(req.params.id))));
+app.post('/api/publish/:id/automation/retry', wrap(async (req, res) => res.json(await retryPostAutomation(req.params.id))));
 
 // Resubida automática diaria (server/src/repostSchedule.js).
 app.get('/api/reposts/schedule', wrap(async (req, res) => res.json(await getSchedule())));

@@ -12,6 +12,10 @@ export default defineConfig({
     // Puerto fijo: el servidor de Railway autoriza este origen exacto (ALLOWED_ORIGINS).
     port: 5180,
     strictPort: true,
-    proxy: { '/api': 'http://127.0.0.1:3001', '/d/': 'http://127.0.0.1:3001' },
+    proxy: {
+      '/api': 'http://127.0.0.1:3001',
+      '/d/': 'http://127.0.0.1:3001',
+      '^/[a-fA-F0-9]{12}([/?]|$)': 'http://127.0.0.1:3001',
+    },
   },
 });

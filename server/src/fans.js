@@ -88,6 +88,23 @@ export async function addSignup({ email, instagram, soundcloud, consentText, gat
   return fan;
 }
 
+// Agrega el usuario de SoundCloud a quien ya dejó sus datos (con aceptación) y luego conectó su cuenta
+// en la página de descarga. No crea fans ni toca la aceptación ni las descargas.
+export async function linkSoundcloud({ fanId, soundcloud, now = new Date() }) {
+  let user = '';
+  try {
+    user = normalizeSoundcloud(soundcloud);
+  } catch {
+    return null;
+  }
+  const fan = user && (await load()).find((f) => f.id === fanId);
+  if (!fan) return null;
+  fan.soundcloud = user;
+  fan.lastSeen = now.toISOString();
+  await persist();
+  return fan;
+}
+
 export async function deleteFan(id) {
   const fans = await load();
   const i = fans.findIndex((f) => f.id === id);
