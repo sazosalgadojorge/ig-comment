@@ -6,6 +6,7 @@ export const SCREENS = {
   dms: 'Comentarios y DMs',
   historias: 'Historias',
   publicar: 'Publicar',
+  calendario: 'Calendario',
   programadas: 'Programadas',
   resubir: 'Resubir reels',
   descargas: 'Páginas de descarga',
@@ -18,7 +19,7 @@ export const SCREENS = {
 
 export const GROUPS = [
   { id: 'responder', label: 'Responder', screens: ['dms', 'historias'] },
-  { id: 'crear', label: 'Crear', screens: ['publicar', 'programadas', 'resubir', 'descargas'] },
+  { id: 'crear', label: 'Crear', screens: ['publicar', 'calendario', 'programadas', 'resubir', 'descargas'] },
   { id: 'medir', label: 'Medir', screens: ['cuenta', 'publicaciones', 'comparar', 'fans'] },
 ];
 

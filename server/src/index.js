@@ -12,7 +12,8 @@ import { getSettings, saveReel, removeReel, setLastMedia, saveSnapshots, sanitiz
 import { getRules, getReposts, getCurrent, startRepost, getRepostMetrics, publicVideoPath } from './reposts.js';
 import { listPosts, createPost, cancelPost, retryPost, retryPostAutomation, saveUpload, deleteUpload, mediaFilePath, startPublishScheduler } from './publish.js';
 import * as tiktok from './tiktok.js';
-import { getSchedule, saveSchedule, runScheduleNow, startScheduler } from './repostSchedule.js';
+import { getSchedule, saveSchedule, runScheduleNow, startScheduler, timeZone } from './repostSchedule.js';
+import { listEvents, saveEvent, deleteEvent } from './calendar.js';
 import { mountGates } from './gateRoutes.js';
 import { getCompare, addAccount, removeAccount } from './compare.js';
 import { getAccountInsights, friendlyMessage } from './accountInsights.js';
@@ -143,6 +144,12 @@ function checkToken() {
 }
 const wrap = (fn) => (req, res) =>
   fn(req, res).catch((e) => res.status(e.status && e.status < 600 ? e.status : 500).json({ error: e.message }));
+
+// La agenda requiere sesión, pero no depende de la conexión con Instagram.
+app.get('/api/calendar', wrap(async (req, res) => res.json({ events: await listEvents(), timeZone: timeZone() })));
+app.post('/api/calendar', wrap(async (req, res) => res.status(201).json(await saveEvent(req.body))));
+app.put('/api/calendar/:id', wrap(async (req, res) => res.json(await saveEvent(req.body, req.params.id))));
+app.delete('/api/calendar/:id', wrap(async (req, res) => res.json(await deleteEvent(req.params.id, req.body?.version))));
 
 app.use('/api', (req, res, next) => {
   if (!hasToken()) return res.status(400).json({ error: 'Falta IG_ACCESS_TOKEN en el archivo .env' });

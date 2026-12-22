@@ -36,6 +36,7 @@ import { useIsMobile } from '@/hooks/use-mobile';
 
 // Las métricas llevan los gráficos (recharts): se cargan aparte, al abrir esa pantalla.
 const AccountMetrics = lazy(() => import('./AccountMetrics.jsx'));
+const Calendar = lazy(() => import('./Calendar.jsx'));
 
 // Reels guardados antes de separar las listas: en «Solo responder» usaban publicReplies.
 const withLists = (cfg) => (cfg && !cfg.commentReplies && cfg.mode === 'reply' && cfg.publicReplies ? { ...cfg, commentReplies: cfg.publicReplies } : cfg);
@@ -967,6 +968,7 @@ export default function App({ onLogout }) {
         : <Home autos={autos} mediaById={mediaById} schedule={schedule} go={go} busy={busy} onOpen={(id) => { go('dms'); openReel(id); }} />)}
       {screen === 'historias' && <Stories part="replies" />}
       {screen === 'publicar' && <Publish me={me} part="new" />}
+      {screen === 'calendario' && <Suspense fallback={<Spinner />}><Calendar go={go} /></Suspense>}
       {screen === 'programadas' && <Publish me={me} part="scheduled" />}
       {screen === 'resubir' && <Reposts part="repost" />}
       {screen === 'descargas' && <Downloads part="pages" />}
