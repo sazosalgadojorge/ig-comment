@@ -139,6 +139,7 @@ ${pageUrl ? `<meta property="og:url" content="${esc(pageUrl)}">` : ''}
 <style nonce="${nonce}">${gateStyle}</style>
 </head>
 <body>
+${gate.artworkUrl ? `<div class="backdrop" aria-hidden="true"><img src="${esc(gate.artworkUrl)}" alt="" decoding="async"></div>` : ''}
 <main>
 <div class="layout">
   <div>

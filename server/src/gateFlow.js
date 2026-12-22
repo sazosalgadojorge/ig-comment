@@ -11,10 +11,10 @@ export function initGateFlow() {
   const links = [...form.querySelectorAll('a[data-action]')];
   const key = 'fr-gate-' + form.dataset.code;
   let current = 0;
-  const artwork = document.querySelector('.cover img');
-  if (artwork) {
-    artwork.addEventListener('error', () => artwork.remove());
-    if (artwork.complete && !artwork.naturalWidth) artwork.remove();
+  // Si la carátula no carga, se quitan ella y el fondo hecho con ella.
+  for (const img of document.querySelectorAll('.cover img, .backdrop img')) {
+    img.addEventListener('error', () => img.remove());
+    if (img.complete && !img.naturalWidth) img.remove();
   }
 
   // «Continuar» del correo se activa solo con un correo válido y la casilla marcada.
