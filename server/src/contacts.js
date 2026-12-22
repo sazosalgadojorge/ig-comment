@@ -37,6 +37,15 @@ function validate(input, records, id) {
   if (contact.instagram && records.some((r) => r.id !== id && r.instagram === contact.instagram)) {
     throw error('Ya hay un contacto con ese Instagram. Busca @' + contact.instagram + ' para editarlo.', 409);
   }
+  contact.favorite = input.favorite === true;
+  contact.photo = input.photo ?? '';
+  if (typeof contact.photo !== 'string' || contact.photo.length > 800 || (contact.photo && (!URL.canParse(contact.photo) || new URL(contact.photo).protocol !== 'https:'))) throw error('Usa una URL segura para la fotografía.');
+  const entries = input.conversations ?? [];
+  if (!Array.isArray(entries) || entries.length > 500) throw error('Máximo 500 conversaciones por contacto.');
+  contact.conversations = entries.map((entry) => {
+    if (!date(entry?.date) || typeof entry.text !== 'string' || !entry.text.trim() || entry.text.length > 800) throw error('Completa la fecha y el texto de cada conversación.');
+    return { date: entry.date, text: entry.text.trim() };
+  }).sort((a, b) => b.date.localeCompare(a.date));
   return contact;
 }
 

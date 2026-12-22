@@ -40,3 +40,13 @@ test('rechaza fichas sin nombre, fechas inválidas y enlaces no aptos para abrir
     await assert.rejects(contacts.save({ name: 'Contacto', ...input }), { status: 400 });
   }
 });
+
+test('una ficha conserva su historial al cambiar de etapa y rechaza fotografías inseguras', async () => {
+  const input = { name: 'Productor', favorite: true, tags: 'Remix', conversations: [{ date: '2026-12-21', text: 'Envié el demo' }] };
+  const saved = await contacts.save(input);
+  const moved = await contacts.save({ ...saved, stage: 'Contactado' }, saved.id);
+  assert.deepEqual(moved.conversations, input.conversations);
+  assert.equal(moved.favorite, true);
+  await assert.rejects(contacts.save({ ...input, photo: 'javascript:test' }), { status: 400 });
+  await assert.rejects(contacts.save({ ...input, conversations: [{ text: 'Sin fecha' }] }), { status: 400 });
+});

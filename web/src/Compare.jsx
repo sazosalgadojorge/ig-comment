@@ -1,3 +1,5 @@
+import { Chart, Views, useColumns, selectClass } from './Views';
+import { usePreference } from './preferences';
 import { ActionsMenu } from '@/components/workspace';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { useEffect, useState } from 'react';
@@ -46,7 +48,10 @@ export default function Compare() {
   const [error, setError] = useState('');
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState('');
-  const [sort, setSort] = useState('followers');
+  const [sort, setSort] = usePreference('compare.sort', 'followers');
+  const [metric, setMetric] = usePreference('compare.metric', 'followers');
+  const [period, setPeriod] = usePreference('compare.period', 'change7');
+  const cols = useColumns('compare', [null, ...COLUMNS.map((c) => c.label), 'Tendencia']);
   const [confirm, confirmDialog] = useConfirm();
 
   async function load(fresh = false) {
@@ -98,6 +103,7 @@ export default function Compare() {
     const v = r[sort];
     return sort.startsWith('change') ? v?.diff : v;
   };
+  const ranking = rows.filter((r) => Number.isFinite(r[period]?.diff)).sort((a, b) => b[period].diff - a[period].diff);
   rows.sort((a, b) => (value(b) ?? -Infinity) - (value(a) ?? -Infinity));
 
   return (
@@ -133,8 +139,9 @@ export default function Compare() {
         {busy === 'load' && !data && <Loading />}
         {data && rows.length === 0 && <p className="m-0 text-sm text-muted-foreground">Agrega la primera cuenta para comparar.</p>}
 
+        {rows.length > 0 && <div className="flex justify-end"><Views name="compare" control={cols.control} /></div>}
         {rows.length > 0 && (
-          <Table>
+          <Table className={cols.className}>
             <TableHeader>
               <TableRow>
                 <TableHead>Cuenta</TableHead>
@@ -174,12 +181,27 @@ export default function Compare() {
           </Table>
         )}
         {rows.length > 0 && mode?.ok && (
+          <>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="mr-auto font-semibold">Ranking de crecimiento</h3>
+            <select className={selectClass} value={period} aria-label="Período del ranking" onChange={(e) => setPeriod(e.target.value)}>
+              <option value="change7">7 días</option><option value="change30">30 días</option>
+            </select>
+            <select className={selectClass} value={metric} aria-label="Métrica histórica" onChange={(e) => setMetric(e.target.value)}>
+              {COLUMNS.filter((c) => ['followers', 'avgLikes', 'avgViews', 'avgComments', 'engagement'].includes(c.key)).map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+            </select>
+          </div>
+          {!ranking.length && <p className="text-sm text-muted-foreground">El ranking aparecerá cuando haya dos mediciones en días distintos.</p>}
+          <div className="grid min-w-0 gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {ranking.map((r, i) => <Chart key={r.username} title={(i + 1) + '. @' + r.username + ' · ' + signed(r[period]) + ' seguidores'}
+              points={(data.history?.[r.username] || []).filter((s) => s.date >= r[period].since).map((s) => ({ date: s.date, value: s[metric] }))} />)}
+          </div>
           <details className="text-sm text-muted-foreground">
             <summary className="mb-2">Cómo se calculan las métricas</summary>
             Promedios de las últimas 25 publicaciones de cada cuenta. «7 días», «30 días» y la tendencia salen de una foto por día
             que se guarda al abrir esta pestaña, así que se llenan con el uso. Los números se renuevan cada 30 minutos para no gastar
             el límite de consultas de Meta. Si una cuenta oculta los me gusta, su interacción queda en blanco.
-          </details>
+          </details></>
         )}
       </CardContent>
     </Card>

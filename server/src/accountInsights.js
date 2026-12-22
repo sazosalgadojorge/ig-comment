@@ -154,7 +154,7 @@ export async function buildAccountInsights({ days = 28, now = Date.now(), accoun
     }
   });
 
-  const [reach, views, follows, followerCount, online, profileViews, ...demo] = await Promise.all([
+  const [reach, views, follows, followerCount, online, profileViews, dailyReach, ...demo] = await Promise.all([
     // Meta a veces rechaza el desglose `follow_type` del alcance (incluso con el permiso de métricas, con un
     // error de «permiso») aunque acepte el alcance total. Entonces se pide el total y se dice por qué falta el desglose.
     run('reach', async () => {
@@ -175,6 +175,7 @@ export async function buildAccountInsights({ days = 28, now = Date.now(), accoun
     run('online', async () => onlineByUtcHour(await ins({ metric: 'online_followers', period: 'lifetime', since: String(since), until: String(until) }))),
     // Visitas al perfil en el período (la franja del Inicio). Si Meta la rechaza, solo falta ese número.
     run('profileViews', async () => totalValue(await ins({ ...window, metric: 'profile_views', metric_type: 'total_value' }))),
+    run('dailyReach', async () => dailySeries(await ins({ ...window, metric: 'reach', metric_type: 'time_series' }))),
     ...DEMOGRAPHICS.map(demographic),
   ]);
 
@@ -189,12 +190,13 @@ export async function buildAccountInsights({ days = 28, now = Date.now(), accoun
     views,
     follows,
     followerCount,
+    dailyReach,
     online,
     profileViews,
     demographics: Object.fromEntries(DEMOGRAPHICS.map((k, i) => [k, demo[i]])),
     errors,
     // Todos los bloques fallaron por permisos: el token no tiene el permiso de métricas.
-    missingPermission: failed.length === 6 + DEMOGRAPHICS.length && failed.every((e) => e.permission),
+    missingPermission: failed.length === 7 + DEMOGRAPHICS.length && failed.every((e) => e.permission),
     tokenType: process.env.IG_USER_ID ? 'facebook' : 'instagram',
     diagnosis: facts ? { facts, hints: diagnosisHints(facts) } : null,
     fetchedAt: new Date(now).toISOString(),
@@ -208,7 +210,7 @@ function mockGet(path, q) {
   const endTimes = () => Array.from({ length: Math.min(days, 30) }, (_, i) => new Date((Number(q.until) - (days - i - 1) * DAY_S) * 1000)
     .toISOString().slice(0, 10) + 'T08:00:00+0000');
   switch (q.metric) {
-    case 'reach': return tv(41200, 'follow_type', [['FOLLOWER', 30100], ['NON_FOLLOWER', 11100]]);
+    case 'reach': return q.metric_type === 'time_series' ? { data: [{ values: endTimes().map((end_time, i) => ({ end_time, value: 4000 + (i * 1900 % 6200) })) }] } : tv(41200, 'follow_type', [['FOLLOWER', 30100], ['NON_FOLLOWER', 11100]]);
     case 'views': return tv(96700, 'follow_type', [['FOLLOWER', 61500], ['NON_FOLLOWER', 35200]]);
     case 'follows_and_unfollows': return tv(null, 'follow_type', [['FOLLOWER', 214], ['NON_FOLLOWER', 187]]);
     case 'profile_views': return tv(1050, 'none', []);

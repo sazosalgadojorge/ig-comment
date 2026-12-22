@@ -529,3 +529,17 @@ test('R2: sube directo, revisa el formato, descarga firmada y borra', async () =
     for (const k of ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET']) delete process.env[k];
   }
 });
+
+test('la apariencia y las mediciones diarias sobreviven a una recarga y el color admite solo hexadecimales', async () => {
+  const input = { title: 'Descarga', soundcloudUrl: 'https://soundcloud.com/demo/song', downloadUrl: 'https://example.org/a.mp3' };
+  assert.equal(gates.sanitizeGateInput({ ...input, accent: '</style>' }).accent, '');
+  const g = await gates.createGate({ ...input, accent: '#112233', buttonLabel: 'Descargar remix' });
+  await gates.countStat(g.id, 'downloads');
+  await gates.countStat(g.id, 'visits');
+  gates._resetCache();
+  const current = (await gates.listGates()).find((p) => p.id === g.id);
+  assert.equal(current.buttonLabel, 'Descargar remix');
+  assert.equal(current.accent, '#112233');
+  assert.equal(Object.values(current.daily)[0].downloads, 1);
+  assert.equal(current.stats.visits, 1);
+});

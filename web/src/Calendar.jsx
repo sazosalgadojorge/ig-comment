@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { usePreference } from './preferences';
+import { useEffect, useState } from 'react';
 import { ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, List, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ErrorAlert, Loading } from '@/components/notice';
 import { cn } from '@/lib/utils';
 import { api } from './api.js';
-import { calendarItems, localTime, monthDays, onDay, shiftMonth } from './calendarData.js';
+import { calendarItems, localTime, monthDays, onDay, shiftDay, weekDays, shiftMonth } from './calendarData.js';
 import CalendarEditor from './CalendarEditor.jsx';
 
 const categories = {
@@ -39,7 +40,7 @@ function Dot({ category }) {
 function Entries({ items, open }) {
   return <div className="divide-y">
     {items.map((event) => (
-      <button key={event.id} className="flex w-full items-start gap-2.5 rounded-md p-3 text-left text-sm hover:bg-muted" onClick={() => open(event)}>
+      <button key={event.id + event.start} className="flex w-full items-start gap-2.5 rounded-md p-3 text-left text-sm hover:bg-muted" onClick={() => open(event)}>
         <span className="flex h-4 items-center"><Dot category={event.category} /></span>
         <span className="grid min-w-0 flex-1 gap-1">
           <span className="text-xs text-muted-foreground">{categories[event.category].label} · {interval(event)}</span>
@@ -52,14 +53,17 @@ function Entries({ items, open }) {
   </div>;
 }
 
-export default function Calendar({ go }) {
+export default function Calendar({ go, target }) {
   const [data, setData] = useState(null);
   const [posts, setPosts] = useState([]);
   const [error, setError] = useState('');
   const [postError, setPostError] = useState('');
   const [selected, setSelected] = useState('');
-  const [filter, setFilter] = useState('');
-  const [agenda, setAgenda] = useState(false);
+  const [filter, setFilter] = usePreference('calendar.type', '');
+  const [view, setView] = usePreference('calendar.view', 0);
+  const [moveError, setMoveError] = useState('');
+  const weekly = view === 1;
+  const navigate = (n) => setSelected(weekly ? shiftDay(selected, n * 7) : shiftMonth(selected, n));
   const [editing, setEditing] = useState(null);
   const [refresh, setRefresh] = useState(0);
 
@@ -68,7 +72,9 @@ export default function Calendar({ go }) {
     setError('');
     api.calendar().then((result) => {
       if (active) {
-        setSelected((day) => day || localTime(Date.now(), result.timeZone).slice(0, 10));
+        const event = result.events.find((e) => e.id === target?.id);
+        if (event) setEditing(calendarItems([event], [], result.timeZone)[0]);
+        setSelected((day) => day || target?.day || localTime(Date.now(), result.timeZone).slice(0, 10));
         setData(result);
       }
     }).catch((e) => { if (active) setError(e.message); });
@@ -93,14 +99,15 @@ export default function Calendar({ go }) {
     return () => { active = false; clearInterval(timer); };
   }, [refresh]);
 
-  const items = useMemo(() => data ? calendarItems([...data.events, ...(data.followUps || [])], posts, data.timeZone) : [], [data, posts]);
   if (error) return <div className="grid justify-items-start gap-2"><ErrorAlert>{error}</ErrorAlert><Button onClick={() => setRefresh(refresh + 1)}>Reintentar</Button></div>;
   if (!data) return <Loading>Cargando calendario…</Loading>;
 
   const today = localTime(Date.now(), data.timeZone).slice(0, 10);
   const month = selected.slice(0, 7);
+  const range = weekly ? weekDays(selected) : monthDays(selected);
+  const items = calendarItems([...data.events, ...(data.followUps || [])], posts, data.timeZone, range[0], range.at(-1));
   const visible = filter ? items.filter((e) => e.category === filter) : items;
-  const days = monthDays(selected).map((day) => ({ day, events: visible.filter((e) => onDay(e, day)) }));
+  const days = range.map((day) => ({ day, events: visible.filter((e) => onDay(e, day)) }));
   const daily = days.find((d) => d.day === selected).events;
   const groups = days.filter((d) => d.day.startsWith(month)).map(({ day, events }) => ({
     day, events: events.filter((e) => day.endsWith('-01') || e.start.startsWith(day)),
@@ -115,7 +122,20 @@ export default function Calendar({ go }) {
       return;
     }
     if (event.category === 'post') go('programadas');
-    else setEditing(event);
+    else setEditing(event.series || event);
+  }
+  async function drop(ev, day) {
+    ev.preventDefault();
+    const item = items.find((e) => e.id === ev.dataTransfer.getData('application/x-flash-event'));
+    if (!item || item.category === 'post' || item.contactId || item.series) return;
+    const delta = (Date.parse(day) - Date.parse(item.start.slice(0, 10))) / 86400000;
+    if (!delta) return;
+    setMoveError('');
+    try {
+      const saved = await api.saveEvent({ ...item, start: shiftDay(item.start, delta), end: shiftDay(item.end, delta) });
+      setData((d) => ({ ...d, events: d.events.map((e) => e.id === saved.id ? saved : e) }));
+      setSelected(day);
+    } catch (e) { setMoveError(e.message); }
   }
   function changed(saved) {
     const events = data.events.filter((event) => event.id !== editing.id);
@@ -132,15 +152,15 @@ export default function Calendar({ go }) {
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-1">
         <Button variant="outline" size="sm" className="mr-1" onClick={() => setSelected(today)}>Hoy</Button>
-        <Button size="icon-sm" variant="ghost" aria-label="Mes anterior" onClick={() => setSelected(shiftMonth(selected, -1))}><ChevronLeft /></Button>
-        <Button size="icon-sm" variant="ghost" aria-label="Mes siguiente" onClick={() => setSelected(shiftMonth(selected, 1))}><ChevronRight /></Button>
+        <Button size="icon-sm" variant="ghost" aria-label={(weekly ? 'Semana ' : 'Mes ') + 'anterior'} onClick={() => navigate(-1)}><ChevronLeft /></Button>
+        <Button size="icon-sm" variant="ghost" aria-label={(weekly ? 'Semana ' : 'Mes ') + 'siguiente'} onClick={() => navigate(1)}><ChevronRight /></Button>
         <h2 aria-live="polite" className="ml-1 font-semibold first-letter:uppercase sm:text-lg">{format(selected, { month: 'long', year: 'numeric' })}</h2>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex rounded-lg bg-muted p-1">
-          {['Mes', 'Agenda'].map((label, i) => <Button key={label} size="sm" variant={agenda === Boolean(i) ? 'outline' : 'ghost'}
-            className="h-7 px-2" aria-pressed={agenda === Boolean(i)} onClick={() => setAgenda(Boolean(i))}>
-            {i ? <List /> : <CalendarDays />}{label}
+          {['Mes', 'Semana', 'Agenda'].map((label, i) => <Button key={label} size="sm" variant={view === i ? 'outline' : 'ghost'}
+            className="h-7 px-2" aria-pressed={view === i} onClick={() => setView(i)}>
+            {i === 2 ? <List /> : <CalendarDays />}{label}
           </Button>)}
         </div>
         <Button onClick={() => create(selected)}><Plus />Nuevo evento</Button>
@@ -163,7 +183,8 @@ export default function Calendar({ go }) {
     </div>
     <ErrorAlert>{postError}</ErrorAlert>
     {data.followUps === null && <ErrorAlert>No se pudieron cargar los seguimientos de Networking.</ErrorAlert>}
-    {agenda ? <div className="grid gap-5">
+    <ErrorAlert>{moveError}</ErrorAlert>
+    {view === 2 ? <div className="grid gap-5">
       {!groups.length && <p className="rounded-xl border border-dashed py-12 text-center text-sm text-muted-foreground">No hay eventos este mes{filter ? ' con este filtro' : ''}.</p>}
       {groups.map(({ day, events }) => <section key={day}>
         <h3 className="rounded-md bg-muted px-3 py-2 text-sm font-medium first-letter:uppercase">{format(day)}</h3>
@@ -175,15 +196,17 @@ export default function Calendar({ go }) {
           <div key={name} className="bg-muted py-2 text-center text-xs font-medium text-muted-foreground">{name}</div>
         ))}
         {days.map(({ day, events }) => (
-          <button key={day} aria-pressed={day === selected} aria-current={day === today ? 'date' : undefined}
+          <button key={day} onDragOver={(ev) => ev.preventDefault()} onDrop={(ev) => drop(ev, day)} aria-pressed={day === selected} aria-current={day === today ? 'date' : undefined}
             aria-label={format(day) + ', ' + events.length + ' eventos'} onClick={() => setSelected(day)}
             className={cn('flex min-h-14 min-w-0 flex-col items-center gap-1 bg-card p-1 text-sm hover:bg-accent focus-visible:z-10 lg:min-h-24 lg:items-start lg:p-2 2xl:p-3',
               !day.startsWith(month) && 'bg-muted text-muted-foreground', day === selected && 'bg-sidebar-accent ring-2 ring-primary ring-inset')}>
             <span className={cn('grid size-7 place-items-center rounded-full tabular-nums', day === today && 'bg-primary font-semibold text-primary-foreground')}>{Number(day.slice(-2))}</span>
-            <span className="flex gap-0.5 lg:hidden">{events.slice(0, 3).map((e) => <Dot key={e.id} category={e.category} />)}</span>
-            {events.slice(0, 4).map((e, index) => <span key={e.id} title={e.title}
+            <span className="flex gap-0.5 lg:hidden">{events.slice(0, 3).map((e) => <Dot key={e.id + e.start} category={e.category} />)}</span>
+            {events.slice(0, 4).map((e, index) => <span key={e.id + e.start} draggable={!e.series && !e.contactId && e.category !== 'post'}
+              onDragStart={(ev) => ev.dataTransfer.setData('application/x-flash-event', e.id)}
+              title={e.title} onClick={(ev) => { ev.stopPropagation(); open(e); }}
               className={cn('hidden w-full items-center gap-1 text-xs 2xl:gap-1.5 2xl:text-sm', index < 2 ? 'lg:flex' : 'calendar-extra')}>
-              <Dot category={e.category} /><span className="truncate">{e.title}</span>
+              <Dot category={e.category} /><span className="truncate">{e.series && '↻ '}{e.title}</span>
             </span>)}
             {events.length > 2 && <span className="calendar-more hidden text-xs text-muted-foreground lg:block">+{events.length - 2} más</span>}
             {events.length > 4 && <span className="calendar-extra hidden text-xs text-muted-foreground">+{events.length - 4} más</span>}
@@ -202,7 +225,7 @@ export default function Calendar({ go }) {
         </div>}
       </section>
     </div>}
-    <p className="text-xs text-muted-foreground">Zona horaria · {data.timeZone}</p>
+    <p className="text-xs text-muted-foreground">Zona horaria · {data.timeZone} · Arrastra una cita individual a otro día para moverla.</p>
     {editing && <CalendarEditor event={editing} categories={categories} zone={data.timeZone} onClose={() => setEditing(null)} onChange={changed} />}
   </div>;
 }

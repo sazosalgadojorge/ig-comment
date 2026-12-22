@@ -1,3 +1,6 @@
+import Templates from './Templates';
+import { usePreference } from './preferences';
+import { Views, useColumns, selectClass } from './Views';
 import { useEffect, useState } from 'react';
 import { FlowStep } from '@/components/workspace';
 import { MessagePreview } from '@/components/MessagePreview';
@@ -195,6 +198,7 @@ function Replies({ data, webhook, mock, onChange, onReload }) {
                         <Label htmlFor="reply-keywords">Palabras clave (opcional)</Label>
                         <Input id="reply-keywords" value={c.reply.keywords} placeholder="Ej. link, info" onChange={(e) => kind('reply', { keywords: e.target.value })} />
                       </div>}
+                      <Templates group="stories" value={c[k].templates} apply={(templates) => kind(k, { templates })} disabled={busy} />
                       <Variants list={c[k].templates.length ? c[k].templates : ['']} placeholder="Escribe tu mensaje…" onChange={(templates) => kind(k, { templates })} />
                     </div>
                   )}
@@ -295,6 +299,12 @@ function Replies({ data, webhook, mock, onChange, onReload }) {
 }
 
 function Insights({ data, onChange }) {
+  const cols = useColumns('stories', [null, 'Alcance', 'Vistas', 'Salieron', 'Siguiente', 'Volvieron', 'Respuestas', 'Compartida', 'Perfil', 'Seguidores', 'Conversión']);
+  const [sort, setSort] = usePreference('stories.sort', 'timestamp');
+  const conversion = (s) => s.metrics?.reach && s.metrics.follows != null ? s.metrics.follows * 100 / s.metrics.reach : null;
+  const value = (s) => sort === 'conversion' ? conversion(s) : s.metrics?.[sort];
+  const stories = [...data.stories];
+  if (sort !== 'timestamp') stories.sort((a, b) => (value(b) ?? -1) - (value(a) ?? -1));
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
 
@@ -331,10 +341,18 @@ function Insights({ data, onChange }) {
           {data.lastRun && <span className="text-sm text-muted-foreground">Última vez: {date(data.lastRun)}</span>}
         </div>
 
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          Conversión a seguidores · Seguidores atribuidos a la historia ÷ alcance
+          <Views name="stories" control={cols.control}>
+            <select className={selectClass} value={sort} aria-label="Ordenar historias" onChange={(e) => setSort(e.target.value)}>
+              <option value="timestamp">Fecha</option><option value="reach">Alcance</option><option value="conversion">Mayor conversión</option>
+            </select>
+          </Views>
+        </div>
         {data.stories.length === 0
           ? <p className="m-0 text-sm text-muted-foreground">{data.enabled ? 'No hay historias guardadas todavía. Sube una y vuelve en un rato.' : 'Enciende la captura para empezar a guardar las métricas de tus historias.'}</p>
           : (
-            <Table>
+            <Table className={cols.className}>
               <TableHeader>
                 <TableRow>
                   <TableHead>Historia</TableHead>
@@ -347,10 +365,11 @@ function Insights({ data, onChange }) {
                   <TableHead className="text-right">Compartida</TableHead>
                   <TableHead className="text-right" title="Visitas a tu perfil desde la historia">Perfil</TableHead>
                   <TableHead className="text-right" title="Te siguieron desde la historia">Seguidores</TableHead>
+                  <TableHead className="text-right">Conversión</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {data.stories.map((s) => (
+                {stories.map((s) => (
                   <TableRow key={s.id}>
                     <TableCell>
                       {s.permalink ? <a href={s.permalink} target="_blank" rel="noreferrer" className="font-medium hover:underline">{date(s.timestamp)}</a> : date(s.timestamp)}
@@ -366,6 +385,7 @@ function Insights({ data, onChange }) {
                     <TableCell className="text-right">{fmt(s.metrics?.shares)}</TableCell>
                     <TableCell className="text-right">{fmt(s.metrics?.profile_visits)}</TableCell>
                     <TableCell className="text-right">{fmt(s.metrics?.follows)}</TableCell>
+                    <TableCell className="text-right">{conversion(s) == null ? '—' : conversion(s).toFixed(2) + ' %'}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

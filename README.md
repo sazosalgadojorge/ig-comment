@@ -7,6 +7,14 @@ App local para enviar **una respuesta privada (DM) con un enlace** a quienes com
 - `server/`: Node + Express. Guarda el token en `.env` y es el único que habla con Meta. Escucha solo en `127.0.0.1`.
 - `web/`: React + Vite. Elegir la publicación, revisar comentarios, escribir el mensaje y enviar con progreso.
 
+## Trabajo diario
+
+- Usa **⌘ K** o **Ctrl K** para encontrar secciones, contactos, eventos, publicaciones y descargas. Al final de la lista puedes consultar más publicaciones de Instagram.
+- **Mi día** usa la zona del calendario. La campana se actualiza dentro de la aplicación cada minuto y al volver a la ventana. Incluye avisos para mañana, recordatorios, seguimientos y errores. No se envían correos ni notificaciones externas.
+- Arrastra una cita individual a otro día en la cuadrícula. Las series se editan completas. Una serie mensual omite los meses sin ese día. Las publicaciones se mueven desde **Programadas**. Duplicar una de Instagram crea una copia sin activar respuestas. Para TikTok hay que confirmar la privacidad en un nuevo envío.
+- **Vista** permite elegir columnas y orden. En Networking y Fans también puedes guardar filtros con nombre. Las preferencias, lecturas y plantillas se guardan en el navegador. Los borradores y la biblioteca usan IndexedDB en ese mismo navegador. Cerrar sesión conserva esos datos locales. Borrar los datos del sitio los elimina.
+- Los contactos, las conversaciones y el calendario se guardan en el servidor. Las estadísticas diarias de las páginas de descarga se registran en UTC a partir de la actualización, hasta 366 días con actividad. El total histórico se conserva.
+
 ## Cómo está ordenada la app
 
 Una barra lateral (abajo en el celular) agrupa todo por objetivo. La pantalla va en la dirección (`#/publicar`), así recargar o el botón Atrás no te devuelven al inicio.

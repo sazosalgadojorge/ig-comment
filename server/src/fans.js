@@ -121,6 +121,7 @@ export function commentersFromLog(log) {
     const u = String(e.username).toLowerCase();
     const c = byUser.get(u) || { instagram: u, comments: 0, reels: new Set(), lastSeen: '' };
     c.comments++;
+    if (e.at && (!c.firstSeen || e.at < c.firstSeen)) c.firstSeen = e.at;
     if (e.mediaId) c.reels.add(e.mediaId);
     if (e.at && e.at > c.lastSeen) c.lastSeen = e.at;
     byUser.set(u, c);
@@ -143,14 +144,14 @@ export async function listFans() {
       downloads: f.downloads || [],
       comments: c?.comments || 0,
       reels: c?.reels.size || 0,
-      firstSeen: f.firstSeen,
+      firstSeen: [f.firstSeen, c?.firstSeen].filter(Boolean).sort()[0] || '',
       lastSeen: [f.lastSeen, c?.lastSeen].filter(Boolean).sort().at(-1) || '',
       consentAt: f.consentAt || '',
       source: c ? 'both' : 'download',
     };
   });
   for (const c of commenters.values()) {
-    rows.push({ id: '', email: '', instagram: c.instagram, soundcloud: '', downloads: [], comments: c.comments, reels: c.reels.size, firstSeen: '', lastSeen: c.lastSeen, consentAt: '', source: 'instagram' });
+    rows.push({ id: '', email: '', instagram: c.instagram, soundcloud: '', downloads: [], comments: c.comments, reels: c.reels.size, firstSeen: c.firstSeen || '', lastSeen: c.lastSeen, consentAt: '', source: 'instagram' });
   }
   return rows.sort((a, b) => (b.lastSeen || '').localeCompare(a.lastSeen || ''));
 }

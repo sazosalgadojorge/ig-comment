@@ -6,6 +6,8 @@
 @import "tw-animate-css";
 @import "./flashreply.css";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme inline {
   --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-serif: ui-serif, 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Times New Roman', serif;
@@ -180,3 +182,16 @@
   #reels :is(th, td):first-child { padding-left: 1rem; }
   #reels th:last-child { padding-right: 1rem; }
 }
+
+/* Columnas opcionales de las tablas personalizables. */
+table.omit-1 > :is(thead, tbody) > tr > :nth-child(1),
+table.omit-2 > :is(thead, tbody) > tr > :nth-child(2),
+table.omit-3 > :is(thead, tbody) > tr > :nth-child(3),
+table.omit-4 > :is(thead, tbody) > tr > :nth-child(4),
+table.omit-5 > :is(thead, tbody) > tr > :nth-child(5),
+table.omit-6 > :is(thead, tbody) > tr > :nth-child(6),
+table.omit-7 > :is(thead, tbody) > tr > :nth-child(7),
+table.omit-8 > :is(thead, tbody) > tr > :nth-child(8),
+table.omit-9 > :is(thead, tbody) > tr > :nth-child(9),
+table.omit-11 > :is(thead, tbody) > tr > :nth-child(11),
+table.omit-10 > :is(thead, tbody) > tr > :nth-child(10) { display: none; }

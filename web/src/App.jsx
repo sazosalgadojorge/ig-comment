@@ -1,12 +1,10 @@
+import Templates from './Templates';
+import { useWorkspace, WorkspaceTools } from './Workspace';
+import { Views, useColumns, selectClass } from './Views';
+import { usePreference } from './preferences';
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
-import Reposts from './Reposts.jsx';
-import Downloads from './Downloads.jsx';
-import Compare from './Compare.jsx';
-import Stories from './Stories.jsx';
-import Publish from './Publish.jsx';
 import Home from './Home.jsx';
-import Settings from './Settings.jsx';
 import { AppSidebar, BottomNav, SubNav } from './Nav.jsx';
 import { SidebarProvider, SidebarInset, SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
@@ -36,6 +34,12 @@ import { useIsMobile } from '@/hooks/use-mobile';
 
 // Las métricas llevan los gráficos (recharts): se cargan aparte, al abrir esa pantalla.
 const AccountMetrics = lazy(() => import('./AccountMetrics.jsx'));
+const Downloads = lazy(() => import('./Downloads.jsx'));
+const Publish = lazy(() => import('./Publish.jsx'));
+const Compare = lazy(() => import('./Compare.jsx'));
+const Reposts = lazy(() => import('./Reposts.jsx'));
+const Stories = lazy(() => import('./Stories.jsx'));
+const Settings = lazy(() => import('./Settings.jsx'));
 const Calendar = lazy(() => import('./Calendar.jsx'));
 const Networking = lazy(() => import('./Networking.jsx'));
 
@@ -208,11 +212,15 @@ function Thumb({ m, onError }) {
 // Pantalla de inicio: tabla con los reels con automático (primero los activos) y los configurados.
 // Usa la ficha guardada de cada reel, así no hace falta pedirle el listado a Meta al entrar.
 function ReelsTable({ ids, reels, autos, mediaById, stopping, disabled, onConfigure, onOpen, onStop, onStopAll, onForget, onThumbError }) {
+  const columns = useColumns('reels', [null, 'Automático', 'Próxima revisión', 'Respuestas']);
+  const [sort, setSort] = usePreference('reels.sort', 'active');
   if (!ids.length) return null;
   const autoOf = (id) => autos.find((a) => a.mediaId === id);
   const running = (id) => autoOf(id)?.status === 'running';
   const active = ids.filter(running);
   const sorted = [...active, ...ids.filter((id) => !running(id))];
+  if (sort === 'sent') sorted.sort((a, b) => (autoOf(b)?.sent || 0) - (autoOf(a)?.sent || 0));
+  if (sort === 'name') sorted.sort((a, b) => (mediaById(a)?.caption || '').localeCompare(mediaById(b)?.caption || '', 'es'));
   return (
     <section id="reels" aria-labelledby="reels-title" className="@container/reels my-6">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -221,6 +229,11 @@ function ReelsTable({ ids, reels, autos, mediaById, stopping, disabled, onConfig
           <Badge variant="secondary" className="min-w-6 tabular-nums">{ids.length}</Badge>
         </h2>
         <div className="flex items-center gap-2">
+          <Views name="reels" control={columns.control}>
+            <select value={sort} onChange={(e) => setSort(e.target.value)} className={selectClass} aria-label="Orden de reels">
+              <option value="active">Activos primero</option><option value="sent">Más respuestas</option><option value="name">Texto A–Z</option>
+            </select>
+          </Views>
           {active.length > 1 && (
             <ActionsMenu label="Acciones de todos los reels" disabled={Boolean(stopping)}>
               <DropdownMenuItem onSelect={onStopAll}><Square />Detener todos</DropdownMenuItem>
@@ -229,7 +242,7 @@ function ReelsTable({ ids, reels, autos, mediaById, stopping, disabled, onConfig
           <Button size="sm" onClick={onConfigure} disabled={disabled}><Plus />Configurar reel</Button>
         </div>
       </div>
-      <Table aria-labelledby="reels-title" className="max-sm:block sm:table-fixed">
+      <Table aria-labelledby="reels-title" className={cn('max-sm:block sm:table-fixed', columns.className)}>
         <TableHeader className="max-sm:sr-only">
           <TableRow>
             <TableHead>
@@ -474,6 +487,7 @@ export default function App({ onLogout }) {
   const [notice, setNotice] = useState('');
   const [reloading, setReloading] = useState(false);
   const [saveState, setSaveState] = useState('');
+  const [target, setTarget] = useState(null);
   const [screen, setScreen] = useState(() => screenFromHash(window.location.hash));
   const [mini, setMini] = useState(() => { try { return localStorage.getItem('nav-mini') === '1'; } catch { return false; } });
   const [view, setView] = useState('home'); // 'home': tus reels · 'reel': el reel abierto
@@ -495,6 +509,7 @@ export default function App({ onLogout }) {
     const onHash = () => {
       const next = screenFromHash(window.location.hash);
       if (next === 'dms') setView('home');
+      setTarget(null);
       setScreen(next);
       window.scrollTo(0, 0);
     };
@@ -912,9 +927,19 @@ export default function App({ onLogout }) {
   const viewingJob = screen === 'dms' && view === 'reel' && !automatic;
   const hasReels = Object.keys(reels).length > 0 || autos.length > 0;
 
+  const workspace = useWorkspace(screen, autos, !booting && !me);
+  function jump({ screen, target }) {
+    go(screen);
+    if (screen === 'dms' && target?.id) {
+      if (target.media) setMedia((prev) => prev.some((p) => p.id === target.id) ? prev : [...prev, target.media]);
+      openReel(target.id);
+    } else if (target) setTarget({ ...target, key: Date.now() });
+  }
+
   // Entrar por el menú siempre abre la lista de reels.
   function go(id, { pick = false } = {}) {
     if (id === 'dms') setView('home');
+    setTarget(null);
     setScreen(id);
     if (window.location.hash !== hashFor(id)) window.history.pushState(null, '', hashFor(id));
     window.scrollTo(0, 0);
@@ -942,15 +967,16 @@ export default function App({ onLogout }) {
           <SidebarTrigger className="hidden text-muted-foreground md:inline-flex" aria-label={mini ? 'Mostrar el menú completo' : 'Achicar el menú'} />
           <h1 className="text-2xl font-semibold tracking-tight">{SCREENS[screen]}</h1>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          {status?.mock && <Badge variant="secondary" title="No se llama a Meta ni se envía nada."><FlaskConical />Modo simulación</Badge>}
+        <div className="flex flex-wrap items-center gap-1 sm:gap-3">
+          <WorkspaceTools workspace={workspace} jump={jump} reels={reels} media={media} />
+          {status?.mock && <Badge variant="secondary" title="No se llama a Meta ni se envía nada."><FlaskConical /><span className="max-sm:sr-only">Modo simulación</span></Badge>}
           {screen === 'dms' && view === 'reel' && saveState && (
             <span role="status" className={cn('flex items-center gap-1 text-xs text-muted-foreground', saveState === 'error' && 'text-destructive')}>
               {saveState === 'saved' && <Check className="size-3.5" />}
               {{ saving: 'Guardando…', saved: 'Guardado', error: 'No se pudo guardar' }[saveState]}
             </span>
           )}
-          {screen === 'inicio' && me && <span className="text-sm text-muted-foreground">@{me.username}</span>}
+          {screen === 'inicio' && me && <span className="hidden text-sm text-muted-foreground sm:inline">@{me.username}</span>}
         </div>
       </header>
       <SubNav screen={screen} go={go} />
@@ -971,15 +997,16 @@ export default function App({ onLogout }) {
 
       {screen === 'inicio' && (booting
         ? <Spinner />
-        : <Home autos={autos} mediaById={mediaById} schedule={schedule} go={go} busy={busy} onOpen={(id) => { go('dms'); openReel(id); }} />)}
+        : <Home workspace={workspace} jump={jump} autos={autos} mediaById={mediaById} schedule={schedule} go={go} busy={busy} onOpen={(id) => { go('dms'); openReel(id); }} />)}
+      <Suspense fallback={<Spinner />}>
       {screen === 'historias' && <Stories part="replies" />}
       {screen === 'publicar' && <Publish me={me} part="new" />}
-      {screen === 'calendario' && <Suspense fallback={<Spinner />}><Calendar go={go} /></Suspense>}
-      {screen === 'networking' && <Suspense fallback={<Spinner />}><Networking /></Suspense>}
-      {screen === 'programadas' && <Publish me={me} part="scheduled" />}
+      {screen === 'calendario' && <Calendar key={target?.key} target={target} go={go} />}
+      {screen === 'networking' && <Networking key={target?.key} target={target} />}
+      {screen === 'programadas' && <Publish target={target} me={me} part="scheduled" />}
       {screen === 'resubir' && <Reposts part="repost" />}
-      {screen === 'descargas' && <Downloads part="pages" />}
-      {screen === 'cuenta' && <Suspense fallback={<Spinner />}><AccountMetrics /></Suspense>}
+      {screen === 'descargas' && <Downloads target={target} part="pages" />}
+      {screen === 'cuenta' && <AccountMetrics />}
       {screen === 'publicaciones' && (
         <>
           <p className="mt-4 mb-0 text-sm text-muted-foreground">Lo que lograron tus resubidas y tus historias.</p>
@@ -993,6 +1020,7 @@ export default function App({ onLogout }) {
         <Settings me={me} status={status} onExport={exportLog} onBackup={backupLog} onImport={importLog} onLogout={onLogout} />
       )}
 
+      </Suspense>
       {screen === 'dms' && (
       <>
       {picking && (
@@ -1082,6 +1110,13 @@ export default function App({ onLogout }) {
               {automatic && auto?.error && <ErrorAlert className="mb-4" title="El automático se detuvo">{auto.error}</ErrorAlert>}
               <div className="delivery-layout">
                 <div className="grid min-w-0 gap-6">
+                  <Templates group="dm" disabled={busy || autoRunning} value={Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, prefs[k]]))}
+                    sources={Object.keys(reels).filter((id) => id !== mediaId).map((id) => ({ name: mediaById(id)?.caption || 'Reel ' + id, value: prefsFor(id) }))}
+                    apply={(values) => {
+                      edited.current = true;
+                      setPrefs(Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, values[k] ?? DEFAULTS[k]])));
+                      setDryRun(true); setSelected(new Set());
+                    }} />
                   <CommentFilter automatic={automatic} prefs={prefs} setPref={setPref} busy={busy} />
                   <ResponseEditor prefs={prefs} setPref={setPref} setMode={setMode} busy={busy} reloading={reloading} replyOnly={replyOnly} />
                   {!automatic && (reloading && !commentsLoaded ? <CommentsSkeleton hint="Buscando comentarios disponibles…" /> : (

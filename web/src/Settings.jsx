@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from './api.js';
+import { api, call } from './api.js';
 import { Setup } from './Stories.jsx';
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -9,6 +9,13 @@ import { ErrorAlert } from '@/components/notice';
 // Ajustes: conexión con Meta, registro de envíos (exportar y respaldo) y cerrar sesión. Antes estaban repartidos
 // entre el menú «Registro» del encabezado y la pestaña Historias.
 export default function Settings({ me, status, onExport, onBackup, onImport, onLogout }) {
+  const [storage, setStorage] = useState(null);
+  const [tiktok, setTiktok] = useState('Consultando…');
+  const mb = (bytes) => (bytes / 1048576).toLocaleString('es-CL', { maximumFractionDigits: 2 }) + ' MB';
+  useEffect(() => {
+    call('/storage').then(setStorage).catch((e) => setError(e.message));
+    api.tiktokStatus().then((t) => setTiktok(t.error ? 'Revisar conexión' : t.simulated ? 'Simulación' : t.connected ? 'Conectado' : t.configured ? 'Sin conectar' : 'Sin configurar')).catch(() => setTiktok('No disponible'));
+  }, []);
   const [stories, setStories] = useState(null);
   const [error, setError] = useState('');
   const load = () => api.stories().then(setStories).catch((e) => setError(e.message));
@@ -31,6 +38,17 @@ export default function Settings({ me, status, onExport, onBackup, onImport, onL
           </div>
           <ErrorAlert>{error}</ErrorAlert>
           {stories && <Setup webhook={stories.webhook} lastWebhookAt={stories.replies?.lastWebhookAt} onSubscribed={load} />}
+        </CardContent>
+      </Card>
+
+      <Card className="page-section">
+        <CardHeader>
+          <CardTitle>Integraciones y almacenamiento</CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-3 text-sm sm:grid-cols-2">
+          <p>TikTok · {tiktok}</p><p>SoundCloud · {storage ? storage.soundcloud ? 'Configurado' : 'Sin configurar' : '—'}</p>
+          <p>Datos y archivos locales · {storage ? mb(storage.disk) : '—'}</p>
+          <p>Descargas vinculadas en R2 · {storage ? mb(storage.remote) : '—'}</p>
         </CardContent>
       </Card>
 

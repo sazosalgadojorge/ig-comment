@@ -1,3 +1,4 @@
+import { usePreference } from './preferences';
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { bestHours, countryShares, EUROPE, pct, sum } from './accountMetricsData.js';
@@ -271,7 +272,7 @@ export function MetricsView({ data }) {
 }
 
 export default function AccountMetrics() {
-  const [days, setDays] = useState(28);
+  const [days, setDays] = usePreference('account.days', 28);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);

@@ -32,6 +32,7 @@ export async function call(path, options) {
     window.dispatchEvent(new Event('auth-required')); // la sesión venció
   }
   if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+  if (options?.method && /^\/(contacts|calendar|publish|gates)(\/|$)/.test(path)) window.dispatchEvent(new Event('workspace-refresh'));
   return data;
 }
 

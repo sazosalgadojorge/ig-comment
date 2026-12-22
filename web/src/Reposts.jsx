@@ -1,3 +1,5 @@
+import { Views, useColumns, selectClass } from './Views';
+import { usePreference } from './preferences';
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import { ArrowDown, ArrowUp, X } from 'lucide-react';
@@ -26,8 +28,18 @@ const fmt = (n) => (n == null ? '—' : Number(n).toLocaleString());
 const date = (iso) => (iso ? new Date(iso).toLocaleString() : '—');
 
 function MetricsTable({ metrics, rows }) {
-  return (
-    <Table>
+  const cols = useColumns('repostMetrics', [null, ...metrics.map((m) => METRIC_NAMES[m] || m)]);
+  const [sort, setSort] = usePreference('repostMetrics.sort', '');
+  const ordered = [...rows];
+  if (metrics.includes(sort)) ordered.sort((a, b) => Number(!!a.total) - Number(!!b.total) || (b.values?.[sort] ?? -1) - (a.values?.[sort] ?? -1));
+  return (<>
+    <Views name="repostMetrics" control={cols.control}>
+      <select className={selectClass} value={sort} aria-label="Ordenar métricas" onChange={(e) => setSort(e.target.value)}>
+        <option value="">Orden original</option>
+        {metrics.map((m) => <option key={m} value={m}>{METRIC_NAMES[m] || m}</option>)}
+      </select>
+    </Views>
+    <Table className={cols.className}>
       <TableHeader>
         <TableRow>
           <TableHead><span className="sr-only">Publicación</span></TableHead>
@@ -35,7 +47,7 @@ function MetricsTable({ metrics, rows }) {
         </TableRow>
       </TableHeader>
       <TableBody>
-        {rows.map((r) => (
+        {ordered.map((r) => (
           <TableRow key={r.key} className={r.total ? 'font-medium' : undefined}>
             <TableCell>
               {r.link ? <a href={r.link} target="_blank" rel="noreferrer" className="hover:underline">{r.label}</a> : r.label}
@@ -45,7 +57,7 @@ function MetricsTable({ metrics, rows }) {
           </TableRow>
         ))}
       </TableBody>
-    </Table>
+    </Table></>
   );
 }
 
@@ -228,6 +240,8 @@ function Schedule({ reels, repostIds, onRan }) {
 // Resubir un reel propio como reel de prueba y ver cuánto suman las resubidas.
 // part: 'repost' (resubir, resubida diaria e historial), 'metrics' (cuánto suman) o nada (todo, como antes).
 export default function Reposts({ part }) {
+  const historyCols = useColumns('reposts', [null, 'Estado', 'Descripción']);
+  const [reverse, setReverse] = usePreference('reposts.reverse', false);
   const [reels, setReels] = useState([]);
   const [data, setData] = useState(null);
   const [metrics, setMetrics] = useState(null);
@@ -473,7 +487,10 @@ export default function Reposts({ part }) {
         <Card className="page-section my-4">
           <CardHeader><CardTitle>Historial de resubidas</CardTitle></CardHeader>
           <CardContent>
-            <Table>
+            <Views name="reposts" control={historyCols.control}>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={reverse} onChange={() => setReverse(!reverse)} />Invertir orden</label>
+            </Views>
+            <Table className={historyCols.className}>
               <TableHeader>
                 <TableRow>
                   <TableHead>Fecha</TableHead>
@@ -482,7 +499,7 @@ export default function Reposts({ part }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {data.entries.map((e) => (
+                {(reverse ? [...data.entries].reverse() : data.entries).map((e) => (
                   <TableRow key={e.key}>
                     <TableCell className="align-top">{date(e.at)}</TableCell>
                     <TableCell className="align-top">

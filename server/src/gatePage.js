@@ -96,6 +96,12 @@ export function renderGatePage(gate, { nonce, error = '', values = {}, base = ''
   const panelCount = 1 + Number(hasSteps) + Number(askEmail);
   const player = gate.showPlayer ? playerUrl(gate.soundcloudUrl) : '';
   const prompt = (steps.includes('comment') && gate.commentPrompt) || 'Si te gustó el tema, puedes apoyarlo en SoundCloud.';
+  const accent = /^#[0-9a-f]{6}$/i.test(gate.accent || '') ? gate.accent : '';
+  const luminance = accent && [1, 3, 5].reduce((sum, i, index) => {
+    const v = parseInt(accent.slice(i, i + 2), 16) / 255;
+    return sum + [0.2126, 0.7152, 0.0722][index] * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  }, 0);
+  const custom = accent ? `.primary,.primary:hover,.primary:disabled{background:${accent};color:${luminance > .179 ? '#000' : '#fff'}}.bars .active{background:${accent}}` : '';
   const description = gate.description || (artist ? `Descarga gratis de ${artist}` : 'Descarga gratis');
   const pageUrl = base ? `${base}/${gate.code}` : '';
 
@@ -136,7 +142,7 @@ export function renderGatePage(gate, { nonce, error = '', values = {}, base = ''
 ${gate.artworkUrl ? `<meta property="og:image" content="${esc(gate.artworkUrl)}">` : ''}
 ${pageUrl ? `<meta property="og:url" content="${esc(pageUrl)}">` : ''}
 <link rel="icon" type="image/svg+xml" href="/icon.svg">
-<style nonce="${nonce}">${gateStyle}</style>
+<style nonce="${nonce}">${gateStyle}${custom}</style>
 </head>
 <body>
 ${gate.artworkUrl ? `<div class="backdrop" aria-hidden="true"><img src="${esc(gate.artworkUrl)}" alt="" decoding="async"></div>` : ''}
@@ -182,7 +188,7 @@ ${gate.artworkUrl ? `<div class="backdrop" aria-hidden="true"><img src="${esc(ga
       <h2 tabindex="-1">Tu descarga está lista</h2>
       <p class="lead">Gracias por escuchar. El botón abre el archivo del tema.</p>
       <div class="track">${icon('track')}<span>${esc(gate.title)}</span></div>
-      <button class="primary" type="submit">${icon('download')} Descargar</button>
+      <button class="primary" type="submit">${icon('download')} ${esc(gate.buttonLabel || 'Descargar')}</button>
     </section>`}
     <button class="plain js" id="back" type="button">← Volver</button>
   </form>

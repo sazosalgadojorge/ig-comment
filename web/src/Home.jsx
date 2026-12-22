@@ -1,3 +1,5 @@
+import { Today } from './Workspace';
+import { Chart } from './Views';
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { weekStrip, measureHint, upcoming, fmtNum } from './homeData.js';
@@ -17,15 +19,14 @@ function when(iso, tz) {
 const today = () => new Intl.DateTimeFormat('es-CL', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
 
 // Pantalla de Inicio: los números de la semana arriba y, debajo, qué responder, qué se publica y qué mirar de las métricas.
-export default function Home({ autos, mediaById, schedule, busy, onOpen, go }) {
+export default function Home({ workspace, jump, autos, mediaById, schedule, busy, onOpen, go }) {
   const [insights, setInsights] = useState(null);
   const [insightsError, setInsightsError] = useState('');
-  const [publish, setPublish] = useState(null);
+  const publish = workspace.data;
   const [stories, setStories] = useState(null);
 
   useEffect(() => {
     api.accountInsights(7).then(setInsights).catch((e) => setInsightsError(e.message));
-    api.publishList().then(setPublish).catch(() => setPublish({ scheduled: [] }));
     api.stories().then(setStories).catch(() => {});
   }, []);
 
@@ -40,9 +41,10 @@ export default function Home({ autos, mediaById, schedule, busy, onOpen, go }) {
 
   return (
     <div className="grid min-w-0 gap-9 pt-4">
+      <Today workspace={workspace} jump={jump} />
       <section aria-labelledby="week">
         <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 id="week" className="font-semibold">Últimos 7 días</h2>
+          <h2 id="week" className="font-semibold">Instagram · Últimos 7 días</h2>
           <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => go('cuenta')}>Ver métricas <ArrowUpRight /></Button>
         </div>
         <div className="grid gap-y-4 rounded-xl bg-muted/70 py-5 sm:grid-cols-3 sm:divide-x">
@@ -58,6 +60,10 @@ export default function Home({ autos, mediaById, schedule, busy, onOpen, go }) {
             );
           })}
         </div>
+        {insights && <div className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2">
+          <Chart title="Seguidores nuevos por día" points={insights.followerCount} />
+          <Chart title="Alcance por día" points={insights.dailyReach} />
+        </div>}
         {hint && <p className="mt-3 text-sm text-muted-foreground" title={hint.detail}><strong className="font-medium text-foreground">{hint.big}</strong> {hint.label}.</p>}
         {insightsError && <p className="mt-3 text-sm text-muted-foreground">No se pudieron cargar las métricas. {insightsError}</p>}
         {insights?.missingPermission && <p className="mt-3 text-sm text-muted-foreground">Falta el permiso de métricas. Revisa la conexión en Tu cuenta.</p>}
@@ -91,7 +97,7 @@ export default function Home({ autos, mediaById, schedule, busy, onOpen, go }) {
 
         <section className="min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
-            <h2 className="font-semibold">Próximas publicaciones</h2>
+            <h2 className="font-semibold">Contenido · Próximas publicaciones</h2>
             <Button size="sm" variant="outline" onClick={() => go('publicar')}><Plus />Publicar</Button>
           </div>
           <ul className="divide-y">

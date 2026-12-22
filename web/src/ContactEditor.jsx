@@ -23,8 +23,10 @@ export function Options({ label, options, value, onChange, all }) {
   );
 }
 
-export default function ContactEditor({ contact, onClose, onChange }) {
+export default function ContactEditor({ today, contact, onClose, onChange }) {
   const [draft, setDraft] = useState({ role: roles[0], stage: stages[0], ...contact });
+  const entries = draft.conversations || [];
+  const changeEntry = (i, patch) => set('conversations', entries.map((entry, index) => index === i ? { ...entry, ...patch } : entry));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirm, dialog] = useConfirm();
@@ -67,7 +69,10 @@ export default function ContactEditor({ contact, onClose, onChange }) {
         <form className="flex min-h-0 flex-1 flex-col" onSubmit={(e) => { e.preventDefault(); submit(false); }}>
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
             <fieldset disabled={busy} className="grid min-w-0 gap-5 text-sm font-medium">
+              <label className="flex items-center gap-2"><input type="checkbox" checked={!!draft.favorite} onChange={(e) => set('favorite', e.target.checked)} />★ Favorito</label>
               {input('name', 'Nombre o alias', 'Nombre artístico o profesional')}
+              {input('tags', 'Etiquetas', 'Remix, gira, demo enviada')}
+              {input('photo', 'Foto (URL pública)', 'https://…', 'url')}
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="grid gap-2">Rol<Options label="Rol" options={roles} value={draft.role} onChange={(v) => set('role', v)} /></div>
                 {input('genre', 'Géneros musicales', 'House, reggaetón…')}
@@ -90,6 +95,16 @@ export default function ContactEditor({ contact, onClose, onChange }) {
                   <Textarea className="min-h-24" placeholder="Dónde se conocieron, demos enviadas o próximos pasos…" {...field('notes')} />
                 </label>
               </div>
+              <div className="flex items-center justify-between border-t pt-4">Conversaciones
+                <Button type="button" variant="outline" size="sm" onClick={() => set('conversations', [{ date: today, text: '' }, ...entries])}>Añadir nota</Button>
+              </div>
+              {entries.map((entry, i) => <div key={i} className="grid gap-2">
+                <div className="flex gap-2">
+                  <Input required type="date" aria-label="Fecha de conversación" value={entry.date} onChange={(e) => changeEntry(i, { date: e.target.value })} />
+                  <Button type="button" variant="ghost" aria-label="Quitar nota" onClick={() => set('conversations', entries.filter((_, j) => j !== i))}><Trash2 /></Button>
+                </div>
+                <Textarea required aria-label="Conversación" maxLength={800} placeholder="¿Qué acordaron?" value={entry.text} onChange={(e) => changeEntry(i, { text: e.target.value })} />
+              </div>)}
             </fieldset>
           </div>
           <div className="grid gap-3 border-t p-4">
