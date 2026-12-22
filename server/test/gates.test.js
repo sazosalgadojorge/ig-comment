@@ -297,7 +297,8 @@ test('SoundCloud simulado: hace lo elegido, cuenta lo hecho y vuelve a la descar
   assert.equal(to.searchParams.get('sc'), 'ok');
   assert.equal(to.searchParams.get('done'), 'follow,like', 'sin texto no se comenta; acciones raras se ignoran');
   const html = await (await req(`${to.pathname}${to.search}`)).text();
-  assert.match(html, /Listo: seguiste a Doble S y diste like en SoundCloud/);
+  assert.match(html, /Hecho en SoundCloud: seguir y like\./);
+  assert.ok(!html.includes('sin conectar'), 'al volver ya no dice «sin conectar»');
   assert.ok(html.includes('data-start="last"'));
   const stats = await statsOf(g.id);
   assert.equal(stats.connected, 1);
@@ -364,7 +365,8 @@ test('SoundCloud real: PKCE, token de un uso y llamadas a la API', async () => {
 test('página que exige SoundCloud: sin conectar no hay descarga; con permiso sí', async () => {
   const g = await (await json('/api/gates', 'POST', { ...VALID, slug: 'sc-gate', requireSoundcloud: true })).json();
   const page = await (await req('/d/sc-gate')).text();
-  assert.match(page, /Conectar SoundCloud y desbloquear/);
+  assert.match(page, /Conectar con SoundCloud/);
+  assert.match(page, /para desbloquear la descarga/);
   assert.ok(!page.includes('type="submit">'), 'sin botón de descarga');
   assert.equal((await form('/d/sc-gate/download', {}, '10.0.7.1')).status, 400);
   assert.equal((await req('/d/sc-gate/download')).headers.get('location'), `/${g.code}`);
