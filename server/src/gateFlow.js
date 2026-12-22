@@ -8,7 +8,6 @@ export function initGateFlow() {
   const consent = form.elements.consent;
   const fields = [...form.querySelectorAll('input[type=email], input[type=text]')];
   const email = form.elements.email;
-  const ig = form.elements.instagram;
   const links = [...form.querySelectorAll('a[data-action]')];
   const key = 'fr-gate-' + form.dataset.code;
   let current = 0;
@@ -18,18 +17,27 @@ export function initGateFlow() {
     if (artwork.complete && !artwork.naturalWidth) artwork.remove();
   }
 
+  // «Continuar» del correo se activa solo con un correo válido y la casilla marcada.
+  const needsEmail = form.querySelector('[data-needs-email]');
   function sync() {
-    if (consent) consent.required = fields.some(field => field.value.trim());
+    if (needsEmail) needsEmail.disabled = !(email.value.trim() && email.validity.valid && consent.checked);
   }
-  fields.forEach(field => field.addEventListener('input', () => {
-    if (ig?.dataset.hint && field !== ig && field.value.trim() && !ig.value) {
-      ig.closest('details').open = true;
-      ig.value = ig.dataset.hint;
-      delete ig.dataset.hint;
-    }
-    if (field === ig) delete ig.dataset.hint;
-    sync();
-  }));
+  fields.forEach(field => field.addEventListener('input', sync));
+  if (consent) consent.addEventListener('change', sync);
+
+  // El botón de SoundCloud se activa recién con el comentario escrito (si comentar es parte de lo que se hará).
+  const connectBtn = form.querySelector('[data-connect]');
+  const comment = form.elements.comment;
+  const commentChip = form.querySelector('input[name=do][value=comment]');
+  function syncConnect() {
+    if (!connectBtn || !comment) return;
+    const needed = commentChip ? commentChip.checked : true;
+    comment.required = needed;
+    connectBtn.disabled = needed && !comment.value.trim();
+  }
+  if (comment) comment.addEventListener('input', syncConnect);
+  if (commentChip) commentChip.addEventListener('change', syncConnect);
+  syncConnect();
   sync();
 
   function remember(link) {
@@ -68,13 +76,6 @@ export function initGateFlow() {
   }
   form.querySelectorAll('[data-next]').forEach(b => b.addEventListener('click', advance));
   back.addEventListener('click', () => show(current - 1));
-  const skip = form.querySelector('[data-skip]');
-  if (skip) skip.addEventListener('click', () => {
-    fields.forEach(input => { input.value = ''; });
-    consent.checked = false;
-    sync();
-    show(current + 1);
-  });
   form.addEventListener('invalid', event => {
     if (!event.target.closest('[data-step]')?.hidden) return;
     show(0, false);

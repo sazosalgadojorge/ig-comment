@@ -255,7 +255,7 @@ function GateForm({ initial, soundcloud, storage, onSaved, onCancel }) {
             <legend className="mb-1 text-sm font-medium">Antes de descargar</legend>
             <div className="flex items-start gap-3">
               <Switch id="gate-email" checked={g.askEmail} onCheckedChange={set('askEmail')} />
-              <Label htmlFor="gate-email" className="font-normal leading-snug">Ofrecer dejar correo, Instagram y SoundCloud para avisarle de nuevos remixes (opcional para el fan, con casilla de aceptación)</Label>
+              <Label htmlFor="gate-email" className="font-normal leading-snug">Pedir el correo para descargar (obligatorio para el fan, con casilla de aceptación)</Label>
             </div>
             <div className="flex items-center gap-3">
               <Switch id="gate-player" checked={g.showPlayer} onCheckedChange={set('showPlayer')} />
@@ -370,7 +370,7 @@ function GateCard({ gate, base, justCreated, onEdit, onToggle, onDelete, busy, c
           <p className="m-0 text-sm text-muted-foreground">Las columnas cuentan toques en los botones. Lo hecho al conectar SoundCloud sí queda verificado. Cada persona cuenta una vez cada 30 min.</p>
         </div>
 
-        <CopyField id={`dm-${gate.id}`} label="Enlace para el botón del DM" value={dmUrl} hint="En Comentarios y DMs, activa el botón y pega este enlace. Se completará el usuario de Instagram." />
+        <CopyField id={`dm-${gate.id}`} label="Enlace para el botón del DM" value={dmUrl} hint="En Comentarios y DMs, activa el botón y pega este enlace." />
         <CopyField id={`share-${gate.id}`} label="Enlace para compartir (bio, historias)" value={url} />
       </CardContent>
       <CardFooter className="flex-wrap gap-2">

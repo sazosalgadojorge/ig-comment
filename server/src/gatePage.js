@@ -40,6 +40,8 @@ const paths = {
   track: 'M9 17V5l12-2v12M9 17a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0m12-2a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0',
   download: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
   lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',
+  // Eslabón (conectar la cuenta).
+  connect: 'M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7',
 };
 const icon = key => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[key]}"/></svg>`;
 
@@ -94,12 +96,11 @@ export function renderGatePage(gate, { nonce, error = '', values = {}, base = ''
   const prompt = (steps.includes('comment') && gate.commentPrompt) || 'Si te gustó el tema, puedes apoyarlo en SoundCloud.';
   const description = gate.description || (artist ? `Descarga gratis de ${artist}` : 'Descarga gratis');
   const pageUrl = base ? `${base}/${gate.code}` : '';
-  const filled = Boolean(values.email || values.instagram || values.soundcloud);
 
   const button = (a) =>
     `<a href="${esc(urlFor(a))}" target="_blank" rel="noopener" data-action="${a}"${done.includes(a) ? ' data-opened="true"' : ''}>${icon(a)}<span>${esc(label(a))}</span><small>${done.includes(a) ? 'Hecho' : 'Abrir ↗'}</small></a>`;
   const commentBox = apiSteps.includes('comment')
-    ? `<label>Comentario <span class="muted">(opcional)</span><textarea name="comment" maxlength="300" rows="2" placeholder="${esc(gate.commentPrompt || 'Escribe algo sobre el tema')}">${esc(values.comment)}</textarea></label>`
+    ? `<label>Comentario<textarea name="comment" maxlength="300" rows="2"${required ? ' required' : ''} placeholder="${esc(gate.commentPrompt || 'Escribe algo sobre el tema')}">${esc(values.comment)}</textarea></label>`
     : '';
   const short = (a) => (a === 'follow' && artist ? `Seguir a ${artist}` : SHORT[a]);
   // Al volver: cada acción con su resultado. Antes: la lista (si la página lo exige) o casillas para elegir.
@@ -111,7 +112,7 @@ export function renderGatePage(gate, { nonce, error = '', values = {}, base = ''
     ? `<div class="connect">
         ${required || (returned && !retry) ? `<ul class="todo">${apiSteps.map(item).join('')}</ul>` : `<div class="todo">${apiSteps.map(chip).join('')}</div>`}
         ${returned && !retry ? '' : `${commentBox}
-        <button type="submit" class="${returned ? 'secondary' : 'primary'}" formaction="/${esc(gate.code)}/soundcloud" data-connect>${icon('track')} ${retry ? 'Reintentar en SoundCloud' : required ? 'Conectar con SoundCloud' : 'Hacerlo con SoundCloud'}</button>
+        <button type="submit" class="${returned ? 'secondary' : 'primary'}" formaction="/${esc(gate.code)}/soundcloud" data-connect>${icon('connect')} ${retry ? 'Reintentar en SoundCloud' : required ? 'Conectar con SoundCloud' : 'Hacerlo con SoundCloud'}</button>
         <p class="note">Solo se usa una vez. No guardamos acceso a tu cuenta.</p>`}
       </div>`
     : '';
@@ -135,10 +136,6 @@ ${pageUrl ? `<meta property="og:url" content="${esc(pageUrl)}">` : ''}
 </head>
 <body>
 <main>
-<header class="brand">
-  <span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-  <b>${esc(artist || 'FlashReply')}</b><span class="type">Descarga gratis</span>
-</header>
 <div class="layout">
   <div>
     <div class="info">
@@ -157,16 +154,10 @@ ${pageUrl ? `<meta property="og:url" content="${esc(pageUrl)}">` : ''}
     ${result?.unlock ? `<input type="hidden" name="unlock" value="${esc(result.unlock)}">` : ''}
     ${gate.askEmail ? `<section data-step>
       <h2 tabindex="-1">¿Te aviso del próximo remix?</h2>
-      <p class="lead">Recibe los próximos lanzamientos${artist ? ` de ${esc(artist)}` : ''} en tu correo. Es opcional.</p>
-      <label>Correo electrónico<input type="email" name="email" autocomplete="email" inputmode="email" maxlength="254" placeholder="tu@correo.com" value="${esc(values.email)}"></label>
-      <details${filled || error ? ' open' : ''}>
-        <summary>Añadir Instagram o SoundCloud</summary>
-        <label>Tu Instagram<input type="text" name="instagram" autocomplete="off" autocapitalize="none" maxlength="60" placeholder="${esc(values.igHint || '@usuario')}" value="${esc(values.instagram)}"${values.igHint ? ` data-hint="${esc(values.igHint)}"` : ''}></label>
-        <label>Tu SoundCloud<input type="text" name="soundcloud" autocomplete="off" autocapitalize="none" maxlength="120" placeholder="Usuario o enlace a tu perfil" value="${esc(values.soundcloud)}"></label>
-      </details>
-      <label class="consent"><input type="checkbox" name="consent" value="1"${values.consent ? ' checked' : ''}${filled ? ' required' : ''}><span>${esc(consentText(artist))}</span></label>
-      <button type="button" class="primary js" data-next>Continuar ${icon('next')}</button>
-      <button type="button" class="plain js" data-skip>Continuar sin dejar datos</button>
+      <p class="lead">Deja tu correo para descargar y recibir los próximos lanzamientos${artist ? ` de ${esc(artist)}` : ''}.</p>
+      <label>Correo electrónico<input type="email" name="email" required autocomplete="email" inputmode="email" maxlength="254" placeholder="tu@correo.com" value="${esc(values.email)}"></label>
+      <label class="consent"><input type="checkbox" name="consent" value="1" required${values.consent ? ' checked' : ''}><span>${esc(consentText(artist))}</span></label>
+      <button type="button" class="primary js" data-next data-needs-email>Continuar ${icon('next')}</button>
     </section>` : ''}
     ${hasSteps ? `<section data-step>
       <h2 tabindex="-1">Apoya ${artist ? 'a ' + esc(artist) : 'al artista'}</h2>

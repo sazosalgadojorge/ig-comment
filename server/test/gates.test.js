@@ -38,8 +38,10 @@ after(() => server.close());
 
 const req = (path, opts = {}) => fetch(`${base}${path}`, { redirect: 'manual', ...opts });
 const json = (path, method, body) => req(path, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+// Las páginas piden el correo por defecto: si la prueba no manda uno, va uno de ejemplo con la casilla.
+const withEmail = (fields, ip) => ('email' in fields ? fields : { ...fields, email: `fan-${ip}@ejemplo.cl`, consent: '1' });
 const form = (path, fields, ip = '10.0.0.1') =>
-  req(path, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Forwarded-For': ip }, body: new URLSearchParams(fields).toString() });
+  req(path, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Forwarded-For': ip }, body: new URLSearchParams(withEmail(fields, ip)).toString() });
 
 const VALID = {
   title: 'Polvos Que No Se Olvidan (Doble S Remix)',
@@ -99,7 +101,6 @@ test('el código estable y el enlace antiguo comparten página, clics y descarga
     assert.equal(data.gates.find((item) => item.id === g.id).code, g.code);
     const path = `/${g.code}`;
     const html = await (await req(`${path}?ig=ana.dj`)).text();
-    assert.ok(html.includes('data-hint="@ana.dj"'));
     assert.ok(html.includes(`action="${path}/download"`));
     const old = await (await req('/d/anterior')).text();
     assert.ok(old.includes(`property="og:url" content="${data.base}${path}"`));
@@ -133,12 +134,12 @@ test('página pública: pasos de SoundCloud antes de la descarga, texto escapado
   assert.equal(html.match(/<section data-step>/g).length, 3);
   assert.ok(html.indexOf('name="email"') < html.indexOf('data-action="comment"'));
   assert.ok(html.indexOf('data-action="comment"') < html.indexOf('Descargar</button>'), 'comentar va antes que descargar');
-  assert.match(html, /data-skip>Continuar sin dejar datos/);
+  assert.ok(!html.includes('data-skip'), 'sin botón para omitir');
   assert.ok(html.includes('id="back"'));
   assert.ok(html.includes('href="https://soundcloud.com/doblesmusic"'), 'seguir abre el perfil');
-  assert.ok(html.includes('data-hint="@ana.dj"'), 'el usuario del DM queda listo para el campo de Instagram');
-  assert.ok(!/name="instagram"[^>]*value="@/.test(html), 'pero el campo empieza vacío');
-  assert.ok(!/name="consent"[^>]*required/.test(html), 'y descargar sin datos no pide la casilla');
+  assert.ok(!html.includes('name="instagram"') && !html.includes('name="soundcloud"'), 'el paso 1 solo pide el correo');
+  assert.ok(/name="email" required/.test(html) && /name="consent"[^>]*required/.test(html), 'el correo y la casilla son obligatorios');
+  assert.ok(html.includes('data-needs-email'), '«Continuar» se activa solo con correo y casilla');
   assert.ok(html.includes('w.soundcloud.com/player/?url=https%3A%2F%2Fsoundcloud.com%2Fdoblesmusic%2Fpolvos-remix'));
   assert.ok(!html.includes(VALID.downloadUrl), 'el enlace del archivo no aparece en la página');
   // Sin pasos: solo la descarga, sin numerar.
@@ -148,7 +149,6 @@ test('página pública: pasos de SoundCloud antes de la descarga, texto escapado
   assert.ok(!plain.includes('name="email"'));
   assert.ok(!plain.includes('w.soundcloud.com'));
   assert.equal(plain.match(/<section data-step>/g).length, 1);
-  assert.ok(!plain.includes('data-skip>'));
   // Pausada o inexistente: 404 con página propia.
   await json(`/api/gates/${g.id}`, 'PUT', { ...VALID, slug: 'xss', enabled: false });
   const off = await req('/d/xss');
@@ -176,11 +176,16 @@ test('clics y visitas se cuentan una vez por persona; acciones desconocidas no',
   assert.equal(stats.like, 0);
 });
 
-test('descargar sin dejar datos lleva al archivo y no guarda a nadie', async () => {
+test('si la página pide el correo, sin correo no hay descarga; si no lo pide, se descarga sin datos', async () => {
   const g = await (await json('/api/gates', 'POST', { ...VALID, slug: 'sin-datos' })).json();
-  const res = await form('/d/sin-datos/download', {}, '10.0.1.1');
-  assert.equal(res.status, 303);
-  assert.equal(res.headers.get('location'), VALID.downloadUrl);
+  const res = await form('/d/sin-datos/download', { email: '' }, '10.0.1.1');
+  assert.equal(res.status, 400);
+  assert.match(await res.text(), /Escribe tu correo/);
+  assert.equal((await req('/d/sin-datos/download')).headers.get('location'), `/${g.code}`, 'el acceso directo vuelve a la página');
+  await json(`/api/gates/${g.id}`, 'PUT', { ...VALID, slug: 'sin-datos', askEmail: false });
+  const free = await form('/d/sin-datos/download', { email: '' }, '10.0.1.1');
+  assert.equal(free.status, 303);
+  assert.equal(free.headers.get('location'), VALID.downloadUrl);
   const get = await req('/d/sin-datos/download', { headers: { 'X-Forwarded-For': '10.0.1.2' } });
   assert.equal(get.status, 303);
   const { stats } = (await (await req('/api/gates')).json()).gates.find((x) => x.id === g.id);
@@ -193,13 +198,13 @@ test('datos sin aceptar: vuelve a la página con el aviso y no guarda nada', asy
   const res = await form('/d/consent/download', { email: 'fan@correo.cl' }, '10.0.2.1');
   assert.equal(res.status, 400);
   const html = await res.text();
-  assert.match(html, /marca la casilla/);
+  assert.match(html, /Marca la casilla/);
   assert.ok(html.includes('value="fan@correo.cl"'), 'no se pierde lo escrito');
   const bad = await form('/d/consent/download', { email: 'no-es-correo', consent: '1' }, '10.0.2.1');
   assert.equal(bad.status, 400);
   assert.match(await bad.text(), /correo no parece válido/);
   const list = await (await req('/api/fans')).json();
-  assert.ok(!list.fans.some((f) => f.email));
+  assert.ok(!list.fans.some((f) => f.email === 'fan@correo.cl' || f.email === 'no-es-correo'));
 });
 
 test('con aceptación se guarda el fan, se une con quien comentó y no se duplica', async () => {
@@ -281,21 +286,25 @@ test('datos del tema desde SoundCloud (oEmbed simulado)', async () => {
 const sc = await import('../src/soundcloud.js');
 const statsOf = async (id) => (await (await req('/api/gates')).json()).gates.find((x) => x.id === id).stats;
 const formMulti = (path, pairs, ip) =>
-  req(path, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Forwarded-For': ip }, body: new URLSearchParams(pairs).toString() });
+  req(path, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Forwarded-For': ip }, body: new URLSearchParams([...pairs, ['email', `fan-${ip}@ejemplo.cl`], ['consent', '1']]).toString() });
 
 test('SoundCloud simulado: hace lo elegido, cuenta lo hecho y vuelve a la descarga', async () => {
   const g = await (await json('/api/gates', 'POST', { ...VALID, slug: 'sc-sim' })).json();
   const page = await (await req('/d/sc-sim')).text();
   assert.match(page, /Hacerlo con SoundCloud/);
   assert.ok(page.includes(`formaction="/${g.code}/soundcloud"`));
-  const start = await formMulti('/d/sc-sim/soundcloud', [['do', 'like'], ['do', 'follow'], ['do', 'hack'], ['do', 'comment'], ['comment', '']], '10.0.5.1');
+  // Comentar sin escribir nada: aviso, sin ir a SoundCloud.
+  const empty = await formMulti('/d/sc-sim/soundcloud', [['do', 'like'], ['do', 'comment'], ['comment', '  ']], '10.0.5.1');
+  assert.equal(empty.status, 400);
+  assert.match(await empty.text(), /Escribe tu comentario/);
+  const start = await formMulti('/d/sc-sim/soundcloud', [['do', 'like'], ['do', 'follow'], ['do', 'hack']], '10.0.5.1');
   assert.equal(start.status, 303);
   const back = await req(start.headers.get('location'));
   assert.equal(back.status, 303);
   const to = new URL(back.headers.get('location'), base);
   assert.equal(to.pathname, `/${g.code}`);
   assert.equal(to.searchParams.get('sc'), 'ok');
-  assert.equal(to.searchParams.get('done'), 'follow,like', 'sin texto no se comenta; acciones raras se ignoran');
+  assert.equal(to.searchParams.get('done'), 'follow,like', 'acciones raras se ignoran');
   const html = await (await req(`${to.pathname}${to.search}`)).text();
   assert.match(html, /Hecho en SoundCloud: seguir y like\./);
   assert.ok(!html.includes('sin conectar'), 'al volver ya no dice «sin conectar»');
@@ -371,10 +380,12 @@ test('página que exige SoundCloud: sin conectar no hay descarga; con permiso s�
   assert.equal((await form('/d/sc-gate/download', {}, '10.0.7.1')).status, 400);
   assert.equal((await req('/d/sc-gate/download')).headers.get('location'), `/${g.code}`);
   assert.equal((await form('/d/sc-gate/download', { unlock: `${Date.now() + 1000}.falso` }, '10.0.7.1')).status, 400);
+  assert.ok(/<textarea name="comment"[^>]* required/.test(page), 'el comentario es obligatorio');
+  assert.equal((await formMulti('/d/sc-gate/soundcloud', [], '10.0.7.1')).status, 400, 'sin comentario no conecta');
   // Exige todos los pasos activos, aunque el formulario no mande ninguno.
-  const start = await formMulti('/d/sc-gate/soundcloud', [], '10.0.7.1');
+  const start = await formMulti('/d/sc-gate/soundcloud', [['comment', '¡Temazo!']], '10.0.7.1');
   const to = new URL((await req(start.headers.get('location'))).headers.get('location'), base);
-  assert.equal(to.searchParams.get('done'), 'follow,like,repost');
+  assert.equal(to.searchParams.get('done'), 'follow,like,repost,comment');
   const unlocked = await (await req(`${to.pathname}${to.search}`)).text();
   assert.match(unlocked, /Tu descarga está lista/);
   const ok = await form('/d/sc-gate/download', { unlock: to.searchParams.get('unlock') }, '10.0.7.1');

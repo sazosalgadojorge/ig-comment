@@ -101,15 +101,12 @@ export function mountGates(app) {
     if (!gate) return;
     if (firstTime(req, `${gate.id}:visit`)) countStat(gate.id, 'visits').catch(() => {});
     const nonce = newNonce();
-    // ?ig=usuario: lo agrega el botón del DM ({username}). Se ofrece para rellenar el campo de Instagram
-    // cuando la persona deja sus datos; nunca se guarda si no lo envía y acepta.
-    const ig = field(req.query.ig, 60).replace(/^@/, '');
     // ?sc=…: regreso desde SoundCloud (ver /soundcloud/callback). Solo cambia lo que se muestra;
     // la descarga se desbloquea con el permiso firmado de ?unlock=.
     const status = ['ok', 'cancelado', 'error'].includes(req.query.sc) ? req.query.sc : '';
     const opts = pageOptions(req, gate);
     const result = status && { status, done: actionList(req.query.done), failed: actionList(req.query.failed), unlock: opts.locked ? '' : field(req.query.unlock, 100) };
-    sendPage(res, 200, renderGatePage(gate, { nonce, ...opts, result, values: { igHint: /^[\w.]{1,30}$/.test(ig) ? `@${ig}` : '' } }), nonce);
+    sendPage(res, 200, renderGatePage(gate, { nonce, ...opts, result }), nonce);
   }));
 
   pub.post(paths('/click/:action'), wrap(async (req, res) => {
@@ -123,7 +120,8 @@ export function mountGates(app) {
   pub.get(paths('/download'), wrap(async (req, res) => {
     const gate = await openGate(req, res);
     if (!gate) return;
-    if (isLocked(gate, req.query.unlock)) return res.redirect(303, `/${gate.code}`);
+    // Sin formulario no hay correo: si la página lo pide, se vuelve a ella.
+    if (gate.askEmail || isLocked(gate, req.query.unlock)) return res.redirect(303, `/${gate.code}`);
     if (firstTime(req, `${gate.id}:download`)) await countStat(gate.id, 'downloads');
     res.redirect(303, destination(gate));
   }));
@@ -146,8 +144,10 @@ export function mountGates(app) {
 
   // Guarda los datos que dejó el fan (si aceptó). Devuelve un error para mostrar, o nada.
   async function saveSignup(req, gate, values) {
+    // Si la página pide el correo, es obligatorio para descargar (y para conectar SoundCloud).
+    if (gate.askEmail && !values.email) return 'Escribe tu correo y acepta la casilla para continuar.';
     const filled = gate.askEmail && Boolean(values.email || values.instagram || values.soundcloud);
-    if (filled && !values.consent) return 'Para guardar tus datos marca la casilla de aceptación, o deja los campos vacíos para descargar sin dejarlos.';
+    if (filled && !values.consent) return 'Marca la casilla de aceptación para continuar.';
     if (filled && signupAllowed(req)) {
       try {
         const fan = await addSignup({ ...values, consentText: consentText(gate.artist), gate });
@@ -200,6 +200,7 @@ export function mountGates(app) {
     // Si la página lo exige, se hacen todos los pasos activos (como en Droploud); si no, los que eligió.
     const actions = gate.requireSoundcloud ? activeSteps(gate) : sc.pickActions(req.body?.do, activeSteps(gate));
     if (!actions.length && !gate.requireSoundcloud) return renderAgain(req, res, gate, values, 'Elige al menos una acción para hacer en SoundCloud.');
+    if (actions.includes('comment') && !values.comment) return renderAgain(req, res, gate, values, 'Escribe tu comentario para conectar SoundCloud.');
     try {
       res.redirect(303, sc.startConnect({ gate, actions, comment: values.comment, base: publicBase(req) }));
     } catch (e) {
