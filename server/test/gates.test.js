@@ -388,6 +388,9 @@ test('página que exige SoundCloud: sin conectar no hay descarga; con permiso s�
   assert.equal(to.searchParams.get('done'), 'follow,like,repost,comment');
   const unlocked = await (await req(`${to.pathname}${to.search}`)).text();
   assert.match(unlocked, /Tu descarga está lista/);
+  assert.ok(!unlocked.includes('name="email"'), 'al volver no se pide de nuevo el correo (ya lo dejó antes de conectar)');
+  const noEmail = await form('/d/sc-gate/download', { email: '', unlock: to.searchParams.get('unlock') }, '10.0.7.2');
+  assert.equal(noEmail.status, 303, 'con el permiso, descargar no exige otra vez el correo');
   const ok = await form('/d/sc-gate/download', { unlock: to.searchParams.get('unlock') }, '10.0.7.1');
   assert.equal(ok.status, 303);
   assert.equal(ok.headers.get('location'), VALID.downloadUrl);

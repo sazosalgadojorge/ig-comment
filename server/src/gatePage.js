@@ -78,7 +78,7 @@ export const newNonce = () => randomBytes(16).toString('base64');
 
 // `soundcloud`: la conexión con la API está configurada. `locked`: la página exige conectarla y este fan
 // aún no tiene permiso. `result`: el regreso desde SoundCloud ({status, done, failed, unlock}).
-export function renderGatePage(gate, { nonce, error = '', values = {}, base = '', soundcloud = false, locked = false, result = null } = {}) {
+export function renderGatePage(gate, { nonce, error = '', values = {}, base = '', soundcloud = false, locked = false, emailDone = false, result = null } = {}) {
   const artist = gate.artist || '';
   const order = ['comment', 'like', 'repost', 'follow'];
   // Con la API, «Seguir» funciona aunque el enlace sea corto (el artista sale del tema).
@@ -91,7 +91,9 @@ export function renderGatePage(gate, { nonce, error = '', values = {}, base = ''
   const failed = returned ? result.failed : [];
   const urlFor = (a) => (a === 'follow' ? gate.followUrl : gate.soundcloudUrl);
   const label = (a) => (a === 'follow' && artist ? `Seguir a ${artist}` : ACTION_LABELS[a]);
-  const panelCount = 1 + Number(hasSteps) + Number(Boolean(gate.askEmail));
+  // `emailDone`: ya dejó su correo antes de conectar SoundCloud (ver gateRoutes); no se vuelve a pedir.
+  const askEmail = Boolean(gate.askEmail) && !emailDone;
+  const panelCount = 1 + Number(hasSteps) + Number(askEmail);
   const player = gate.showPlayer ? playerUrl(gate.soundcloudUrl) : '';
   const prompt = (steps.includes('comment') && gate.commentPrompt) || 'Si te gustó el tema, puedes apoyarlo en SoundCloud.';
   const description = gate.description || (artist ? `Descarga gratis de ${artist}` : 'Descarga gratis');
@@ -152,7 +154,7 @@ ${pageUrl ? `<meta property="og:url" content="${esc(pageUrl)}">` : ''}
     </div>
     ${error ? `<p class="error" role="alert">${esc(error)}</p>` : resultMessage(result)}
     ${result?.unlock ? `<input type="hidden" name="unlock" value="${esc(result.unlock)}">` : ''}
-    ${gate.askEmail ? `<section data-step>
+    ${askEmail ? `<section data-step>
       <h2 tabindex="-1">¿Te aviso del próximo remix?</h2>
       <p class="lead">Deja tu correo para descargar y recibir los próximos lanzamientos${artist ? ` de ${esc(artist)}` : ''}.</p>
       <label>Correo electrónico<input type="email" name="email" required autocomplete="email" inputmode="email" maxlength="254" placeholder="tu@correo.com" value="${esc(values.email)}"></label>

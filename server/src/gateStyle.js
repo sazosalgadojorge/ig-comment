@@ -10,7 +10,7 @@ ${palette}
 [hidden],form:not(.guided) .js{display:none!important}
 body{margin:0;color:var(--ui-foreground);background:var(--ui-background);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;-webkit-font-smoothing:antialiased}
 main{width:min(100% - 48px,1000px);margin:auto;padding:clamp(32px,8vh,96px) 0 40px}
-.layout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(32px,5vw,64px);align-items:stretch}
+.layout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(32px,5vw,64px);align-items:start}
 .cover{position:relative;aspect-ratio:1;overflow:hidden;background:var(--ui-secondary);border-radius:18px}
 .cover img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}
 .vinyl{position:absolute;inset:5%;border-radius:50%;background:repeating-radial-gradient(circle,#191a1d 0px,#2e3035 1px,#141517 3px)}
@@ -18,8 +18,8 @@ main{width:min(100% - 48px,1000px);margin:auto;padding:clamp(32px,8vh,96px) 0 40
 h1,h2,p{margin:0;overflow-wrap:anywhere}h1,h2{font-size:clamp(24px,2.3vw,32px);line-height:1.13;font-weight:700;letter-spacing:-.035em}
 h1{margin-top:22px}.artist{margin-top:8px;color:var(--ui-muted-foreground);font-size:17px}
 .player{width:100%;height:122px;border:0;border-radius:11px;display:block;margin-top:20px}
-form{background:var(--ui-card);border:1px solid var(--ui-border);border-radius:22px;padding:clamp(22px,3vw,38px);min-width:0;display:flex;flex-direction:column}
-/* En pantallas anchas la tarjeta mide lo mismo que la columna de la carátula: el botón del paso queda abajo. */
+form{background:var(--ui-card);border:1px solid var(--ui-border);border-radius:22px;padding:clamp(22px,3vw,38px);min-width:0;display:flex;flex-direction:column;aspect-ratio:1}
+/* En pantallas anchas la tarjeta es un cuadrado del tamaño de la carátula (crece si el paso trae más) y el botón queda abajo. */
 form.guided section:not([hidden]){flex:1;display:flex;flex-direction:column}
 form.guided section>button:last-child{margin-top:auto}
 form.guided section>:nth-last-child(2){margin-bottom:24px}
@@ -73,7 +73,7 @@ textarea:focus-visible{outline:2px solid var(--ui-ring);outline-offset:3px}
 .done b{color:var(--ui-sidebar-accent-foreground)}
 form:not(.guided) section+section{margin-top:24px;border-top:1px solid var(--ui-border);padding-top:24px}
 @media(max-width:760px){
- main{width:min(100% - 32px,500px);padding:20px 0 24px}.layout{display:block}
+ main{width:min(100% - 32px,500px);padding:20px 0 24px}.layout{display:block}form{aspect-ratio:auto}
  .info{display:grid;grid-template-columns:92px minmax(0,1fr);align-items:center;gap:15px}.cover{border-radius:12px}
  h1{margin:0;font-size:20px}.artist{font-size:14px;margin-top:6px}.player{margin-top:16px;height:115px}
  form{margin-top:20px;padding:20px;border-radius:17px}#progress{margin-bottom:19px}.lead{margin:8px 0 15px}.primary{margin-top:20px}

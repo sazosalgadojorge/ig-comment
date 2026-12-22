@@ -56,7 +56,11 @@ function sendPage(res, status, html, nonce) {
 const activeSteps = (gate) => ACTIONS.filter((a) => gate.steps?.[a]);
 // La página exige conectar SoundCloud y este fan todavía no lo hizo. Sin credenciales no se exige nada.
 const isLocked = (gate, unlock) => gate.requireSoundcloud && sc.isConfigured() && !sc.checkUnlock(gate.id, unlock);
-const pageOptions = (req, gate) => ({ base: publicBase(req), soundcloud: sc.isConfigured(), locked: isLocked(gate, req.body?.unlock ?? req.query.unlock) });
+// El permiso firmado del regreso desde SoundCloud también prueba que el fan ya pasó por el paso del correo
+// (para conectar se exige igual que para descargar): con él no se vuelve a pedir.
+const unlockOf = (req) => field(req.body?.unlock ?? req.query.unlock, 100);
+const emailDone = (req, gate) => sc.checkUnlock(gate.id, unlockOf(req));
+const pageOptions = (req, gate) => ({ base: publicBase(req), soundcloud: sc.isConfigured(), locked: isLocked(gate, unlockOf(req)), emailDone: emailDone(req, gate) });
 // Adónde lleva «Descargar»: el archivo del servidor (con permiso de una hora) o el enlace externo.
 const destination = (gate) => (gate.file ? `/${gate.code}/file?t=${encodeURIComponent(fileToken(gate.id))}` : gate.downloadUrl);
 const actionList = (v) => String(v || '').split(',').filter((a) => ACTIONS.includes(a));
@@ -105,7 +109,7 @@ export function mountGates(app) {
     // la descarga se desbloquea con el permiso firmado de ?unlock=.
     const status = ['ok', 'cancelado', 'error'].includes(req.query.sc) ? req.query.sc : '';
     const opts = pageOptions(req, gate);
-    const result = status && { status, done: actionList(req.query.done), failed: actionList(req.query.failed), unlock: opts.locked ? '' : field(req.query.unlock, 100) };
+    const result = status && { status, done: actionList(req.query.done), failed: actionList(req.query.failed), unlock: opts.emailDone ? unlockOf(req) : '' };
     sendPage(res, 200, renderGatePage(gate, { nonce, ...opts, result }), nonce);
   }));
 
@@ -145,7 +149,7 @@ export function mountGates(app) {
   // Guarda los datos que dejó el fan (si aceptó). Devuelve un error para mostrar, o nada.
   async function saveSignup(req, gate, values) {
     // Si la página pide el correo, es obligatorio para descargar (y para conectar SoundCloud).
-    if (gate.askEmail && !values.email) return 'Escribe tu correo y acepta la casilla para continuar.';
+    if (gate.askEmail && !values.email && !emailDone(req, gate)) return 'Escribe tu correo y acepta la casilla para continuar.';
     const filled = gate.askEmail && Boolean(values.email || values.instagram || values.soundcloud);
     if (filled && !values.consent) return 'Marca la casilla de aceptación para continuar.';
     if (filled && signupAllowed(req)) {
@@ -174,7 +178,7 @@ export function mountGates(app) {
     const nonce = newNonce();
     const opts = pageOptions(req, gate);
     // Si ya había desbloqueado, el permiso se conserva al volver a mostrar la página.
-    const result = gate.requireSoundcloud && !opts.locked ? { status: '', done: [], failed: [], unlock: field(req.body?.unlock, 100) } : null;
+    const result = opts.emailDone ? { status: '', done: [], failed: [], unlock: unlockOf(req) } : null;
     sendPage(res, 400, renderGatePage(gate, { nonce, ...opts, result, values, error }), nonce);
   }
 
