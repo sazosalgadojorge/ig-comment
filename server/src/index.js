@@ -50,7 +50,7 @@ app.use((req, res, next) => {
 
 app.get('/healthz', (req, res) => res.json({ ok: true }));
 
-// Páginas de descarga públicas (/d/:slug) y su administración (/api/gates, /api/fans; con sesión).
+// Páginas de descarga públicas (/:code y /d/:slug) y su administración (/api/gates, /api/fans; con sesión).
 mountGates(app);
 
 // ---------- Avisos de Meta (webhook): menciones y respuestas a tus historias ----------

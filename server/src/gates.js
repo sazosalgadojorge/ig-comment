@@ -4,7 +4,7 @@
 // exigir o premiar follows y likes, así que la descarga nunca depende de ellos.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { dataDir } from './store.js';
 
 const file = path.join(dataDir, 'gates.json');
@@ -71,6 +71,9 @@ export function slugify(title) {
 
 const emptyStats = () => Object.fromEntries(STAT_KEYS.map((k) => [k, 0]));
 
+// El ID no cambia al editar. Las páginas anteriores reciben el mismo código en cada reinicio.
+const gateCode = (id) => createHash('sha256').update(id).digest('hex').slice(0, 12);
+
 // Valida lo que llega del formulario de administración. Devuelve solo campos conocidos.
 export function sanitizeGateInput(input) {
   if (!isObject(input)) throw bad('Datos no válidos');
@@ -105,7 +108,7 @@ function sanitizeStored(g) {
     const clean = sanitizeGateInput(g);
     const stats = emptyStats();
     if (isObject(g.stats)) for (const k of STAT_KEYS) if (Number.isFinite(g.stats[k]) && g.stats[k] > 0) stats[k] = Math.floor(g.stats[k]);
-    return { id: g.id, ...clean, slug: g.slug, createdAt: g.createdAt, updatedAt: g.updatedAt, stats };
+    return { id: g.id, code: gateCode(g.id), ...clean, slug: g.slug, createdAt: g.createdAt, updatedAt: g.updatedAt, stats };
   } catch {
     return null;
   }
@@ -138,8 +141,10 @@ export async function listGates() {
   return (await load()).map((g) => ({ ...g, followUrl: soundcloudProfileUrl(g.soundcloudUrl) }));
 }
 
-export async function getGateBySlug(slug) {
-  const g = (await load()).find((x) => x.slug === String(slug).toLowerCase());
+export async function getGateByLink({ code, slug }) {
+  const key = code ? 'code' : 'slug';
+  const value = (code || slug).toLowerCase();
+  const g = (await load()).find((x) => x[key] === value);
   return g ? { ...g, followUrl: soundcloudProfileUrl(g.soundcloudUrl) } : null;
 }
 
@@ -159,7 +164,12 @@ export async function createGate(input) {
   if (gates.length >= MAX_GATES) throw bad(`Máximo ${MAX_GATES} páginas`);
   if (clean.slug && gates.some((g) => g.slug === clean.slug)) throw Object.assign(new Error('Ya hay una página con ese enlace'), { status: 409 });
   const now = new Date().toISOString();
-  const gate = { id: randomBytes(6).toString('hex'), ...clean, slug: clean.slug || uniqueSlug(slugify(clean.title), gates), createdAt: now, updatedAt: now, stats: emptyStats() };
+  let id, code;
+  do {
+    id = randomBytes(12).toString('hex');
+    code = gateCode(id);
+  } while (gates.some((g) => g.code === code));
+  const gate = { id, code, ...clean, slug: clean.slug || uniqueSlug(slugify(clean.title), gates), createdAt: now, updatedAt: now, stats: emptyStats() };
   gates.push(gate);
   await persist();
   return gate;

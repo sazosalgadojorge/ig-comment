@@ -10,6 +10,7 @@ process.env.DATA_DIR = await mkdtemp(join(tmpdir(), 'igc-gates-'));
 process.env.MOCK_META = '1';
 delete process.env.APP_PASSWORD;
 delete process.env.PUBLIC_URL;
+delete process.env.GATE_PUBLIC_URL;
 // Registro de envíos con dos personas que comentaron (una de ellas también deja sus datos al descargar).
 await writeFile(join(process.env.DATA_DIR, 'sent.json'), JSON.stringify({
   c1: { username: 'Ana.dj', mediaId: 'm1', status: 'sent', at: '2026-12-01T10:00:00Z' },
@@ -71,16 +72,54 @@ test('crear, editar y borrar; el enlace no se repite', async () => {
   const b = await (await json('/api/gates', 'POST', VALID)).json();
   assert.equal(a.slug, 'polvos-que-no-se-olvidan-doble-s-remix');
   assert.equal(b.slug, `${a.slug}-2`);
+  assert.match(a.code, /^[a-f0-9]{12}$/);
+  assert.notEqual(a.code, b.code);
   assert.equal((await json('/api/gates', 'POST', { ...VALID, slug: a.slug })).status, 409);
   const edited = await (await json(`/api/gates/${b.id}`, 'PUT', { ...VALID, title: 'Otro', slug: 'otro' })).json();
   assert.equal(edited.slug, 'otro');
+  assert.equal(edited.code, b.code);
   assert.equal(edited.title, 'Otro');
   assert.equal((await json(`/api/gates/${b.id}`, 'DELETE')).status, 200);
+  assert.equal((await req(`/${b.code}`)).status, 404);
   assert.equal((await json(`/api/gates/${b.id}`, 'DELETE')).status, 404);
   const list = await (await req('/api/gates')).json();
   assert.equal(list.gates.length, 1);
   assert.equal(list.gates[0].followUrl, 'https://soundcloud.com/doblesmusic');
   assert.match(list.base, /^http:\/\/127\.0\.0\.1:/);
+});
+
+test('el código estable y el enlace antiguo comparten página, clics y descargas', async () => {
+  process.env.PUBLIC_URL = 'https://service.example.com';
+  process.env.GATE_PUBLIC_URL = 'https://mkt.doblesmusic.com/';
+  try {
+    const g = await gates.createGate({ ...VALID, slug: 'anterior' });
+    gates._resetCache();
+    const data = await (await req('/api/gates')).json();
+    assert.equal(data.base, 'https://mkt.doblesmusic.com');
+    assert.equal(data.gates.find((item) => item.id === g.id).code, g.code);
+    const path = `/${g.code}`;
+    const html = await (await req(`${path}?ig=ana.dj`)).text();
+    assert.ok(html.includes('data-hint="@ana.dj"'));
+    assert.ok(html.includes(`action="${path}/download"`));
+    const old = await (await req('/d/anterior')).text();
+    assert.ok(old.includes(`property="og:url" content="${data.base}${path}"`));
+    assert.equal((await req(`${path}/click/like`, { method: 'POST' })).status, 204);
+    assert.equal((await req('/d/anterior/click/like', { method: 'POST' })).status, 204);
+    const result = await form(`${path}/download`, {});
+    assert.equal(result.status, 303);
+    assert.equal(result.headers.get('location'), VALID.downloadUrl);
+    const { stats } = await gates.getGateByLink({ code: g.code });
+    assert.equal(stats.visits, 1);
+    assert.equal(stats.like, 1);
+    assert.equal(stats.downloads, 1);
+    await gates.updateGate(g.id, { ...VALID, enabled: false });
+    assert.equal((await req(path)).status, 404);
+    assert.equal((await req(`${path}/download`)).status, 404);
+    await gates.deleteGate(g.id);
+  } finally {
+    delete process.env.GATE_PUBLIC_URL;
+    delete process.env.PUBLIC_URL;
+  }
 });
 
 test('página pública: pasos de SoundCloud antes de la descarga, texto escapado y CSP', async () => {

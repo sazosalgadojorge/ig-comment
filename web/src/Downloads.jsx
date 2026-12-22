@@ -29,6 +29,11 @@ export const gatesApi = {
   removeFan: (id) => call(`/fans/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };
 
+export function gateLinks(base, gate) {
+  const url = gate.code ? `${base}/${gate.code}` : `${base}/d/${gate.slug}`;
+  return { url, dmUrl: `${url}?ig={username}` };
+}
+
 const STEPS = [
   ['comment', 'Comentar', 'el paso principal: botón grande'],
   ['like', 'Dar like', ''],
@@ -198,8 +203,9 @@ function GateForm({ initial, onSaved, onCancel }) {
             <CollapsibleTrigger asChild><Button variant="ghost" type="button" className="justify-self-start">Más opciones</Button></CollapsibleTrigger>
             <CollapsibleContent className="grid gap-4">
               <div className={field}>
-                <Label htmlFor="gate-slug">Nombre del enlace (…/d/{g.slug || 'se-crea-del-titulo'})</Label>
-                <Input id="gate-slug" type="text" maxLength={60} value={g.slug} placeholder="se crea del título" onChange={(e) => set('slug')(e.target.value.toLowerCase().replace(/\s+/g, '-'))} />
+                <Label htmlFor="gate-slug">Alias opcional para /d/</Label>
+                <Input id="gate-slug" type="text" maxLength={60} value={g.slug} placeholder="mi-remix" onChange={(e) => set('slug')(e.target.value.toLowerCase().replace(/\s+/g, '-'))} />
+                <p className={help}>La página tiene un enlace corto permanente. Cambiar este alias solo afecta al enlace alternativo con /d/.</p>
               </div>
               <div className="flex items-center gap-3">
                 <Switch id="gate-enabled" checked={g.enabled} onCheckedChange={set('enabled')} />
@@ -226,7 +232,7 @@ const STATS = [
 
 function GateCard({ gate, base, justCreated, onEdit, onToggle, onDelete, busy, confirm }) {
   const s = gate.stats || {};
-  const url = `${base}/d/${gate.slug}`;
+  const { url, dmUrl } = gateLinks(base, gate);
   async function askDelete() {
     if (await confirm({ title: `¿Borrar «${gate.title}»?`, description: 'La página deja de funcionar.', confirmLabel: 'Sí, borrar', destructive: true })) onDelete();
   }
@@ -263,7 +269,7 @@ function GateCard({ gate, base, justCreated, onEdit, onToggle, onDelete, busy, c
           <p className="m-0 text-sm text-muted-foreground">Cuenta toques en los botones, no si la persona terminó comentando: SoundCloud no lo informa. Cada persona cuenta una vez cada 30 min.</p>
         </div>
 
-        <CopyField id={`dm-${gate.id}`} label="Enlace para el botón del DM" value={`${url}?ig={username}`} hint="En Comentarios y DMs, activa el botón y pega este enlace. Se completará el usuario de Instagram." />
+        <CopyField id={`dm-${gate.id}`} label="Enlace para el botón del DM" value={dmUrl} hint="En Comentarios y DMs, activa el botón y pega este enlace. Se completará el usuario de Instagram." />
         <CopyField id={`share-${gate.id}`} label="Enlace para compartir (bio, historias)" value={url} />
       </CardContent>
       <CardFooter className="flex-wrap gap-2">

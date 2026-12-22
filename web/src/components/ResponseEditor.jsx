@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { X, Plus, Send, MessagesSquare, MessageCircle, Clock3, ChevronDown } from 'lucide-react';
 import { FlowStep } from '@/components/workspace';
 import { cn } from '@/lib/utils';
-import { gatesApi } from '../Downloads.jsx';
+import { gatesApi, gateLinks } from '../Downloads.jsx';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
@@ -95,7 +95,7 @@ function DownloadPicker({ prefs, setPref, disabled }) {
   if (failed) return <p className="text-xs text-muted-foreground">No se pudieron cargar las páginas de descarga. Puedes pegar el enlace abajo.</p>;
   const pages = data?.gates.filter((g) => g.enabled) || [];
   if (!pages.length) return null;
-  const url = (page) => `${data.base}/d/${page.slug}?ig={username}`;
+  const url = (page) => gateLinks(data.base, page).dmUrl;
   const selected = pages.find((g) => url(g) === prefs.buttonUrl);
   function choose(value) {
     const page = pages.find((g) => g.id === value);

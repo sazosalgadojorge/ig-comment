@@ -1,9 +1,9 @@
 // Rutas de las páginas de descarga y de la lista de fans.
-// Públicas (sin contraseña): /d/:slug y sus clics. De administración (con la sesión de la app): /api/gates y /api/fans.
+// Públicas: /:code y el alias anterior /d/:slug. Con sesión: /api/gates y /api/fans.
 import express from 'express';
 import { isAuthenticated } from './auth.js';
 import { isMock } from './meta.js';
-import { ACTIONS, listGates, getGateBySlug, createGate, updateGate, deleteGate, countStat, soundcloudTrackUrl } from './gates.js';
+import { ACTIONS, listGates, getGateByLink, createGate, updateGate, deleteGate, countStat, soundcloudTrackUrl } from './gates.js';
 import { addSignup, listFans, deleteFan } from './fans.js';
 import { renderGatePage, renderGone, pageHeaders, newNonce, consentText } from './gatePage.js';
 
@@ -37,8 +37,10 @@ function signupAllowed(req) {
 }
 
 export function publicBase(req) {
-  const env = (process.env.PUBLIC_URL || '').trim().replace(/\/$/, '');
-  if (/^https?:\/\/[^\s/]+$/.test(env)) return env;
+  for (const value of [process.env.GATE_PUBLIC_URL, process.env.PUBLIC_URL]) {
+    const base = (value || '').trim().replace(/\/$/, '');
+    if (/^https?:\/\/[^\s/]+$/.test(base)) return base;
+  }
   return `${req.protocol}://${req.get('host')}`;
 }
 
@@ -49,7 +51,7 @@ function sendPage(res, status, html, nonce) {
 }
 
 async function openGate(req, res) {
-  const gate = await getGateBySlug(req.params.slug);
+  const gate = await getGateByLink(req.params);
   if (!gate || !gate.enabled) {
     const nonce = newNonce();
     sendPage(res, 404, renderGone({ nonce }), nonce);
@@ -79,9 +81,11 @@ export async function soundcloudInfo(url, fetchImpl = globalThis.fetch) {
 export function mountGates(app) {
   // ---------- Públicas ----------
   const pub = express.Router();
-  pub.use('/d', express.urlencoded({ extended: false, limit: '8kb' }));
+  // Solo los códigos hexadecimales de 12 caracteres ocupan rutas en la raíz.
+  const paths = (suffix = '') => [`/:code([a-f0-9]{12})${suffix}`, `/d/:slug${suffix}`];
+  const parseForm = express.urlencoded({ extended: false, limit: '8kb' });
 
-  pub.get('/d/:slug', wrap(async (req, res) => {
+  pub.get(paths(), wrap(async (req, res) => {
     const gate = await openGate(req, res);
     if (!gate) return;
     if (firstTime(req, `${gate.id}:visit`)) countStat(gate.id, 'visits').catch(() => {});
@@ -92,22 +96,22 @@ export function mountGates(app) {
     sendPage(res, 200, renderGatePage(gate, { nonce, base: publicBase(req), values: { igHint: /^[\w.]{1,30}$/.test(ig) ? `@${ig}` : '' } }), nonce);
   }));
 
-  pub.post('/d/:slug/click/:action', wrap(async (req, res) => {
-    const gate = await getGateBySlug(req.params.slug);
+  pub.post(paths('/click/:action'), wrap(async (req, res) => {
+    const gate = await getGateByLink(req.params);
     if (!gate || !gate.enabled || !ACTIONS.includes(req.params.action)) return res.sendStatus(404);
     if (firstTime(req, `${gate.id}:${req.params.action}`)) await countStat(gate.id, req.params.action);
     res.sendStatus(204);
   }));
 
   // Sin formulario (o sin JavaScript): cuenta y redirige.
-  pub.get('/d/:slug/download', wrap(async (req, res) => {
+  pub.get(paths('/download'), wrap(async (req, res) => {
     const gate = await openGate(req, res);
     if (!gate) return;
     if (firstTime(req, `${gate.id}:download`)) await countStat(gate.id, 'downloads');
     res.redirect(303, gate.downloadUrl);
   }));
 
-  pub.post('/d/:slug/download', wrap(async (req, res) => {
+  pub.post(paths('/download'), parseForm, wrap(async (req, res) => {
     const gate = await openGate(req, res);
     if (!gate) return;
     const values = {

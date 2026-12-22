@@ -80,14 +80,14 @@ En la misma pantalla. Armas una **cola** de reels y una lista de **ganchos** (pr
 
 Crear › Páginas de descarga (y Medir › Fans). Reemplaza a Hypeddit con páginas propias para regalar remixes.
 
-- **Página de descarga** (`/d/<nombre>`, pública, sin contraseña): carátula, título y reproductor de SoundCloud. **Paso 1**: botón grande para comentar el tema en SoundCloud, y botones más chicos para dar like, repostear y seguir tu perfil. **Paso 2**: «Descargar», que lleva al enlace del archivo (Drive, Dropbox…). El enlace del archivo no aparece en la página.
+- **Página de descarga** (`/<código>`, pública, sin contraseña): carátula, título y reproductor de SoundCloud. **Paso 1**: botón grande para comentar el tema en SoundCloud, y botones más chicos para dar like, repostear y seguir tu perfil. **Paso 2**: «Descargar», que lleva al enlace del archivo (Drive, Dropbox…). El enlace del archivo no aparece en la página.
 - **Los pasos de SoundCloud no se exigen ni se verifican.** Las reglas de la API de SoundCloud prohíben usarla para pedir o premiar follows y likes, y en junio de 2026 SoundCloud le cortó la API a Hypeddit. Por eso la página no usa la API de SoundCloud ni bloquea la descarga: invita, cuenta los toques y deja descargar igual. No hacen falta credenciales de SoundCloud.
-- **Desde el DM**: en «DMs a comentarios», activa el botón y pega el «Enlace para el botón del DM» (`…/d/<nombre>?ig={username}`). FlashReply reemplaza `{username}` en el enlace del botón por el usuario de cada persona, y la página lo ofrece en el campo de Instagram.
+- **Desde el DM**: en «DMs a comentarios», activa el botón y pega el «Enlace para el botón del DM» (`…/<código>?ig={username}`). FlashReply reemplaza `{username}` en el enlace del botón por el usuario de cada persona, y la página lo ofrece en el campo de Instagram.
 - **Datos opcionales**: la persona puede dejar correo, Instagram y SoundCloud para que le avises de nuevos remixes. Solo se guardan si marca la casilla de aceptación (se guarda el texto aceptado y la fecha). Descargar sin dejar nada nunca pide la casilla. Máximo 10 registros por IP cada 10 min.
 - **Números por página**: visitas, toques en comentar, like, repost y seguir, descargas y cuántos dejaron datos. Cada persona cuenta una vez cada 30 min; las IP solo se usan en memoria. Son toques en los botones: SoundCloud no informa si la persona terminó comentando.
 - **Fans**: una fila por persona, uniendo a quienes dejaron datos con quienes comentaron tus reels y recibieron DM o respuesta desde FlashReply (sale del registro de envíos). Buscar, filtrar, exportar CSV y borrar los datos de alguien que lo pida. La app no lee tu bandeja de DMs, así que quien solo te escribió por mensaje no aparece. FlashReply no envía correos: la lista es para que la uses donde quieras.
 - «Traer título y carátula» usa el oEmbed público de SoundCloud (sin credenciales). En `MOCK_META=1` devuelve datos de ejemplo.
-- Queda en `data/gates.json` y `data/fans.json` (en Railway, dentro del volumen de `DATA_DIR`). El enlace que muestra la pestaña usa `PUBLIC_URL` si está, o el dominio desde el que abres la app.
+- Queda en `data/gates.json` y `data/fans.json` (en Railway, dentro del volumen de `DATA_DIR`). Los enlaces usan un código estable de 12 caracteres que se conserva al editar el título. Las direcciones anteriores con `/d/<nombre>` siguen funcionando y comparten estadísticas. Para elegir el dominio de descarga, configura `GATE_PUBLIC_URL` con el origen HTTPS. Si está vacío, se usa `PUBLIC_URL` o el origen de la petición.
 ## Métricas de la cuenta
 
 Medir › **Tu cuenta** (solo lee, nada se publica). Para los últimos 7, 14 o 28 días muestra:
@@ -252,9 +252,9 @@ Crear › **Publicar › TikTok**. Conectas tu cuenta de TikTok una vez («Conec
 | GET | `/api/gates/soundcloud-info?url=` | Título, artista y carátula de un tema (oEmbed de SoundCloud) |
 | GET | `/api/fans` | Lista de fans unida (descargas + comentarios) |
 | DELETE | `/api/fans/:id` | Borra los datos que un fan dejó al descargar |
-| GET | `/d/:slug` | Página pública de descarga (sin contraseña) |
-| POST | `/d/:slug/click/:action` | Cuenta un toque en `comment`, `like`, `repost` o `follow` |
-| GET / POST | `/d/:slug/download` | Cuenta la descarga, guarda los datos si aceptó y redirige al archivo |
+| GET | `/:code` o `/d/:slug` | Página pública de descarga (sin contraseña) |
+| POST | `/:code/click/:action` | Cuenta un toque en `comment`, `like`, `repost` o `follow` |
+| GET / POST | `/:code/download` | Cuenta la descarga, guarda los datos si aceptó y redirige al archivo |
 | GET | `/api/publish` | Publicaciones programadas e historial |
 | POST | `/api/publish/media` | Sube una foto o video (el archivo tal cual en el cuerpo) |
 | POST | `/api/publish` | Publica o programa `{kind, items, caption, shareToFeed, thumbOffsetSec, when, scheduledLocal, dryRun}` con `automation: { prefs, dryRun }` opcional para Instagram. Para TikTok, `{network: "tiktok", items, caption, tiktok: {privacy, allowComment, allowDuet, allowStitch, disclose, yourBrand, branded}, …}` |

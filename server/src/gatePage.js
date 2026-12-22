@@ -1,4 +1,4 @@
-// HTML de la página pública de descarga (/d/:slug). Va sin React ni dependencias para que cargue
+// HTML de la página pública de descarga (/:code). Va sin React ni dependencias para que cargue
 // rápido en el navegador de Instagram, que es donde la abre la gente desde el DM.
 import { randomBytes } from 'node:crypto';
 
@@ -56,7 +56,7 @@ export function renderGatePage(gate, { nonce, error = '', values = {}, base = ''
   const player = gate.showPlayer ? playerUrl(gate.soundcloudUrl) : '';
   const prompt = gate.commentPrompt || 'Déjame un comentario con lo que te pareció. Los leo todos.';
   const description = gate.description || (artist ? `Descarga gratis de ${artist}` : 'Descarga gratis');
-  const pageUrl = base ? `${base}/d/${gate.slug}` : '';
+  const pageUrl = base ? `${base}/${gate.code}` : '';
   const filled = Boolean(values.email || values.instagram || values.soundcloud);
 
   const button = (a, cls) =>
@@ -135,7 +135,7 @@ ${secondary.length ? `<div class="chips">${secondary.map((a) => button(a, 'chip'
 <section class="step" id="s2" aria-labelledby="s2t">
 <h2 id="s2t">${hasSteps ? '<b>2</b> ' : ''}Descarga</h2>
 ${error ? `<p class="error" role="alert">${esc(error)}</p>` : ''}
-<form method="post" action="/d/${esc(gate.slug)}/download" id="dlform">
+<form method="post" action="/${esc(gate.code)}/download" id="dlform">
 ${gate.askEmail ? `<details${filled || error ? ' open' : ''}>
 <summary>Avísame de nuevos remixes (opcional)</summary>
 <label>Correo<input type="email" name="email" autocomplete="email" inputmode="email" maxlength="254" value="${esc(values.email)}"></label>
@@ -151,15 +151,15 @@ ${hasSteps ? '<p class="hint">La descarga es gratis. Pasar por SoundCloud es la 
 </main>
 <script nonce="${nonce}">
 (function(){
-var slug=${JSON.stringify(gate.slug).replace(/</g, '\\u003c')};
-var key='fr-gate-'+slug,done={};
+var code=${JSON.stringify(gate.code).replace(/</g, '\\u003c')};
+var key='fr-gate-'+code,done={};
 try{done=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch(e){}
 function mark(a){var el=document.querySelector('[data-action="'+a+'"]');if(el)el.setAttribute('data-done','');document.body.classList.add('step1-done')}
 Object.keys(done).forEach(mark);
 document.querySelectorAll('[data-action]').forEach(function(el){el.addEventListener('click',function(){
 var a=el.getAttribute('data-action');
 if(!done[a]){done[a]=1;try{localStorage.setItem(key,JSON.stringify(done))}catch(e){}
-var u='/d/'+encodeURIComponent(slug)+'/click/'+a;
+var u='/'+code+'/click/'+a;
 if(navigator.sendBeacon)navigator.sendBeacon(u);else fetch(u,{method:'POST',keepalive:true}).catch(function(){})}
 mark(a)})});
 var f=document.getElementById('dlform');if(!f)return;
