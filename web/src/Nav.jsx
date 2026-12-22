@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   House, MessageCircle, MessagesSquare, Aperture, SquarePlus, Send, CalendarClock, CalendarDays, Repeat, Download,
-  ChartColumn, TrendingUp, LayoutList, Users, Heart, Settings, ChevronRight,
+  ChartColumn, TrendingUp, LayoutList, Users, Heart, Settings, ChevronRight, ContactRound,
 } from 'lucide-react';
 import { SCREENS, GROUPS, groupOf, parseClosedGroups, toggleGroup, isGroupOpen } from './nav.js';
 import { AUTHOR } from './Brand.jsx';
@@ -15,6 +15,7 @@ import {
 
 export const ICONS = {
   calendario: CalendarDays,
+  networking: ContactRound,
   inicio: House, responder: MessageCircle, crear: SquarePlus, medir: ChartColumn, ajustes: Settings,
   dms: MessagesSquare, historias: Aperture, publicar: Send, programadas: CalendarClock, resubir: Repeat, descargas: Download,
   cuenta: TrendingUp, publicaciones: LayoutList, comparar: Users, fans: Heart,

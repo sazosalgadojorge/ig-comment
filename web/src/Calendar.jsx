@@ -17,6 +17,7 @@ const categories = {
   meeting: { label: 'Reunión', color: 'bg-amber-500' },
   other: { label: 'Otro', color: 'bg-slate-500' },
   post: { label: 'Publicación', color: 'bg-indigo-500' },
+  followUp: { label: 'Seguimiento', color: 'bg-pink-500' },
 };
 
 function format(day, options = { weekday: 'long', day: 'numeric', month: 'long' }) {
@@ -45,7 +46,7 @@ function Entries({ items, open }) {
           <span className="line-clamp-2 font-medium wrap-anywhere">{event.title}</span>
           {event.location && <span className="truncate text-xs text-muted-foreground">{event.location}</span>}
         </span>
-        {event.category === 'post' ? <ArrowUpRight className="size-4" /> : <ChevronRight className="size-4 text-muted-foreground" />}
+        {event.category === 'post' || event.contactId ? <ArrowUpRight className="size-4" /> : <ChevronRight className="size-4 text-muted-foreground" />}
       </button>
     ))}
   </div>;
@@ -92,7 +93,7 @@ export default function Calendar({ go }) {
     return () => { active = false; clearInterval(timer); };
   }, [refresh]);
 
-  const items = useMemo(() => data ? calendarItems(data.events, posts, data.timeZone) : [], [data, posts]);
+  const items = useMemo(() => data ? calendarItems([...data.events, ...(data.followUps || [])], posts, data.timeZone) : [], [data, posts]);
   if (error) return <div className="grid justify-items-start gap-2"><ErrorAlert>{error}</ErrorAlert><Button onClick={() => setRefresh(refresh + 1)}>Reintentar</Button></div>;
   if (!data) return <Loading>Cargando calendario…</Loading>;
 
@@ -106,9 +107,13 @@ export default function Calendar({ go }) {
   })).filter((group) => group.events.length);
 
   function create(day) {
-    setEditing({ start: day, end: day, category: filter && filter !== 'post' ? filter : 'release', allDay: true });
+    setEditing({ start: day, end: day, category: filter && !['post', 'followUp'].includes(filter) ? filter : 'release', allDay: true });
   }
   function open(event) {
+    if (event.contactId) {
+      window.location.hash = '/networking/' + event.contactId;
+      return;
+    }
     if (event.category === 'post') go('programadas');
     else setEditing(event);
   }
@@ -157,32 +162,35 @@ export default function Calendar({ go }) {
       ))}
     </div>
     <ErrorAlert>{postError}</ErrorAlert>
+    {data.followUps === null && <ErrorAlert>No se pudieron cargar los seguimientos de Networking.</ErrorAlert>}
     {agenda ? <div className="grid gap-5">
       {!groups.length && <p className="rounded-xl border border-dashed py-12 text-center text-sm text-muted-foreground">No hay eventos este mes{filter ? ' con este filtro' : ''}.</p>}
       {groups.map(({ day, events }) => <section key={day}>
         <h3 className="rounded-md bg-muted px-3 py-2 text-sm font-medium first-letter:uppercase">{format(day)}</h3>
         <Entries items={events} open={open} />
       </section>)}
-    </div> : <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_17rem]">
-      <div className="grid grid-cols-7 gap-px overflow-hidden rounded-xl border bg-border">
+    </div> : <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_clamp(17rem,22%,26rem)] 2xl:gap-7">
+      <div className="grid grid-cols-7 gap-px overflow-hidden rounded-xl border bg-border xl:min-h-[min(68rem,calc(100svh-17rem))] xl:auto-rows-[minmax(max-content,1fr)] xl:grid-rows-[auto]">
         {['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map((name) => (
           <div key={name} className="bg-muted py-2 text-center text-xs font-medium text-muted-foreground">{name}</div>
         ))}
         {days.map(({ day, events }) => (
           <button key={day} aria-pressed={day === selected} aria-current={day === today ? 'date' : undefined}
             aria-label={format(day) + ', ' + events.length + ' eventos'} onClick={() => setSelected(day)}
-            className={cn('flex min-h-14 min-w-0 flex-col items-center gap-1 bg-card p-1 text-sm hover:bg-accent focus-visible:z-10 lg:min-h-24 lg:items-start lg:p-2',
+            className={cn('flex min-h-14 min-w-0 flex-col items-center gap-1 bg-card p-1 text-sm hover:bg-accent focus-visible:z-10 lg:min-h-24 lg:items-start lg:p-2 2xl:p-3',
               !day.startsWith(month) && 'bg-muted text-muted-foreground', day === selected && 'bg-sidebar-accent ring-2 ring-primary ring-inset')}>
             <span className={cn('grid size-7 place-items-center rounded-full tabular-nums', day === today && 'bg-primary font-semibold text-primary-foreground')}>{Number(day.slice(-2))}</span>
             <span className="flex gap-0.5 lg:hidden">{events.slice(0, 3).map((e) => <Dot key={e.id} category={e.category} />)}</span>
-            {events.slice(0, 2).map((e) => <span key={e.id} className="hidden w-full items-center gap-1 text-xs lg:flex">
+            {events.slice(0, 4).map((e, index) => <span key={e.id} title={e.title}
+              className={cn('hidden w-full items-center gap-1 text-xs 2xl:gap-1.5 2xl:text-sm', index < 2 ? 'lg:flex' : 'calendar-extra')}>
               <Dot category={e.category} /><span className="truncate">{e.title}</span>
             </span>)}
-            {events.length > 2 && <span className="hidden text-xs text-muted-foreground lg:block">+{events.length - 2} más</span>}
+            {events.length > 2 && <span className="calendar-more hidden text-xs text-muted-foreground lg:block">+{events.length - 2} más</span>}
+            {events.length > 4 && <span className="calendar-extra hidden text-xs text-muted-foreground">+{events.length - 4} más</span>}
           </button>
         ))}
       </div>
-      <section className="min-w-0 rounded-xl border bg-card p-2" aria-live="polite">
+      <section className="min-w-0 rounded-xl border bg-card p-2 2xl:p-4" aria-live="polite">
         <div className="flex items-center justify-between gap-2 px-2 py-2">
           <h3 className="text-sm font-semibold first-letter:uppercase">{format(selected)}</h3>
           <Button size="icon-sm" variant="ghost" aria-label="Agregar evento este día" onClick={() => create(selected)}><Plus /></Button>

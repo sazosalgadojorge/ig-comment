@@ -62,7 +62,7 @@ export default function CalendarEditor({ event, categories, zone, onClose, onCha
               <label htmlFor="event-category">Tipo de evento</label>
               <Select value={draft.category} onValueChange={(category) => update({ category })}>
                 <SelectTrigger id="event-category" className="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>{Object.entries(categories).filter(([id]) => id !== 'post').map(([id, cat]) =>
+                <SelectContent>{Object.entries(categories).filter(([id]) => !['post', 'followUp'].includes(id)).map(([id, cat]) =>
                   <SelectItem key={id} value={id}><span className={'size-2 rounded-full ' + cat.color} />{cat.label}</SelectItem>
                 )}</SelectContent>
               </Select>

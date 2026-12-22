@@ -113,7 +113,7 @@ export default function Compare() {
         )}
         <ErrorAlert>{error}</ErrorAlert>
 
-        <form className="flex flex-wrap gap-2 [&_input]:basis-48" onSubmit={add}>
+        <form className="flex max-w-5xl flex-wrap gap-2 [&_input]:basis-48" onSubmit={add}>
           <Input
             type="text"
             className="min-w-0 flex-1"

@@ -37,6 +37,7 @@ import { useIsMobile } from '@/hooks/use-mobile';
 // Las métricas llevan los gráficos (recharts): se cargan aparte, al abrir esa pantalla.
 const AccountMetrics = lazy(() => import('./AccountMetrics.jsx'));
 const Calendar = lazy(() => import('./Calendar.jsx'));
+const Networking = lazy(() => import('./Networking.jsx'));
 
 // Reels guardados antes de separar las listas: en «Solo responder» usaban publicReplies.
 const withLists = (cfg) => (cfg && !cfg.commentReplies && cfg.mode === 'reply' && cfg.publicReplies ? { ...cfg, commentReplies: cfg.publicReplies } : cfg);
@@ -930,7 +931,12 @@ export default function App({ onLogout }) {
     <SidebarProvider open={!mini} onOpenChange={setSidebarOpen}>
       <AppSidebar screen={screen} go={go} />
       <SidebarInset>
-      <div data-slot="page" className="workspace mx-auto w-full max-w-6xl px-4 pt-5 pb-36 md:px-8 md:pt-8 md:pb-12">
+      <div data-slot="page" className={cn(
+        'workspace mx-auto w-full px-4 pt-5 pb-36 md:px-8 md:pt-8 md:pb-12 2xl:px-[clamp(2rem,2.5vw,5rem)]',
+        ['publicar', 'resubir', 'ajustes'].includes(screen) ? 'max-w-[90rem]'
+          : screen === 'historias' || (screen === 'dms' && view === 'reel') ? 'max-w-[108rem]'
+          : 'max-w-[144rem]',
+      )}>
       <header className="flex flex-wrap items-center justify-between gap-3 pb-2">
         <div className="flex min-w-0 items-center gap-2">
           <SidebarTrigger className="hidden text-muted-foreground md:inline-flex" aria-label={mini ? 'Mostrar el menú completo' : 'Achicar el menú'} />
@@ -969,6 +975,7 @@ export default function App({ onLogout }) {
       {screen === 'historias' && <Stories part="replies" />}
       {screen === 'publicar' && <Publish me={me} part="new" />}
       {screen === 'calendario' && <Suspense fallback={<Spinner />}><Calendar go={go} /></Suspense>}
+      {screen === 'networking' && <Suspense fallback={<Spinner />}><Networking /></Suspense>}
       {screen === 'programadas' && <Publish me={me} part="scheduled" />}
       {screen === 'resubir' && <Reposts part="repost" />}
       {screen === 'descargas' && <Downloads part="pages" />}

@@ -84,6 +84,11 @@ export const api = {
   log: () => call('/log'),
   publishList: () => call('/publish'),
   calendar: () => call('/calendar'),
+  contacts: () => call('/contacts'),
+  saveContact: (body) => body.id
+    ? call(`/contacts/${encodeURIComponent(body.id)}`, { method: 'PUT', body })
+    : call('/contacts', { method: 'POST', body }),
+  deleteContact: ({ id, version }) => call(`/contacts/${encodeURIComponent(id)}`, { method: 'DELETE', body: { version } }),
   saveEvent: (body) => body.id
     ? call(`/calendar/${encodeURIComponent(body.id)}`, { method: 'PUT', body })
     : call('/calendar', { method: 'POST', body }),

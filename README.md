@@ -13,7 +13,7 @@ Una barra lateral (abajo en el celular) agrupa todo por objetivo. La pantalla va
 
 - **Inicio**: arriba, seguidores nuevos, alcance y visitas al perfil de los últimos 7 días (de `GET /api/account-insights?days=7`; cada número lleva a Medir › Tu cuenta). Debajo, qué responder (automáticos activos y avisos de historias), qué se publica (programadas y resubida diaria) y un dato de métricas.
 - **Responder**: Comentarios y DMs (los reels y su envío), Historias (respuestas automáticas).
-- **Crear**: Publicar, Calendario, Programadas (con el historial), Resubir reels, Páginas de descarga.
+- **Crear**: Publicar, Calendario, Networking, Programadas (con el historial), Resubir reels, Páginas de descarga.
 - **Medir**: Tu cuenta, Publicaciones (lo que sumaron las resubidas y las métricas de historias), Comparar cuentas, Fans.
 - **Ajustes**: conexión con Meta (avisos de mensajes), registro de envíos (exportar, respaldo, importar) y salir.
 
@@ -198,6 +198,14 @@ El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gi
 - `data/sent.json` registra los envíos reales para no repetir comentario ni usuario. Está fuera de git.
 - `data/settings.json` guarda lo que escribes en la página (mensajes, botón, filtro, intervalo y la última publicación), así no hay que rellenar todo al reiniciar. El Modo prueba siempre empieza activado y el envío automático no se reactiva solo.
 - Envía solo a personas que comentaron pidiendo el enlace. Meta pide opt-in para escribir por mensajes.
+
+## Networking
+
+En **Crear › Networking** (`#/networking`), usa **Nuevo contacto** para registrar a un productor, DJ, artista o sello. Solo necesitas un nombre o alias. La ficha permite indicar rol, géneros, empresa, país, ciudad, Instagram, correo, teléfono, enlace musical, estado, fechas y notas. Pulsa el nombre o el lápiz para editarla. El usuario de Instagram no se puede repetir.
+
+El directorio se ordena por próximo seguimiento y luego por nombre. Busca por texto, filtra por rol o estado y usa **Pendientes hasta hoy** para ver a quién escribir. **Exportar CSV** descarga los contactos filtrados. Los seguimientos aparecen en el calendario como eventos de día completo que abren la ficha. Al cambiar o quitar la fecha, el calendario se actualiza al volver a abrirlo. No se envían mensajes.
+
+Las fichas se guardan en el servidor en `DATA_DIR/contacts.json` (en simulación, `contacts.mock.json`), separadas de Fans. Las rutas `/api/contacts` y `/api/contacts/:id` usan la sesión de la app.
 
 ## Calendario del artista
 

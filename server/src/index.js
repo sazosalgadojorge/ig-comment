@@ -14,6 +14,7 @@ import { listPosts, createPost, cancelPost, retryPost, retryPostAutomation, save
 import * as tiktok from './tiktok.js';
 import { getSchedule, saveSchedule, runScheduleNow, startScheduler, timeZone } from './repostSchedule.js';
 import { listEvents, saveEvent, deleteEvent } from './calendar.js';
+import { contacts, followUps } from './contacts.js';
 import { mountGates } from './gateRoutes.js';
 import { getCompare, addAccount, removeAccount } from './compare.js';
 import { getAccountInsights, friendlyMessage } from './accountInsights.js';
@@ -146,10 +147,18 @@ const wrap = (fn) => (req, res) =>
   fn(req, res).catch((e) => res.status(e.status && e.status < 600 ? e.status : 500).json({ error: e.message }));
 
 // La agenda requiere sesión, pero no depende de la conexión con Instagram.
-app.get('/api/calendar', wrap(async (req, res) => res.json({ events: await listEvents(), timeZone: timeZone() })));
+app.get('/api/calendar', wrap(async (req, res) => {
+  const [events, reminders] = await Promise.all([listEvents(), followUps().catch(() => null)]);
+  res.json({ events, followUps: reminders, timeZone: timeZone() });
+}));
 app.post('/api/calendar', wrap(async (req, res) => res.status(201).json(await saveEvent(req.body))));
 app.put('/api/calendar/:id', wrap(async (req, res) => res.json(await saveEvent(req.body, req.params.id))));
 app.delete('/api/calendar/:id', wrap(async (req, res) => res.json(await deleteEvent(req.params.id, req.body?.version))));
+
+app.get('/api/contacts', wrap(async (req, res) => res.json({ contacts: await contacts.list(), timeZone: timeZone() })));
+app.post('/api/contacts', wrap(async (req, res) => res.status(201).json(await contacts.save(req.body))));
+app.put('/api/contacts/:id', wrap(async (req, res) => res.json(await contacts.save(req.body, req.params.id))));
+app.delete('/api/contacts/:id', wrap(async (req, res) => res.json(await contacts.remove(req.params.id, req.body?.version))));
 
 app.use('/api', (req, res, next) => {
   if (!hasToken()) return res.status(400).json({ error: 'Falta IG_ACCESS_TOKEN en el archivo .env' });
