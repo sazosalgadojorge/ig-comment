@@ -10,7 +10,7 @@ ${palette}
 [hidden],form:not(.guided) .js{display:none!important}
 body{margin:0;color:var(--ui-foreground);background:var(--ui-background);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;-webkit-font-smoothing:antialiased}
 main{width:min(100% - 48px,1000px);margin:auto;padding:clamp(32px,8vh,96px) 0 40px}
-.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(32px,6vw,80px);align-items:start}
+.layout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(32px,5vw,64px);align-items:stretch}
 .cover{position:relative;aspect-ratio:1;overflow:hidden;background:var(--ui-secondary);border-radius:18px}
 .cover img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}
 .vinyl{position:absolute;inset:5%;border-radius:50%;background:repeating-radial-gradient(circle,#191a1d 0px,#2e3035 1px,#141517 3px)}
@@ -18,7 +18,11 @@ main{width:min(100% - 48px,1000px);margin:auto;padding:clamp(32px,8vh,96px) 0 40
 h1,h2,p{margin:0;overflow-wrap:anywhere}h1,h2{font-size:clamp(24px,2.3vw,32px);line-height:1.13;font-weight:700;letter-spacing:-.035em}
 h1{margin-top:22px}.artist{margin-top:8px;color:var(--ui-muted-foreground);font-size:17px}
 .player{width:100%;height:122px;border:0;border-radius:11px;display:block;margin-top:20px}
-form{background:var(--ui-card);border:1px solid var(--ui-border);border-radius:22px;padding:clamp(22px,3vw,38px);min-width:0}
+form{background:var(--ui-card);border:1px solid var(--ui-border);border-radius:22px;padding:clamp(22px,3vw,38px);min-width:0;display:flex;flex-direction:column}
+/* En pantallas anchas la tarjeta mide lo mismo que la columna de la carátula: el botón del paso queda abajo. */
+form.guided section:not([hidden]){flex:1;display:flex;flex-direction:column}
+form.guided section>button:last-child{margin-top:auto}
+form.guided section>:nth-last-child(2){margin-bottom:24px}
 #progress{display:flex;flex-wrap:wrap;align-items:center;gap:12px;color:var(--ui-primary);margin-bottom:25px;font-size:13px;font-weight:650}
 .bars{flex:1;display:flex;gap:5px}.bars i{flex:1;background:var(--ui-border);height:4px;border-radius:3px}.bars .active{background:var(--ui-primary)}
 h2:focus{outline:0}

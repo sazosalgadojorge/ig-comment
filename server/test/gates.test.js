@@ -380,7 +380,7 @@ test('página que exige SoundCloud: sin conectar no hay descarga; con permiso s�
   assert.equal((await form('/d/sc-gate/download', {}, '10.0.7.1')).status, 400);
   assert.equal((await req('/d/sc-gate/download')).headers.get('location'), `/${g.code}`);
   assert.equal((await form('/d/sc-gate/download', { unlock: `${Date.now() + 1000}.falso` }, '10.0.7.1')).status, 400);
-  assert.ok(/<textarea name="comment"[^>]* required/.test(page), 'el comentario es obligatorio');
+  assert.ok(!/<textarea name="comment"[^>]* required/.test(page), 'sin required: no debe bloquear «Continuar» ni «Descargar»');
   assert.equal((await formMulti('/d/sc-gate/soundcloud', [], '10.0.7.1')).status, 400, 'sin comentario no conecta');
   // Exige todos los pasos activos, aunque el formulario no mande ninguno.
   const start = await formMulti('/d/sc-gate/soundcloud', [['comment', '¡Temazo!']], '10.0.7.1');

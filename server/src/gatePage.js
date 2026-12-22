@@ -100,7 +100,7 @@ export function renderGatePage(gate, { nonce, error = '', values = {}, base = ''
   const button = (a) =>
     `<a href="${esc(urlFor(a))}" target="_blank" rel="noopener" data-action="${a}"${done.includes(a) ? ' data-opened="true"' : ''}>${icon(a)}<span>${esc(label(a))}</span><small>${done.includes(a) ? 'Hecho' : 'Abrir ↗'}</small></a>`;
   const commentBox = apiSteps.includes('comment')
-    ? `<label>Comentario<textarea name="comment" maxlength="300" rows="2"${required ? ' required' : ''} placeholder="${esc(gate.commentPrompt || 'Escribe algo sobre el tema')}">${esc(values.comment)}</textarea></label>`
+    ? `<label>Comentario<textarea name="comment" maxlength="300" rows="2" placeholder="${esc(gate.commentPrompt || 'Escribe algo sobre el tema')}">${esc(values.comment)}</textarea></label>`
     : '';
   const short = (a) => (a === 'follow' && artist ? `Seguir a ${artist}` : SHORT[a]);
   // Al volver: cada acción con su resultado. Antes: la lista (si la página lo exige) o casillas para elegir.

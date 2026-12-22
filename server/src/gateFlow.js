@@ -31,8 +31,8 @@ export function initGateFlow() {
   const commentChip = form.querySelector('input[name=do][value=comment]');
   function syncConnect() {
     if (!connectBtn || !comment) return;
+    // Sin `required` en el campo: así no bloquea «Descargar». Lo exigen este botón y el servidor.
     const needed = commentChip ? commentChip.checked : true;
-    comment.required = needed;
     connectBtn.disabled = needed && !comment.value.trim();
   }
   if (comment) comment.addEventListener('input', syncConnect);
@@ -70,9 +70,12 @@ export function initGateFlow() {
     [...progress.querySelectorAll('i')].forEach((item, i) => item.classList.toggle('active', i <= index));
     if (focus) panels[index].querySelector('h2').focus();
   }
+  // Cada paso revisa solo sus campos: los de pasos siguientes no deben frenar el avance.
   function advance() {
     sync();
-    if (form.reportValidity() && current < panels.length - 1) show(current + 1);
+    const invalid = [...panels[current].querySelectorAll('input, textarea, select')].find(el => !el.checkValidity());
+    if (invalid) return invalid.reportValidity();
+    if (current < panels.length - 1) show(current + 1);
   }
   form.querySelectorAll('[data-next]').forEach(b => b.addEventListener('click', advance));
   back.addEventListener('click', () => show(current - 1));
