@@ -17,6 +17,21 @@ const ACTION_LABELS = {
   follow: 'Seguir',
 };
 
+// Lo que se le muestra al fan al volver de SoundCloud.
+const DONE_LABELS = { like: 'diste like', repost: 'reposteaste', follow: 'seguiste', comment: 'comentaste' };
+const listEs = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} y ${xs.at(-1)}` : xs[0] || '');
+
+function resultMessage(result, artist) {
+  if (!result) return '';
+  if (result.status === 'cancelado') return '<p class="error" role="alert">No se conectó SoundCloud. Puedes intentarlo de nuevo.</p>';
+  if (result.status === 'error') return '<p class="error" role="alert">SoundCloud no respondió. Prueba de nuevo en un momento.</p>';
+  if (result.status !== 'ok') return '';
+  const said = result.done.map((a) => (a === 'follow' && artist ? `seguiste a ${artist}` : DONE_LABELS[a]));
+  const ok = said.length ? `Listo: ${listEs(said)} en SoundCloud. ¡Gracias!` : 'Conectaste SoundCloud. ¡Gracias!';
+  const failed = result.failed.length ? ` No se pudo completar: ${listEs(result.failed.map((a) => ACTION_LABELS[a].toLowerCase()))}.` : '';
+  return `<p class="done" role="status">${esc(ok + failed)}</p>`;
+}
+
 const paths = {
   next: 'M4 12h16m-7-7 7 7-7 7',
   like: 'M12 21 3 12a5.7 5.7 0 0 1 8-8l1 1 1-1a5.7 5.7 0 0 1 8 8Z',
@@ -25,6 +40,7 @@ const paths = {
   repost: 'M3 12V9a3 3 0 0 1 3-3h14m-4-4 4 4-4 4m5 2v3a3 3 0 0 1-3 3H4m4 4-4-4 4-4',
   track: 'M9 17V5l12-2v12M9 17a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0m12-2a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0',
   download: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+  lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',
 };
 const icon = key => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[key]}"/></svg>`;
 
@@ -59,10 +75,17 @@ export function pageHeaders(nonce) {
 
 export const newNonce = () => randomBytes(16).toString('base64');
 
-export function renderGatePage(gate, { nonce, error = '', values = {}, base = '' } = {}) {
+// `soundcloud`: la conexión con la API está configurada. `locked`: la página exige conectarla y este fan
+// aún no tiene permiso. `result`: el regreso desde SoundCloud ({status, done, failed, unlock}).
+export function renderGatePage(gate, { nonce, error = '', values = {}, base = '', soundcloud = false, locked = false, result = null } = {}) {
   const artist = gate.artist || '';
-  const steps = ['comment', 'like', 'repost', 'follow'].filter((a) => gate.steps?.[a] && (a !== 'follow' || gate.followUrl));
-  const hasSteps = steps.length > 0;
+  const order = ['comment', 'like', 'repost', 'follow'];
+  // Con la API, «Seguir» funciona aunque el enlace sea corto (el artista sale del tema).
+  const apiSteps = soundcloud ? order.filter((a) => gate.steps?.[a]) : [];
+  const required = Boolean(gate.requireSoundcloud && soundcloud);
+  const steps = required ? [] : order.filter((a) => gate.steps?.[a] && (a !== 'follow' || gate.followUrl));
+  const hasSteps = steps.length > 0 || apiSteps.length > 0 || required;
+  const done = result?.status === 'ok' ? result.done : [];
   const urlFor = (a) => (a === 'follow' ? gate.followUrl : gate.soundcloudUrl);
   const label = (a) => (a === 'follow' && artist ? `Seguir a ${artist}` : ACTION_LABELS[a]);
   const panelCount = 1 + Number(hasSteps) + Number(Boolean(gate.askEmail));
@@ -73,7 +96,20 @@ export function renderGatePage(gate, { nonce, error = '', values = {}, base = ''
   const filled = Boolean(values.email || values.instagram || values.soundcloud);
 
   const button = (a) =>
-    `<a href="${esc(urlFor(a))}" target="_blank" rel="noopener" data-action="${a}">${icon(a)}<span>${esc(label(a))}</span><small>Abrir ↗</small></a>`;
+    `<a href="${esc(urlFor(a))}" target="_blank" rel="noopener" data-action="${a}"${done.includes(a) ? ' data-opened="true"' : ''}>${icon(a)}<span>${esc(label(a))}</span><small>${done.includes(a) ? 'Hecho' : 'Abrir ↗'}</small></a>`;
+  const commentBox = apiSteps.includes('comment')
+    ? `<label>Tu comentario${required ? '' : ' (si eliges comentar)'}<textarea name="comment" maxlength="300" placeholder="${esc(gate.commentPrompt || 'Escribe algo sobre el tema')}">${esc(values.comment)}</textarea></label>`
+    : '';
+  const connect = apiSteps.length || required
+    ? `<div class="connect">
+        ${required
+          ? `<p>Conecta tu cuenta para desbloquear la descarga. Se hará esto en SoundCloud:</p><ul>${apiSteps.map((a) => `<li>${esc(label(a))}</li>`).join('')}</ul>`
+          : apiSteps.map((a) => `<label class="consent"><input type="checkbox" name="do" value="${a}" checked><span>${esc(label(a))}</span></label>`).join('')}
+        ${commentBox}
+        <button type="submit" class="primary" formaction="/${esc(gate.code)}/soundcloud" data-connect>${icon('track')} ${required ? 'Conectar SoundCloud y desbloquear' : 'Hacerlo con SoundCloud'}</button>
+        <p class="note">SoundCloud te pedirá permiso. Se usa una sola vez: FlashReply no guarda acceso a tu cuenta.</p>
+      </div>`
+    : '';
 
   return `<!doctype html>
 <html lang="es">
@@ -106,12 +142,13 @@ ${pageUrl ? `<meta property="og:url" content="${esc(pageUrl)}">` : ''}
     ${gate.description ? `<p class="note">${esc(gate.description)}</p>` : ''}
     ${player ? `<iframe class="player" title="Escuchar en SoundCloud" src="${esc(player)}" allow="autoplay"></iframe>` : ''}
   </div>
-  <form method="post" action="/${esc(gate.code)}/download" id="dlform" data-code="${esc(gate.code)}">
+  <form method="post" action="/${esc(gate.code)}/download" id="dlform" data-code="${esc(gate.code)}"${result?.status === 'ok' && !locked ? ' data-start="last"' : ''}>
     <div id="progress" class="js">
       <span id="counter" aria-live="polite"></span>
       <span class="bars" aria-hidden="true">${'<i></i>'.repeat(panelCount)}</span>
     </div>
-    ${error ? `<p class="error" role="alert">${esc(error)}</p>` : ''}
+    ${error ? `<p class="error" role="alert">${esc(error)}</p>` : resultMessage(result, artist)}
+    ${result?.unlock ? `<input type="hidden" name="unlock" value="${esc(result.unlock)}">` : ''}
     ${gate.askEmail ? `<section data-step>
       <h2 tabindex="-1">¿Te aviso del próximo remix?</h2>
       <p class="lead">Recibe los próximos lanzamientos${artist ? ` de ${esc(artist)}` : ''} en tu correo. Es opcional.</p>
@@ -128,16 +165,21 @@ ${pageUrl ? `<meta property="og:url" content="${esc(pageUrl)}">` : ''}
     ${hasSteps ? `<section data-step>
       <h2 tabindex="-1">Apoya ${artist ? 'a ' + esc(artist) : 'al artista'}</h2>
       <p class="lead">${esc(prompt)}</p>
-      <div class="actions">${steps.map(button).join('')}</div>
-      <p class="note">Estos pasos son opcionales. SoundCloud se abre en otra pestaña. Vuelve aquí para descargar.</p>
-      <button type="button" class="primary js" data-next>Ir a la descarga ${icon('next')}</button>
+      ${connect}
+      ${steps.length ? `${connect ? '<p class="or">O ábrelo tú en SoundCloud:</p>' : ''}<div class="actions">${steps.map(button).join('')}</div>
+      <p class="note">Estos pasos son opcionales. SoundCloud se abre en otra pestaña. Vuelve aquí para descargar.</p>` : ''}
+      ${locked ? '' : `<button type="button" class="${connect ? 'plain' : 'primary'} js" data-next>${connect ? 'Ir a la descarga sin conectar' : `Ir a la descarga ${icon('next')}`}</button>`}
     </section>` : ''}
-    <section data-step>
+    ${locked ? `<section data-step>
+      <h2 tabindex="-1">Descarga bloqueada</h2>
+      <p class="lead">Conecta tu cuenta de SoundCloud en el paso anterior para desbloquearla.</p>
+      <div class="track">${icon('lock')}<span>${esc(gate.title)}</span></div>
+    </section>` : `<section data-step>
       <h2 tabindex="-1">Tu descarga está lista</h2>
       <p class="lead">Gracias por escuchar. El botón abre el archivo del tema.</p>
       <div class="track">${icon('track')}<span>${esc(gate.title)}</span></div>
       <button class="primary" type="submit">${icon('download')} Descargar</button>
-    </section>
+    </section>`}
     <button class="plain js" id="back" type="button">← Volver</button>
   </form>
 </div>

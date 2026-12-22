@@ -53,6 +53,14 @@ a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{o
 .note{color:var(--ui-muted-foreground);font-size:13px;margin-top:14px}
 .track{background:var(--ui-secondary);padding:16px;border-radius:12px;display:flex;gap:14px;align-items:center;font-weight:600;font-size:15px;overflow-wrap:anywhere}
 .track svg{flex:none;color:var(--ui-primary)}
+.connect{display:grid;gap:9px;padding:16px;border:1px solid var(--ui-border);border-radius:14px;background:var(--ui-background)}
+.connect .primary{margin-top:8px}.connect .note{margin-top:4px}
+.connect .consent{color:var(--ui-foreground);font-size:15px;font-weight:500}
+.connect ul{margin:0;padding-left:20px;font-size:15px}
+textarea{display:block;width:100%;min-height:76px;resize:vertical;color:var(--ui-foreground);background:var(--ui-card);border:1px solid var(--ui-input);border-radius:10px;margin:6px 0 4px;font:16px/1.4 inherit;font-family:inherit;padding:12px}
+textarea:focus-visible{outline:2px solid var(--ui-ring);outline-offset:3px}
+.or{color:var(--ui-muted-foreground);font-size:13px;margin:18px 0 9px}
+.done{background:var(--ui-sidebar-accent);color:var(--ui-sidebar-accent-foreground);padding:12px;border-radius:10px;margin-bottom:14px;font-size:14px}
 form:not(.guided) section+section{margin-top:24px;border-top:1px solid var(--ui-border);padding-top:24px}
 @media(max-width:760px){
  main{width:min(100% - 32px,500px);padding-bottom:24px}.layout{display:block}.brand{min-height:58px;margin-bottom:20px}.brand b{font-size:17px}.type{font-size:10px}

@@ -82,7 +82,11 @@ Crear › Páginas de descarga (y Medir › Fans). Reemplaza a Hypeddit con pág
 
 - **Página de descarga** (`/<código>`, pública, sin contraseña). La carátula, el título y el reproductor de SoundCloud se mantienen visibles durante el recorrido. Cada página muestra solo los pasos que el artista activó. El fan puede dejar sus datos, abrir SoundCloud y luego descargar el archivo. Sin JavaScript se muestra todo en una sola vista.
 - **Apoyo en SoundCloud**. Comentar, dar like, repostear y seguir son opcionales. «Abierto» indica que el fan tocó el enlace. FlashReply no comprueba qué hizo después en SoundCloud.
+- **Conectar con SoundCloud** (con `SOUNDCLOUD_CLIENT_ID` y `SOUNDCLOUD_CLIENT_SECRET`, como Droploud). El fan marca qué hacer (y escribe su comentario), autoriza la app en SoundCloud (OAuth 2.1 con PKCE) y FlashReply da like, repostea, sigue y comenta con su cuenta. El token se usa una sola vez: después se cierra su sesión y no se guarda. Si una acción falla, las demás siguen y la página dice cuál no resultó. Lo hecho se cuenta aparte como verificado.
+- **Exigir SoundCloud para descargar** (opcional, por página). La descarga se desbloquea solo después de conectar la cuenta, y se hacen todos los pasos activos. El servidor lo exige con un permiso firmado de una hora (con `SESSION_SECRET`, o una clave que cambia al reiniciar). Sin credenciales de SoundCloud no se exige nada.
+- **Configurar la app de SoundCloud**: créala en https://soundcloud.com/you/apps y pon como «Redirect URI» `https://<GATE_PUBLIC_URL>/soundcloud/callback` (o la de `SOUNDCLOUD_REDIRECT_URI`; tiene que coincidir exacto). Con `MOCK_META=1` y sin credenciales, la conexión se simula sin salir de la página.
 - **Desde el DM**: en «DMs a comentarios», activa el botón y pega el «Enlace para el botón del DM» (`…/<código>?ig={username}`). FlashReply reemplaza `{username}` en el enlace del botón por el usuario de cada persona, y la página lo ofrece en el campo de Instagram.
+- **Archivo en tu servidor** (opcional, recomendado). En vez de un enlace de Drive o Dropbox, sube el WAV, MP3, AIFF, FLAC, M4A, OGG o ZIP desde el panel (máximo `GATE_MAX_FILE_MB`, 500 MB por defecto). El formato se comprueba por los bytes del archivo. Queda en `data/gate-files/` (en Railway, dentro del volumen de `DATA_DIR`: revisa que tenga espacio) y se descarga desde `/<código>/file` con un permiso firmado que vale una hora y que solo entrega la página, así no se puede compartir el archivo directo. Se descarga con su nombre original. Al cambiar el archivo o borrar la página se borra el anterior, y lo subido sin usar se borra al día siguiente.
 - **Datos opcionales**: la persona puede dejar correo, Instagram y SoundCloud para que le avises de nuevos remixes. Solo se guardan si marca la casilla de aceptación (se guarda el texto aceptado y la fecha). Descargar sin dejar nada nunca pide la casilla. Máximo 10 registros por IP cada 10 min.
 - **Números por página**: visitas, toques en comentar, like, repost y seguir, descargas y cuántos dejaron datos. Cada persona cuenta una vez cada 30 min; las IP solo se usan en memoria. Son toques en los botones: SoundCloud no informa si la persona terminó comentando.
 - **Fans**: una fila por persona, uniendo a quienes dejaron datos con quienes comentaron tus reels y recibieron DM o respuesta desde FlashReply (sale del registro de envíos). Buscar, filtrar, exportar CSV y borrar los datos de alguien que lo pida. La app no lee tu bandeja de DMs, así que quien solo te escribió por mensaje no aparece. FlashReply no envía correos: la lista es para que la uses donde quieras.
@@ -247,13 +251,17 @@ Crear › **Publicar › TikTok**. Conectas tu cuenta de TikTok una vez («Conec
 | GET | `/api/reposts/metrics` | Métricas del original y de cada resubida |
 | GET/PUT | `/api/reposts/schedule` | Resubida automática diaria `{enabled, time, dryRun, graduation, queue, hooks}` |
 | POST | `/api/reposts/schedule/run` | Revisar y resubir ahora, con las mismas reglas |
-| GET / POST | `/api/gates` | Páginas de descarga (con números) / crear `{title, artist, soundcloudUrl, downloadUrl, artworkUrl, description, commentPrompt, steps, askEmail, showPlayer, enabled, slug}` |
+| GET / POST | `/api/gates` | Páginas de descarga (con números) / crear `{title, artist, soundcloudUrl, downloadUrl, artworkUrl, description, commentPrompt, steps, askEmail, showPlayer, requireSoundcloud, file, fileName, enabled, slug}` (`downloadUrl` o `file`). También devuelve `soundcloud: {configured, redirectUri}` |
 | PUT / DELETE | `/api/gates/:id` | Editar o borrar una página |
 | GET | `/api/gates/soundcloud-info?url=` | Título, artista y carátula de un tema (oEmbed de SoundCloud) |
 | GET | `/api/fans` | Lista de fans unida (descargas + comentarios) |
 | DELETE | `/api/fans/:id` | Borra los datos que un fan dejó al descargar |
 | GET | `/:code` o `/d/:slug` | Página pública de descarga (sin contraseña) |
 | POST | `/:code/click/:action` | Cuenta un toque en `comment`, `like`, `repost` o `follow` |
+| POST | `/:code/soundcloud` | Guarda los datos (si aceptó) y lleva a autorizar SoundCloud con las acciones elegidas `do` y `comment` |
+| GET | `/soundcloud/callback` | Regreso desde SoundCloud: hace las acciones, descarta el token y vuelve a la página |
+| POST | `/api/gates/files?name=` | Sube el archivo de una página (el cuerpo es el archivo). Devuelve `{file, fileName, fileSize}` para guardarlo en la página |
+| GET | `/:code/file?t=` | Archivo guardado en el servidor; sin permiso vigente vuelve a la página |
 | GET / POST | `/:code/download` | Cuenta la descarga, guarda los datos si aceptó y redirige al archivo |
 | GET | `/api/publish` | Publicaciones programadas e historial |
 | POST | `/api/publish/media` | Sube una foto o video (el archivo tal cual en el cuerpo) |

@@ -276,3 +276,173 @@ test('datos del tema desde SoundCloud (oEmbed simulado)', async () => {
     process.env.MOCK_META = '1';
   }
 });
+
+// ---------- Conexión con SoundCloud ----------
+const sc = await import('../src/soundcloud.js');
+const statsOf = async (id) => (await (await req('/api/gates')).json()).gates.find((x) => x.id === id).stats;
+const formMulti = (path, pairs, ip) =>
+  req(path, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Forwarded-For': ip }, body: new URLSearchParams(pairs).toString() });
+
+test('SoundCloud simulado: hace lo elegido, cuenta lo hecho y vuelve a la descarga', async () => {
+  const g = await (await json('/api/gates', 'POST', { ...VALID, slug: 'sc-sim' })).json();
+  const page = await (await req('/d/sc-sim')).text();
+  assert.match(page, /Hacerlo con SoundCloud/);
+  assert.ok(page.includes(`formaction="/${g.code}/soundcloud"`));
+  const start = await formMulti('/d/sc-sim/soundcloud', [['do', 'like'], ['do', 'follow'], ['do', 'hack'], ['do', 'comment'], ['comment', '']], '10.0.5.1');
+  assert.equal(start.status, 303);
+  const back = await req(start.headers.get('location'));
+  assert.equal(back.status, 303);
+  const to = new URL(back.headers.get('location'), base);
+  assert.equal(to.pathname, `/${g.code}`);
+  assert.equal(to.searchParams.get('sc'), 'ok');
+  assert.equal(to.searchParams.get('done'), 'follow,like', 'sin texto no se comenta; acciones raras se ignoran');
+  const html = await (await req(`${to.pathname}${to.search}`)).text();
+  assert.match(html, /Listo: seguiste a Doble S y diste like en SoundCloud/);
+  assert.ok(html.includes('data-start="last"'));
+  const stats = await statsOf(g.id);
+  assert.equal(stats.connected, 1);
+  assert.equal(stats.likeDone, 1);
+  assert.equal(stats.followDone, 1);
+  assert.equal(stats.commentDone, 0);
+  // El `state` es de un solo uso.
+  assert.equal((await req(start.headers.get('location'))).status, 400);
+  // Sin elegir nada: aviso, sin ir a SoundCloud.
+  const none = await formMulti('/d/sc-sim/soundcloud', [], '10.0.5.1');
+  assert.equal(none.status, 400);
+  assert.match(await none.text(), /al menos una acción/);
+});
+
+test('SoundCloud real: PKCE, token de un uso y llamadas a la API', async () => {
+  delete process.env.MOCK_META;
+  process.env.SOUNDCLOUD_CLIENT_ID = 'cid';
+  process.env.SOUNDCLOUD_CLIENT_SECRET = 'secret';
+  const calls = [];
+  sc._setFetch(async (url, opts = {}) => {
+    calls.push({ url: String(url), method: opts.method || 'GET', auth: opts.headers?.Authorization, body: opts.body && String(opts.body) });
+    const ok = (data, status = 200) => ({ ok: true, status, json: async () => data });
+    if (String(url).endsWith('/oauth/token')) return ok({ access_token: 'tok-1' });
+    if (String(url).includes('/resolve?')) return ok({ kind: 'track', urn: 'soundcloud:tracks:42', user: { urn: 'soundcloud:users:7' } });
+    if (String(url).includes('/reposts/')) return { ok: false, status: 429, json: async () => ({}) };
+    return ok(null, 201);
+  });
+  try {
+    const g = await (await json('/api/gates', 'POST', { ...VALID, slug: 'sc-real' })).json();
+    const start = await formMulti('/d/sc-real/soundcloud', [['do', 'like'], ['do', 'repost'], ['do', 'comment'], ['comment', '¡Temazo!']], '10.0.6.1');
+    const auth = new URL(start.headers.get('location'));
+    assert.equal(auth.origin + auth.pathname, 'https://secure.soundcloud.com/authorize');
+    assert.equal(auth.searchParams.get('client_id'), 'cid');
+    assert.equal(auth.searchParams.get('code_challenge_method'), 'S256');
+    assert.equal(auth.searchParams.get('redirect_uri'), `${base}/soundcloud/callback`);
+    const back = await req(`/soundcloud/callback?code=abc&state=${auth.searchParams.get('state')}`);
+    const to = new URL(back.headers.get('location'), base);
+    assert.equal(to.searchParams.get('done'), 'like,comment');
+    assert.equal(to.searchParams.get('failed'), 'repost', 'una acción que falla no frena a las demás');
+    const token = calls.find((c) => c.url.endsWith('/oauth/token'));
+    assert.match(token.body, /code_verifier=/);
+    assert.match(token.body, /code=abc/);
+    assert.ok(calls.some((c) => c.method === 'POST' && c.url === 'https://api.soundcloud.com/likes/tracks/soundcloud:tracks:42' && c.auth === 'OAuth tok-1'));
+    const comment = calls.find((c) => c.url.endsWith('/tracks/soundcloud:tracks:42/comments'));
+    assert.deepEqual(JSON.parse(comment.body), { comment: { body: '¡Temazo!' } });
+    assert.ok(calls.some((c) => c.url.endsWith('/sign-out')), 'se cierra la sesión del token');
+    const stats = await statsOf(g.id);
+    assert.equal(stats.repostDone, 0);
+    assert.equal(stats.commentDone, 1);
+    // El fan cancela en SoundCloud.
+    const again = await formMulti('/d/sc-real/soundcloud', [['do', 'like']], '10.0.6.1');
+    const state = new URL(again.headers.get('location')).searchParams.get('state');
+    const cancel = await req(`/soundcloud/callback?error=access_denied&state=${state}`);
+    assert.match(cancel.headers.get('location'), /\?sc=cancelado$/);
+  } finally {
+    sc._setFetch();
+    sc._reset();
+    delete process.env.SOUNDCLOUD_CLIENT_ID;
+    delete process.env.SOUNDCLOUD_CLIENT_SECRET;
+    process.env.MOCK_META = '1';
+  }
+});
+
+test('página que exige SoundCloud: sin conectar no hay descarga; con permiso sí', async () => {
+  const g = await (await json('/api/gates', 'POST', { ...VALID, slug: 'sc-gate', requireSoundcloud: true })).json();
+  const page = await (await req('/d/sc-gate')).text();
+  assert.match(page, /Conectar SoundCloud y desbloquear/);
+  assert.ok(!page.includes('type="submit">'), 'sin botón de descarga');
+  assert.equal((await form('/d/sc-gate/download', {}, '10.0.7.1')).status, 400);
+  assert.equal((await req('/d/sc-gate/download')).headers.get('location'), `/${g.code}`);
+  assert.equal((await form('/d/sc-gate/download', { unlock: `${Date.now() + 1000}.falso` }, '10.0.7.1')).status, 400);
+  // Exige todos los pasos activos, aunque el formulario no mande ninguno.
+  const start = await formMulti('/d/sc-gate/soundcloud', [], '10.0.7.1');
+  const to = new URL((await req(start.headers.get('location'))).headers.get('location'), base);
+  assert.equal(to.searchParams.get('done'), 'follow,like,repost');
+  const unlocked = await (await req(`${to.pathname}${to.search}`)).text();
+  assert.match(unlocked, /Tu descarga está lista/);
+  const ok = await form('/d/sc-gate/download', { unlock: to.searchParams.get('unlock') }, '10.0.7.1');
+  assert.equal(ok.status, 303);
+  assert.equal(ok.headers.get('location'), VALID.downloadUrl);
+  // El permiso es de esta página.
+  const other = await (await json('/api/gates', 'POST', { ...VALID, slug: 'sc-gate-2', requireSoundcloud: true })).json();
+  assert.equal((await form(`/${other.code}/download`, { unlock: to.searchParams.get('unlock') }, '10.0.7.1')).status, 400);
+  assert.ok(sc.checkUnlock(g.id, sc.unlockToken(g.id)));
+  assert.ok(!sc.checkUnlock(g.id, sc.unlockToken(g.id, Date.now() - 2 * 60 * 60 * 1000)), 'vence en una hora');
+});
+
+// ---------- Archivo guardado en el servidor ----------
+const files = await import('../src/gateFiles.js');
+const WAV = Buffer.concat([Buffer.from('RIFF$\u0000\u0000\u0000WAVEfmt ', 'latin1'), Buffer.alloc(64, 1)]);
+const upload = (body, name, type = 'audio/wav') => req(`/api/gates/files?name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'Content-Type': type }, body });
+
+test('formatos: se reconoce por los bytes, no por el nombre', () => {
+  assert.equal(files.sniffAudio(WAV), 'wav');
+  assert.equal(files.sniffAudio(Buffer.from('ID3\u0004xxxxxxxxxxxx', 'latin1')), 'mp3');
+  assert.equal(files.sniffAudio(Buffer.from('fLaC\u0000xxxxxxxxxxx', 'latin1')), 'flac');
+  assert.equal(files.sniffAudio(Buffer.from('PK\u0003\u0004xxxxxxxxxxxx', 'latin1')), 'zip');
+  assert.equal(files.sniffAudio(Buffer.from('<html>xxxxxxxxxxx', 'latin1')), '');
+  assert.equal(files.downloadName('../../etc/Mi "Remix".mp3', 'wav'), 'Mi Remix.wav');
+  assert.equal(files.downloadName('', 'zip'), 'descarga.zip');
+});
+
+test('archivo propio: se sube, se descarga con permiso y se borra con la página', async () => {
+  const up = await upload(WAV, 'Polvos (Doble S Remix).wav');
+  assert.equal(up.status, 200);
+  const saved = await up.json();
+  assert.match(saved.file, /^[a-f0-9]{32}\.wav$/);
+  assert.equal(saved.fileName, 'Polvos (Doble S Remix).wav');
+  assert.equal(saved.fileSize, WAV.length);
+  assert.equal((await upload(Buffer.from('<script>alert(1)</script>'), 'x.wav')).status, 415);
+  assert.equal((await upload(Buffer.alloc(0), 'x.wav')).status, 400);
+
+  const { downloadUrl, ...noLink } = VALID;
+  assert.equal((await json('/api/gates', 'POST', { ...noLink, slug: 'sin-nada' })).status, 400, 'sin archivo ni enlace');
+  assert.equal((await json('/api/gates', 'POST', { ...noLink, slug: 'falso', file: `${'0'.repeat(32)}.wav` })).status, 400, 'archivo que no existe');
+  const g = await (await json('/api/gates', 'POST', { ...noLink, slug: 'propio', ...saved })).json();
+  assert.equal(g.file, saved.file);
+
+  const dl = await form('/d/propio/download', {}, '10.0.8.1');
+  assert.equal(dl.status, 303);
+  const to = dl.headers.get('location');
+  assert.match(to, new RegExp(`^/${g.code}/file\\?t=`));
+  const got = await req(to);
+  assert.equal(got.status, 200);
+  assert.match(got.headers.get('content-disposition'), /attachment; filename="Polvos \(Doble S Remix\)\.wav"/);
+  assert.equal(got.headers.get('cache-control'), 'private, no-store');
+  assert.ok(Buffer.from(await got.arrayBuffer()).equals(WAV));
+  // Sin permiso, vencido o de otra página: vuelve a la página.
+  assert.equal((await req(`/${g.code}/file`)).headers.get('location'), `/${g.code}`);
+  assert.equal((await req(`/${g.code}/file?t=${files.fileToken(g.id, Date.now() - 2 * 60 * 60 * 1000)}`)).headers.get('location'), `/${g.code}`);
+  assert.equal((await req(`/${g.code}/file?t=${files.fileToken('otra')}`)).status, 303);
+  // Reemplazar el archivo borra el anterior; borrar la página borra el actual.
+  const second = await (await upload(WAV, 'v2.wav')).json();
+  await json(`/api/gates/${g.id}`, 'PUT', { ...noLink, slug: 'propio', ...second });
+  assert.equal(await files.gateFileExists(saved.file), false);
+  assert.equal(await files.gateFileExists(second.file), true);
+  await json(`/api/gates/${g.id}`, 'DELETE');
+  assert.equal(await files.gateFileExists(second.file), false);
+});
+
+test('archivo propio en una página que exige SoundCloud: primero desbloquear', async () => {
+  const saved = await (await upload(WAV, 'lock.wav')).json();
+  const { downloadUrl, ...noLink } = VALID;
+  const g = await (await json('/api/gates', 'POST', { ...noLink, slug: 'propio-sc', requireSoundcloud: true, ...saved })).json();
+  assert.equal((await req('/d/propio-sc/download')).headers.get('location'), `/${g.code}`);
+  const ok = await form('/d/propio-sc/download', { unlock: sc.unlockToken(g.id) }, '10.0.9.1');
+  assert.match(ok.headers.get('location'), new RegExp(`^/${g.code}/file\\?t=`));
+});

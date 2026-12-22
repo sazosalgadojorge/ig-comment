@@ -2,7 +2,7 @@ import { ActionsMenu } from '@/components/workspace';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 // Pestaña «Descargas y fans»: páginas con pasos opcionales y lista de fans.
 import { useEffect, useMemo, useState } from 'react';
-import { call } from './api.js';
+import { call, uploadFile } from './api.js';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -14,12 +14,15 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { Progress } from '@/components/ui/progress';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ErrorAlert, Loading, Notice } from '@/components/notice';
 import { useConfirm } from '@/components/confirm';
 
 export const gatesApi = {
   list: () => call('/gates'),
+  upload: (file, onProgress) => uploadFile(`/gates/files?name=${encodeURIComponent(file.name)}`, file, onProgress),
   info: (url) => call(`/gates/soundcloud-info?url=${encodeURIComponent(url)}`),
   create: (body) => call('/gates', { method: 'POST', body }),
   update: (id, body) => call(`/gates/${encodeURIComponent(id)}`, { method: 'PUT', body }),
@@ -45,14 +48,19 @@ const EMPTY = {
   artist: '',
   description: '',
   downloadUrl: '',
+  file: '',
+  fileName: '',
+  fileSize: 0,
   artworkUrl: '',
   commentPrompt: '',
   slug: '',
   steps: { comment: true, like: true, repost: true, follow: true },
   askEmail: true,
   showPlayer: true,
+  requireSoundcloud: false,
   enabled: true,
 };
+const mb = (bytes) => `${(bytes / 1024 / 1024).toLocaleString('es-CL', { maximumFractionDigits: 1 })} MB`;
 const fmt = (n) => Number(n || 0).toLocaleString('es-CL');
 const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '—');
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString('es-CL', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
@@ -86,13 +94,33 @@ function CopyField({ id, label, value, hint }) {
   );
 }
 
-function GateForm({ initial, onSaved, onCancel }) {
+function GateForm({ initial, soundcloud, onSaved, onCancel }) {
   const [g, setG] = useState(() => ({ ...EMPTY, ...initial, steps: { ...EMPTY.steps, ...initial?.steps } }));
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [infoNote, setInfoNote] = useState('');
   const set = (k) => (v) => setG((x) => ({ ...x, [k]: v }));
   const editing = Boolean(initial?.id);
+  // Las páginas nuevas guardan el archivo en el servidor; las que ya tenían enlace lo conservan.
+  const [source, setSource] = useState(() => (initial?.id && !initial.file ? 'link' : 'file'));
+  const [progress, setProgress] = useState(0);
+
+  async function pickFile(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBusy('upload');
+    setError('');
+    setProgress(0);
+    try {
+      const saved = await gatesApi.upload(file, setProgress);
+      setG((x) => ({ ...x, ...saved }));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy('');
+    }
+  }
 
   async function fetchInfo() {
     setBusy('info');
@@ -114,7 +142,9 @@ function GateForm({ initial, onSaved, onCancel }) {
     setBusy('save');
     setError('');
     try {
-      const saved = editing ? await gatesApi.update(initial.id, g) : await gatesApi.create(g);
+      if (source === 'file' && !g.file) throw new Error('Sube el archivo del tema antes de guardar.');
+      const body = source === 'file' ? g : { ...g, file: '', fileName: '', fileSize: 0 };
+      const saved = editing ? await gatesApi.update(initial.id, body) : await gatesApi.create(body);
       onSaved(saved, !editing);
     } catch (err) {
       setError(err.message);
@@ -150,11 +180,40 @@ function GateForm({ initial, onSaved, onCancel }) {
             </div>
           </div>
 
-          <div className={field}>
-            <Label htmlFor="gate-file">Enlace del archivo</Label>
-            <Input id="gate-file" type="url" inputMode="url" required value={g.downloadUrl} placeholder="https://drive.google.com/…" onChange={(e) => set('downloadUrl')(e.target.value)} />
-            <p className={help}>Google Drive, Dropbox o donde lo tengas, con acceso para cualquiera que tenga el enlace. No se muestra en la página: se abre al tocar «Descargar».</p>
-          </div>
+          <fieldset className="m-0 grid gap-3 border-0 p-0">
+            <legend className="mb-1 text-sm font-medium">Archivo para descargar</legend>
+            <RadioGroup value={source} onValueChange={setSource} className="flex flex-wrap gap-x-6 gap-y-2">
+              <div className="flex items-center gap-2">
+                <RadioGroupItem id="gate-src-file" value="file" />
+                <Label htmlFor="gate-src-file" className="font-normal">Subirlo a FlashReply</Label>
+              </div>
+              <div className="flex items-center gap-2">
+                <RadioGroupItem id="gate-src-link" value="link" />
+                <Label htmlFor="gate-src-link" className="font-normal">Enlace externo (Drive, Dropbox…)</Label>
+              </div>
+            </RadioGroup>
+            {source === 'file' ? (
+              <div className={field}>
+                {g.file && busy !== 'upload' && (
+                  <p className="m-0 text-sm"><span className="font-medium">{g.fileName}</span>{g.fileSize > 0 && <span className="text-muted-foreground"> · {mb(g.fileSize)}</span>}</p>
+                )}
+                {busy === 'upload' && <><p className="m-0 text-sm">Subiendo {Math.round(progress * 100)}%</p><Progress value={Math.round(progress * 100)} /></>}
+                <div>
+                  <Button variant="outline" type="button" asChild disabled={Boolean(busy)}>
+                    <label htmlFor="gate-upload" className={busy ? 'pointer-events-none opacity-50' : 'cursor-pointer'}>{g.file ? 'Cambiar archivo' : 'Elegir archivo'}</label>
+                  </Button>
+                  <input id="gate-upload" type="file" className="sr-only" accept=".wav,.mp3,.aif,.aiff,.flac,.m4a,.ogg,.zip,audio/*,application/zip" onChange={pickFile} disabled={Boolean(busy)} />
+                </div>
+                <p className={help}>WAV, MP3, AIFF, FLAC, M4A, OGG o un ZIP. Queda en tu servidor y solo se baja desde la página, con un enlace que vence en una hora: no se puede compartir directo.</p>
+              </div>
+            ) : (
+              <div className={field}>
+                <Label htmlFor="gate-file">Enlace del archivo</Label>
+                <Input id="gate-file" type="url" inputMode="url" required value={g.downloadUrl} placeholder="https://drive.google.com/…" onChange={(e) => set('downloadUrl')(e.target.value)} />
+                <p className={help}>Google Drive, Dropbox o donde lo tengas, con acceso para cualquiera que tenga el enlace. No se muestra en la página: se abre al tocar «Descargar».</p>
+              </div>
+            )}
+          </fieldset>
 
           <div className="flex items-end gap-4">
             <div className={`${field} flex-1`}>
@@ -183,7 +242,11 @@ function GateForm({ initial, onSaved, onCancel }) {
 
           <fieldset className="m-0 grid gap-3 border-0 p-0">
             <legend className="mb-1 text-sm font-medium">Apoyo en SoundCloud</legend>
-            <p className={help}>Elige qué botones mostrar. Se cuentan los clics y el fan puede continuar sin usarlos.</p>
+            <p className={help}>
+              {soundcloud?.configured
+                ? 'El fan puede conectar su cuenta y FlashReply lo hace por él en SoundCloud (quedan verificados). También puede abrir los enlaces o continuar sin usarlos.'
+                : 'Elige qué botones mostrar. Se cuentan los clics y el fan puede continuar sin usarlos.'}
+            </p>
             {STEPS.map(([k, label]) => (
               <div key={k} className="flex items-center gap-3">
                 <Checkbox id={`step-${k}`} checked={g.steps[k]} onCheckedChange={(v) => setG((x) => ({ ...x, steps: { ...x.steps, [k]: v === true } }))} />
@@ -196,6 +259,17 @@ function GateForm({ initial, onSaved, onCancel }) {
                 <Input id="gate-prompt" type="text" maxLength={160} value={g.commentPrompt} placeholder="Déjame un comentario con lo que te pareció. Los leo todos." onChange={(e) => set('commentPrompt')(e.target.value)} />
               </div>
             )}
+            <div className="flex items-start gap-3">
+              <Switch id="gate-require-sc" checked={g.requireSoundcloud} onCheckedChange={set('requireSoundcloud')} disabled={!soundcloud?.configured && !g.requireSoundcloud} />
+              <div className="grid gap-1">
+                <Label htmlFor="gate-require-sc">Exigir conectar SoundCloud para descargar</Label>
+                <p className={help}>
+                  {soundcloud?.configured
+                    ? 'Como en Droploud: la descarga se desbloquea solo después de que el fan conecta su cuenta y se hacen los pasos marcados.'
+                    : 'Necesita SOUNDCLOUD_CLIENT_ID y SOUNDCLOUD_CLIENT_SECRET en el servidor. Sin ellos, la descarga queda libre.'}
+                </p>
+              </div>
+            </div>
           </fieldset>
 
           <Collapsible className="grid gap-4">
@@ -265,7 +339,12 @@ function GateCard({ gate, base, justCreated, onEdit, onToggle, onDelete, busy, c
               </TableRow>
             </TableBody>
           </Table>
-          <p className="m-0 text-sm text-muted-foreground">Cuenta toques en los botones, no si la persona terminó comentando: SoundCloud no lo informa. Cada persona cuenta una vez cada 30 min.</p>
+          {s.connected > 0 && (
+            <p className="m-0 text-sm">
+              Hecho con SoundCloud: {fmt(s.connected)} {s.connected === 1 ? 'fan conectó' : 'fans conectaron'} · {fmt(s.likeDone)} likes · {fmt(s.repostDone)} reposts · {fmt(s.followDone)} seguidores · {fmt(s.commentDone)} comentarios
+            </p>
+          )}
+          <p className="m-0 text-sm text-muted-foreground">Las columnas cuentan toques en los botones. Lo hecho al conectar SoundCloud sí queda verificado. Cada persona cuenta una vez cada 30 min.</p>
         </div>
 
         <CopyField id={`dm-${gate.id}`} label="Enlace para el botón del DM" value={dmUrl} hint="En Comentarios y DMs, activa el botón y pega este enlace. Se completará el usuario de Instagram." />
@@ -467,6 +546,7 @@ export default function Downloads({ part }) {
           {editing ? (
             <GateForm
               initial={editing}
+              soundcloud={data?.soundcloud}
               onCancel={() => setEditing(null)}
               onSaved={async (g, isNew) => {
                 setEditing(null);

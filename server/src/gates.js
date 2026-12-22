@@ -1,14 +1,17 @@
 // Páginas de descarga de remixes («puente» a SoundCloud) en data/gates.json.
-// El contacto y los enlaces a SoundCloud son opcionales. Se registran clics, no acciones verificadas.
+// El contacto y los pasos son opcionales. Los toques en los enlaces son clics; con la conexión a
+// SoundCloud (soundcloud.js) las acciones sí quedan hechas y se cuentan aparte (likeDone, …).
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { dataDir } from './store.js';
+import { FILE_NAME, gateFileExists, removeGateFile } from './gateFiles.js';
 
 const file = path.join(dataDir, 'gates.json');
 const MAX_GATES = 200;
 export const ACTIONS = ['comment', 'like', 'repost', 'follow'];
-export const STAT_KEYS = ['visits', ...ACTIONS, 'downloads', 'signups'];
+export const DONE_KEYS = ACTIONS.map((a) => `${a}Done`);
+export const STAT_KEYS = ['visits', ...ACTIONS, 'downloads', 'signups', 'connected', ...DONE_KEYS];
 const SC_HOSTS = new Set(['soundcloud.com', 'www.soundcloud.com', 'm.soundcloud.com', 'on.soundcloud.com']);
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/;
 
@@ -78,17 +81,23 @@ export function sanitizeGateInput(input) {
   const title = text(input.title, 120);
   if (!title) throw bad('Falta el título');
   const steps = isObject(input.steps) ? input.steps : {};
+  // Archivo subido al servidor (gateFiles.js). Si hay, se descarga ese y el enlace externo es opcional.
+  const file = typeof input.file === 'string' && FILE_NAME.test(input.file) ? input.file : '';
   const out = {
     title,
     artist: text(input.artist, 80),
     description: text(input.description, 500),
     soundcloudUrl: soundcloudTrackUrl(input.soundcloudUrl),
     artworkUrl: httpsUrl(input.artworkUrl, 'la carátula'),
-    downloadUrl: httpsUrl(input.downloadUrl, 'el enlace de descarga', { required: true }),
+    downloadUrl: httpsUrl(input.downloadUrl, 'el enlace de descarga', { required: !file }),
+    file,
+    fileName: file ? text(input.fileName, 120) || `descarga.${file.split('.').pop()}` : '',
+    fileSize: file && Number.isFinite(input.fileSize) && input.fileSize > 0 ? Math.floor(input.fileSize) : 0,
     commentPrompt: text(input.commentPrompt, 160),
     steps: Object.fromEntries(ACTIONS.map((a) => [a, steps[a] !== false])),
     askEmail: input.askEmail !== false,
     showPlayer: input.showPlayer !== false,
+    requireSoundcloud: input.requireSoundcloud === true,
     enabled: input.enabled !== false,
   };
   if (input.slug !== undefined && input.slug !== '') {
@@ -156,8 +165,18 @@ function uniqueSlug(base, gates, ownId) {
   return `${base.slice(0, 50)}-${randomBytes(3).toString('hex')}`;
 }
 
+async function checkFile(clean) {
+  if (clean.file && !(await gateFileExists(clean.file))) throw bad('El archivo subido ya no está en el servidor. Súbelo de nuevo.');
+}
+
+// El archivo anterior se borra si ninguna otra página lo usa.
+async function dropFile(name, gates) {
+  if (name && !gates.some((g) => g.file === name)) await removeGateFile(name);
+}
+
 export async function createGate(input) {
   const clean = sanitizeGateInput(input);
+  await checkFile(clean);
   const gates = await load();
   if (gates.length >= MAX_GATES) throw bad(`Máximo ${MAX_GATES} páginas`);
   if (clean.slug && gates.some((g) => g.slug === clean.slug)) throw Object.assign(new Error('Ya hay una página con ese enlace'), { status: 409 });
@@ -179,8 +198,11 @@ export async function updateGate(id, input) {
   if (i < 0) throw Object.assign(new Error('Esa página no existe'), { status: 404 });
   const clean = sanitizeGateInput(input);
   if (clean.slug && gates.some((g) => g.id !== id && g.slug === clean.slug)) throw Object.assign(new Error('Ya hay una página con ese enlace'), { status: 409 });
+  await checkFile(clean);
+  const oldFile = gates[i].file;
   gates[i] = { ...gates[i], ...clean, slug: clean.slug || gates[i].slug, updatedAt: new Date().toISOString() };
   await persist();
+  if (oldFile !== clean.file) await dropFile(oldFile, gates);
   return gates[i];
 }
 
@@ -188,8 +210,9 @@ export async function deleteGate(id) {
   const gates = await load();
   const i = gates.findIndex((g) => g.id === id);
   if (i < 0) throw Object.assign(new Error('Esa página no existe'), { status: 404 });
-  gates.splice(i, 1);
+  const [removed] = gates.splice(i, 1);
   await persist();
+  await dropFile(removed.file, gates);
 }
 
 export async function countStat(id, key) {

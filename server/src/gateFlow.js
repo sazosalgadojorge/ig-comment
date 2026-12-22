@@ -80,12 +80,15 @@ export function initGateFlow() {
     show(0, false);
   }, true);
   form.addEventListener('submit', event => {
+    // «Hacerlo con SoundCloud» se envía desde el paso de apoyo, sin pasar por la descarga.
+    if (event.submitter?.hasAttribute('data-connect')) return;
     if (current < panels.length - 1) {
       event.preventDefault();
       advance();
     }
   });
-  show(0, false);
+  // Al volver de SoundCloud se abre directo la descarga.
+  show(form.dataset.start === 'last' ? panels.length - 1 : 0, false);
   form.classList.add('guided');
   if (email && form.querySelector('[role=alert]')) email.focus();
 }
