@@ -6,7 +6,7 @@ import { isMock } from './meta.js';
 import { ACTIONS, listGates, getGateByLink, createGate, updateGate, deleteGate, countStat, soundcloudTrackUrl } from './gates.js';
 import * as sc from './soundcloud.js';
 import { saveGateFile, gateFilePath, cleanupGateFiles, fileToken, checkFileToken, storage, startR2Upload, finishR2Upload, r2DownloadUrl } from './gateFiles.js';
-import { addSignup, listFans, deleteFan, linkSoundcloud } from './fans.js';
+import { addSignup, listFans, deleteFan, matchesSignup, updateAttempt } from './fans.js';
 import { renderGatePage, renderGone, pageHeaders, newNonce, consentText } from './gatePage.js';
 
 const wrap = (fn) => (req, res) =>
@@ -146,17 +146,28 @@ export function mountGates(app) {
     });
   }));
 
-  // Guarda los datos que dejó el fan (si aceptó). Devuelve `{ error }` para mostrar, o `{ fan }`.
+  // Los errores al guardar la actividad no deben impedir que se entregue el archivo.
+  async function track(gate, attemptId, status, profile) {
+    if (!attemptId) return;
+    await updateAttempt(gate.id, attemptId, status, profile).catch((e) => console.error('Actividad de fans:', e.message));
+  }
+
+  // Tanto la página guiada como la versión sin JavaScript pasan por la misma validación.
   async function saveSignup(req, gate, values) {
     // Si la página pide el correo, es obligatorio para descargar (y para conectar SoundCloud).
-    if (gate.askEmail && !values.email && !emailDone(req, gate)) return { error: 'Escribe tu correo y acepta la casilla para continuar.' };
+    const unlock = sc.readUnlock(gate.id, unlockOf(req));
+    if (unlock) return unlock;
+    if (gate.askEmail && !values.email) return { error: 'Escribe tu correo y acepta la casilla para continuar.' };
     const filled = gate.askEmail && Boolean(values.email || values.instagram || values.soundcloud);
     if (filled && !values.consent) return { error: 'Marca la casilla de aceptación para continuar.' };
+    if (filled && values.attemptId && await matchesSignup(gate.id, values.attemptId, values.email)) {
+      return { attemptId: values.attemptId };
+    }
     if (filled && signupAllowed(req)) {
       try {
-        const fan = await addSignup({ ...values, consentText: consentText(gate.artist), gate });
-        if (fan) await countStat(gate.id, 'signups');
-        return { fan };
+        const attemptId = await addSignup({ ...values, consentText: consentText(gate.artist), gate });
+        if (attemptId) await countStat(gate.id, 'signups');
+        return { attemptId };
       } catch (e) {
         if (e.status === 400) return { error: e.message };
         console.error(`No se pudo guardar un fan: ${e.message}`);
@@ -167,6 +178,7 @@ export function mountGates(app) {
 
   function formValues(req) {
     return {
+      attemptId: field(req.body?.attemptId, 24),
       email: field(req.body?.email, 254),
       instagram: field(req.body?.instagram, 60),
       soundcloud: field(req.body?.soundcloud, 120),
@@ -183,14 +195,24 @@ export function mountGates(app) {
     sendPage(res, 400, renderGatePage(gate, { nonce, ...opts, result, values, error }), nonce);
   }
 
+  pub.post(paths('/signup'), parseForm, wrap(async (req, res) => {
+    const gate = await openGate(req, res);
+    if (!gate) return;
+    const { error, attemptId } = await saveSignup(req, gate, formValues(req));
+    res.set('Cache-Control', 'no-store');
+    if (error) return res.status(400).json({ error });
+    res.json({ attemptId: attemptId || '' });
+  }));
+
   pub.post(paths('/download'), parseForm, wrap(async (req, res) => {
     const gate = await openGate(req, res);
     if (!gate) return;
     const values = formValues(req);
     if (isLocked(gate, req.body?.unlock)) return renderAgain(req, res, gate, values, 'Conecta tu cuenta de SoundCloud para desbloquear la descarga.');
-    const { error } = await saveSignup(req, gate, values);
+    const { error, attemptId } = await saveSignup(req, gate, values);
     if (error) return renderAgain(req, res, gate, values, error);
     if (firstTime(req, `${gate.id}:download`)) await countStat(gate.id, 'downloads');
+    await track(gate, attemptId, 'requested');
     res.redirect(303, destination(gate));
   }));
 
@@ -200,15 +222,16 @@ export function mountGates(app) {
     if (!gate) return;
     const values = formValues(req);
     if (!sc.isConfigured()) return renderAgain(req, res, gate, values, 'La conexión con SoundCloud no está disponible. Usa los enlaces para abrir SoundCloud.');
-    const { error, fan } = await saveSignup(req, gate, values);
+    const { error, attemptId } = await saveSignup(req, gate, values);
     if (error) return renderAgain(req, res, gate, values, error);
     // Si la página lo exige, se hacen todos los pasos activos (como en Droploud); si no, los que eligió.
     const actions = gate.requireSoundcloud ? activeSteps(gate) : sc.pickActions(req.body?.do, activeSteps(gate));
     if (!actions.length && !gate.requireSoundcloud) return renderAgain(req, res, gate, values, 'Elige al menos una acción para hacer en SoundCloud.');
     if (actions.includes('comment') && !values.comment) return renderAgain(req, res, gate, values, 'Escribe tu comentario para conectar SoundCloud.');
     try {
-      res.redirect(303, sc.startConnect({ gate, actions, comment: values.comment, fanId: fan?.id, base: publicBase(req) }));
+      res.redirect(303, sc.startConnect({ gate, actions, comment: values.comment, attemptId, base: publicBase(req) }));
     } catch (e) {
+      await track(gate, attemptId, 'error');
       renderAgain(req, res, gate, values, e.message);
     }
   }));
@@ -222,18 +245,22 @@ export function mountGates(app) {
       const nonce = newNonce();
       return sendPage(res, 400, renderGone({ nonce, title: 'La conexión con SoundCloud venció' }), nonce);
     }
-    if (req.query.error || !req.query.code) return res.redirect(303, `/${gate.code}?sc=cancelado`);
+    if (req.query.error || !req.query.code) {
+      await track(gate, entry.attemptId, 'error');
+      return res.redirect(303, `/${gate.code}?sc=cancelado`);
+    }
     let result;
     try {
       result = await sc.supportTrack(req.query.code, entry, gate);
     } catch (e) {
+      await track(gate, entry.attemptId, 'error');
       console.error(`SoundCloud (${gate.slug}): ${e.message}`);
       return res.redirect(303, `/${gate.code}?sc=error`);
     }
     await countStat(gate.id, 'connected');
-    if (entry.fanId && result.profile?.permalink) await linkSoundcloud({ fanId: entry.fanId, soundcloud: result.profile.permalink }).catch(() => {});
+    await track(gate, entry.attemptId, 'connected', result.profile?.permalink);
     for (const a of result.done) await countStat(gate.id, `${a}Done`);
-    const q = new URLSearchParams({ sc: 'ok', done: result.done.join(','), failed: result.failed.join(','), unlock: sc.unlockToken(gate.id) });
+    const q = new URLSearchParams({ sc: 'ok', done: result.done.join(','), failed: result.failed.join(','), unlock: sc.unlockToken(gate.id, Date.now(), entry.attemptId) });
     res.redirect(303, `/${gate.code}?${q}`);
   }));
 

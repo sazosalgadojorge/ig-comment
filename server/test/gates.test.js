@@ -549,3 +549,80 @@ test('la apariencia y las mediciones diarias sobreviven a una recarga y el color
   assert.equal(Object.values(current.daily)[0].downloads, 1);
   assert.equal(current.stats.visits, 1);
 });
+
+test('Fans: continuar, conectar y solicitar el archivo son pasos distintos, incluso con reintentos', async () => {
+  const g = await (await json('/api/gates', 'POST', { ...VALID, slug: 'etapas', requireSoundcloud: true })).json();
+  const ip = '10.0.12.1';
+  const email = 'etapas@example.org';
+  const fields = { email, consent: '1' };
+  const row = async () => (await fans.listFans()).find((r) => r.email === email);
+  const post = (action, values) => form('/d/etapas/' + action, values, ip);
+  assert.equal((await post('signup', { email })).status, 400);
+  assert.equal(await row(), undefined);
+  const { attemptId } = await (await post('signup', fields)).json();
+  assert.ok(attemptId);
+  const values = { ...fields, attemptId, comment: 'Buena música' };
+  assert.equal((await (await post('signup', values)).json()).attemptId, attemptId);
+  assert.equal((await row()).activity[0].status, 'registered');
+  assert.equal((await post('download', values)).status, 400);
+  assert.equal((await row()).downloads.length, 0);
+  const first = await post('soundcloud', values);
+  const callback = new URL(first.headers.get('location'), base);
+  await req('/soundcloud/callback?error=access_denied&state=' + callback.searchParams.get('state'));
+  assert.equal((await row()).activity[0].status, 'error');
+  assert.equal((await row()).downloads.length, 0);
+  const retry = await post('soundcloud', values);
+  const back = await req(retry.headers.get('location'));
+  const unlock = new URL(back.headers.get('location'), base).searchParams.get('unlock');
+  assert.equal((await row()).activity[0].status, 'connected');
+  assert.equal((await row()).soundcloud, 'fan-simulado');
+  assert.equal((await row()).downloads.length, 0);
+  assert.equal((await statsOf(g.id)).downloads, 0);
+  assert.equal((await statsOf(g.id)).signups, 1);
+  fans._resetCache();
+  for (let i = 0; i < 2; i++) {
+    const result = await post('download', { email: '', unlock });
+    assert.equal(result.headers.get('location'), VALID.downloadUrl);
+  }
+  const saved = await row();
+  assert.equal(saved.activity.length, 1);
+  assert.equal(saved.activity[0].status, 'requested');
+  assert.ok(saved.activity[0].connectedAt);
+  assert.equal(saved.downloads.length, 1);
+  assert.equal(saved.downloads[0].gateId, g.id);
+  assert.equal((await statsOf(g.id)).downloads, 1);
+  assert.equal((await statsOf(g.id)).signups, 1);
+});
+
+test('Fans: la descarga directa se atribuye al registro del tema y del correo correctos', async () => {
+  const g = await (await json('/api/gates', 'POST', { ...VALID, slug: 'directa' })).json();
+  const two = await (await json('/api/gates', 'POST', { ...VALID, slug: 'segunda' })).json();
+  const ip = '10.0.12.2';
+  const fields = { email: 'directa@example.org', consent: '1' };
+  const { attemptId } = await (await form('/d/directa/signup', fields, ip)).json();
+  await form('/d/segunda/signup', { ...fields, attemptId }, ip);
+  await form('/d/directa/download', { ...fields, attemptId, email: 'otro@example.org' }, ip);
+  const row = async () => (await fans.listFans()).find((r) => r.email === fields.email);
+  assert.equal((await row()).downloads.length, 0);
+  await form('/d/directa/download', { ...fields, attemptId }, ip);
+  const fan = await row();
+  assert.equal(fan.downloads.length, 1);
+  assert.equal(fan.downloads[0].gateId, g.id);
+  assert.equal(fan.activity.find((a) => a.gateId === two.id).status, 'registered');
+  assert.equal(fan.activity.length, 2);
+});
+
+test('Fans: los antiguos registros conservan sus datos sin acreditar descargas', async () => {
+  const file = join(process.env.DATA_DIR, 'fans.json');
+  const data = JSON.parse(await readFile(file, 'utf8'));
+  const at = '2026-12-21T20:00:00.000Z';
+  data.fans.push({ id: 'historico', email: 'antes@example.org', soundcloud: 'artista', firstSeen: at, lastSeen: at,
+    downloads: [{ gateId: 'g', title: 'Tema original', at }] });
+  await writeFile(file, JSON.stringify(data));
+  fans._resetCache();
+  const old = (await fans.listFans()).find((r) => r.id === 'historico');
+  assert.equal(old.soundcloud, 'artista');
+  assert.equal(old.activity[0].title, 'Tema original');
+  assert.equal(old.activity[0].status, 'legacy');
+  assert.deepEqual(old.downloads, []);
+});

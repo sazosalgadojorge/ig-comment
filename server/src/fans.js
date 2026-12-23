@@ -8,7 +8,7 @@ import { dataDir, getLog } from './store.js';
 
 const file = path.join(dataDir, 'fans.json');
 const MAX_FANS = 50000;
-const MAX_DOWNLOADS = 50;
+const MAX_ATTEMPTS = 50;
 const EMAIL = /^[^\s@<>"]{1,64}@[^\s@<>"]{1,190}\.[a-z]{2,24}$/i;
 const IG_USER = /^[a-z0-9._]{1,30}$/;
 const SC_USER = /^[a-z0-9_-]{1,64}$/;
@@ -76,33 +76,51 @@ export async function addSignup({ email, instagram, soundcloud, consentText, gat
   let fan = fans.find((f) => (data.email && f.email === data.email) || (data.instagram && f.instagram === data.instagram) || (data.soundcloud && f.soundcloud === data.soundcloud));
   if (!fan) {
     if (fans.length >= MAX_FANS) throw Object.assign(new Error('La lista está llena'), { status: 507 });
-    fan = { id: randomBytes(6).toString('hex'), firstSeen: at, downloads: [] };
+    fan = { id: randomBytes(6).toString('hex'), firstSeen: at, attempts: [] };
     fans.push(fan);
   }
   for (const k of ['email', 'instagram', 'soundcloud']) if (data[k]) fan[k] = data[k];
   fan.lastSeen = at;
   fan.consentAt = at;
   fan.consentText = String(consentText || '').slice(0, 300);
-  if (gate) fan.downloads = [...(fan.downloads || []), { gateId: gate.id, title: gate.title, at }].slice(-MAX_DOWNLOADS);
+  const attempt = { id: randomBytes(12).toString('hex'), gateId: gate.id, title: gate.title, at, status: 'registered' };
+  fan.attempts = [...(fan.attempts || []), attempt].slice(-MAX_ATTEMPTS);
   await persist();
-  return fan;
+  return attempt.id;
 }
 
-// Agrega el usuario de SoundCloud a quien ya dejó sus datos (con aceptación) y luego conectó su cuenta
-// en la página de descarga. No crea fans ni toca la aceptación ni las descargas.
-export async function linkSoundcloud({ fanId, soundcloud, now = new Date() }) {
-  let user = '';
-  try {
-    user = normalizeSoundcloud(soundcloud);
-  } catch {
-    return null;
+// Cada formulario obtiene un identificador aleatorio propio. Dos pestañas del mismo
+// fan pueden conectar y pedir archivos en distinto orden, incluso para el mismo tema.
+async function findAttempt(gateId, id) {
+  if (!id) return;
+  for (const fan of await load()) {
+    const attempt = fan.attempts?.find((a) => a.id === id && a.gateId === gateId);
+    if (attempt) return { fan, attempt };
   }
-  const fan = user && (await load()).find((f) => f.id === fanId);
-  if (!fan) return null;
-  fan.soundcloud = user;
-  fan.lastSeen = now.toISOString();
+}
+
+export async function matchesSignup(gateId, id, email) {
+  const found = await findAttempt(gateId, id);
+  return !!found && found.fan.email === email.trim().toLowerCase();
+}
+
+export async function updateAttempt(gateId, id, status, soundcloud) {
+  const found = await findAttempt(gateId, id);
+  if (!found) return;
+  const { fan, attempt } = found;
+  if (attempt.status === 'requested' || (status === 'error' && attempt.connectedAt)) return;
+  const at = new Date().toISOString();
+  if (status === 'connected') {
+    attempt.connectedAt = at;
+    // La autorización puede tener éxito aunque /me no devuelva un usuario válido.
+    try {
+      const user = normalizeSoundcloud(soundcloud);
+      if (user) fan.soundcloud = user;
+    } catch { /* conservar el perfil anterior */ }
+  }
+  attempt.status = status;
+  attempt.updatedAt = fan.lastSeen = at;
   await persist();
-  return fan;
 }
 
 export async function deleteFan(id) {
@@ -136,12 +154,18 @@ export async function listFans() {
   const rows = fans.map((f) => {
     const c = f.instagram ? commenters.get(f.instagram) : null;
     if (c) commenters.delete(f.instagram);
+    // El campo antiguo «downloads» se escribía al registrar el correo. No acredita solicitudes.
+    const activity = [
+      ...(f.downloads || []).map(({ gateId, title, at }) => ({ gateId, title, at, status: 'legacy' })),
+      ...(f.attempts || []).slice().reverse().map(({ id, ...event }) => event),
+    ].sort((a, b) => (b.updatedAt || b.at).localeCompare(a.updatedAt || a.at));
     return {
       id: f.id,
       email: f.email || '',
       instagram: f.instagram || '',
       soundcloud: f.soundcloud || '',
-      downloads: f.downloads || [],
+      activity,
+      downloads: activity.filter((a) => a.status === 'requested').map(({ gateId, title, updatedAt }) => ({ gateId, title, at: updatedAt })),
       comments: c?.comments || 0,
       reels: c?.reels.size || 0,
       firstSeen: [f.firstSeen, c?.firstSeen].filter(Boolean).sort()[0] || '',
@@ -151,7 +175,7 @@ export async function listFans() {
     };
   });
   for (const c of commenters.values()) {
-    rows.push({ id: '', email: '', instagram: c.instagram, soundcloud: '', downloads: [], comments: c.comments, reels: c.reels.size, firstSeen: c.firstSeen || '', lastSeen: c.lastSeen, consentAt: '', source: 'instagram' });
+    rows.push({ id: '', email: '', instagram: c.instagram, soundcloud: '', activity: [], downloads: [], comments: c.comments, reels: c.reels.size, firstSeen: c.firstSeen || '', lastSeen: c.lastSeen, consentAt: '', source: 'instagram' });
   }
   return rows.sort((a, b) => (b.lastSeen || '').localeCompare(a.lastSeen || ''));
 }

@@ -165,6 +165,7 @@ ${gate.artworkUrl ? `<div class="backdrop" aria-hidden="true"><img src="${esc(ga
     ${result?.unlock ? `<input type="hidden" name="unlock" value="${esc(result.unlock)}">` : ''}
     ${askEmail ? `<section data-step>
       <h2 tabindex="-1">Descarga gratis</h2>
+      <input type="hidden" name="attemptId" value="${esc(values.attemptId)}">
       <p class="lead">Deja tu correo para descargar y recibir los próximos lanzamientos.</p>
       <label>Correo electrónico<input type="email" name="email" required autocomplete="email" inputmode="email" maxlength="254" placeholder="tu@correo.com" value="${esc(values.email)}"></label>
       <label class="consent"><input type="checkbox" name="consent" value="1" required${values.consent ? ' checked' : ''}><span>${esc(consentText(artist))}</span></label>

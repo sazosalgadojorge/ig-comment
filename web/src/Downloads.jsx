@@ -1,7 +1,8 @@
 import { QRCodeSVG } from 'qrcode.react';
 import { Views, Chart, useColumns, selectClass } from './Views';
 import { usePreference } from './preferences';
-import { csvCell, downloadCsv } from './lib/csv.js';
+import { downloadCsv } from './lib/csv.js';
+import { fanActivity, fanConversion, fanStates, fansCsv, scopeFans } from './lib/fans.js';
 import { ActionsMenu } from '@/components/workspace';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 // Pestaña «Descargas y fans»: páginas con pasos opcionales y lista de fans.
@@ -384,33 +385,44 @@ function GateCard({ gate, base, justCreated, onEdit, onToggle, onDelete, busy, c
   );
 }
 
-export function fansCsv(rows) {
-  const head = ['instagram', 'soundcloud', 'correo', 'descargas', 'temas', 'comentarios_ig', 'primera_vez', 'ultima_vez', 'acepto_avisos'];
-  const lines = rows.map((r) => [r.instagram, r.soundcloud, r.email, r.downloads.length, [...new Set(r.downloads.map((d) => d.title))].join(' | '), r.comments, r.firstSeen, r.lastSeen, r.consentAt].map(csvCell).join(','));
-  return `\uFEFF${[head.join(','), ...lines].join('\r\n')}\r\n`;
-}
+const SOURCE = { both: 'Ambos orígenes', download: 'Página de descarga', instagram: 'Instagram' };
+const stateColors = {
+  registered: 'bg-amber-50 text-amber-900 dark:bg-amber-400/15 dark:text-amber-300',
+  connected: 'bg-blue-50 text-blue-800 dark:bg-blue-400/15 dark:text-blue-300',
+  requested: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-300',
+  error: 'bg-red-50 text-red-800 dark:bg-red-400/15 dark:text-red-300',
+  legacy: 'bg-muted text-muted-foreground',
+};
 
-const SOURCE = { both: 'Comentó y descargó', download: 'Descargó', instagram: 'Comentó en Instagram' };
+function FanStatus({ latest }) {
+  if (!latest) return <span className="text-muted-foreground">—</span>;
+  return <div className="grid justify-items-start gap-1">
+    <Badge variant="secondary" className={stateColors[latest.status]}>{fanStates[latest.status]}</Badge>
+    <span className="max-w-40 truncate text-xs text-muted-foreground md:max-w-48" title={latest.title}>{latest.title}</span>
+  </div>;
+}
 
 function Fans({ go }) {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState('');
   const [q, setQ] = useState('');
   const [only, setOnly] = usePreference('fans.only', 'all');
-  const defaults = { source: '', gate: '', min: '', since: '', consent: false, sort: 'lastSeen' };
+  const defaults = { source: '', gate: '', status: '', min: '', since: '', consent: false, sort: 'lastSeen' };
   const [segment, setSegment] = usePreference('fans.segment', defaults);
-  const field = (k) => ({ value: segment[k], onChange: (e) => setSegment({ ...segment, [k]: e.target.value }) });
-  const cols = useColumns('fans', [null, 'SoundCloud', 'Correo', 'Descargas', 'Comentarios', 'Última vez']);
+  const field = (k) => ({ value: segment[k] ?? '', onChange: (e) => setSegment({ ...segment, [k]: e.target.value }) });
+  const cols = useColumns('fans', [null, 'SoundCloud', 'Correo', 'Último estado', 'Solicitudes', 'Comentarios', 'Última vez']);
   const [confirm, confirmDialog] = useConfirm();
 
   const load = () => gatesApi.fans().then((r) => setRows(r.fans)).catch((e) => setError(e.message));
   useEffect(() => { load(); }, []);
 
+  const scoped = useMemo(() => scopeFans(rows || [], segment.gate), [rows, segment.gate]);
+  const conversion = useMemo(() => fanConversion(scoped), [scoped]);
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase().replace(/^@/, '');
-    return (rows || []).filter((r) =>
+    return scoped.filter((r) =>
       (!segment.source || segment.source === r.source) &&
-      (!segment.gate || r.downloads.some((d) => d.gateId === segment.gate)) &&
+      (!segment.status || r.latest?.status === segment.status) &&
       (!segment.min || r.downloads.length >= Number(segment.min)) &&
       (!segment.since || r.lastSeen >= segment.since) && (!segment.consent || !!r.consentAt) &&
       (only === 'all' || (only === 'email' ? r.email : only === 'download' ? r.downloads.length : r.comments)) &&
@@ -420,14 +432,14 @@ function Fans({ go }) {
         if (segment.sort === 'instagram') return a.instagram.localeCompare(b.instagram);
         return b.lastSeen.localeCompare(a.lastSeen);
       });
-  }, [rows, q, only, segment]);
+  }, [scoped, q, only, segment]);
 
   function exportCsv() {
     downloadCsv(fansCsv(shown), 'fans');
   }
 
   async function remove(id) {
-    if (!(await confirm({ title: '¿Borrar los datos de este fan?', description: 'Borra correo, Instagram y SoundCloud que dejó al descargar.', confirmLabel: 'Borrar datos', destructive: true }))) return;
+    if (!(await confirm({ title: '¿Borrar los datos de este fan?', description: 'Borra los datos y el historial de este contacto en las páginas de descarga.', confirmLabel: 'Borrar datos', destructive: true }))) return;
     setError('');
     try {
       await gatesApi.removeFan(id);
@@ -448,7 +460,7 @@ function Fans({ go }) {
       <Button variant="outline" onClick={() => go('dms')}>Comentarios y DMs</Button>
     </div>}
   </Empty>;
-  const tracks = new Map((rows || []).flatMap((r) => r.downloads.map((d) => [d.gateId, d.title])));
+  const tracks = new Map((rows || []).flatMap((r) => fanActivity(r).map((d) => [d.gateId, d.title])));
   const counts = {};
   for (const r of shown) if (r.firstSeen) {
     const month = r.firstSeen.slice(0, 7);
@@ -463,7 +475,7 @@ function Fans({ go }) {
       <CardHeader>
         <CardTitle>{fmt(rows.length)} contactos</CardTitle>
         <CardDescription>
-          Comentarios y descargas · {fmt(emails)} con correo
+          Instagram y páginas de descarga · {fmt(emails)} con correo
         </CardDescription>
         <CardAction><Button variant="outline" size="sm" onClick={exportCsv} disabled={!shown.length}>Exportar CSV</Button></CardAction>
       </CardHeader>
@@ -472,15 +484,15 @@ function Fans({ go }) {
           <Input type="search" className="min-w-0 flex-1 basis-44" value={q} placeholder="Buscar por usuario o correo" onChange={(e) => setQ(e.target.value)} aria-label="Buscar fans" />
           <Views name="fans" control={cols.control} filters={{ q, only, segment }} apply={(s) => { setOnly(s.only); setQ(s.q); setSegment(s.segment); }}>
             <select className={selectClass} aria-label="Ordenar fans" {...field('sort')}>
-              <option value="lastSeen">Actividad reciente</option><option value="instagram">Instagram A–Z</option><option value="comments">Más comentarios</option><option value="downloads">Más descargas</option>
+              <option value="lastSeen">Actividad reciente</option><option value="instagram">Instagram A–Z</option><option value="comments">Más comentarios</option><option value="downloads">Más solicitudes</option>
             </select>
           </Views>
           <Select value={only} onValueChange={setOnly}>
-            <SelectTrigger className="w-40" aria-label="Filtrar"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="w-48" aria-label="Filtrar"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Todos</SelectItem>
               <SelectItem value="email">Con correo</SelectItem>
-              <SelectItem value="download">Descargaron</SelectItem>
+              <SelectItem value="download">Pidieron descarga</SelectItem>
               <SelectItem value="comments">Comentaron</SelectItem>
             </SelectContent>
           </Select>
@@ -489,15 +501,27 @@ function Fans({ go }) {
           <select className={selectClass} aria-label="Origen" {...field('source')}>
             <option value="">Todos los orígenes</option>{Object.entries(SOURCE).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
           </select>
-          <select className={selectClass} aria-label="Tema descargado" {...field('gate')}>
+          <select className={selectClass} aria-label="Último estado" {...field('status')}>
+            <option value="">Todos los estados</option>{Object.entries(fanStates).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+          </select>
+          <select className={selectClass + ' w-44'} aria-label="Tema" {...field('gate')}>
             <option value="">Todos los temas</option>{[...tracks].map(([key, title]) => <option key={key} value={key}>{title}</option>)}
           </select>
-          <label className="grid gap-1 text-xs">Descargas mínimas<Input type="number" min={0} className="w-32" {...field('min')} /></label>
+          <label className="grid gap-1 text-xs">Solicitudes mínimas<Input type="number" min={0} className="w-32" {...field('min')} /></label>
           <label className="grid gap-1 text-xs">Activos desde<Input type="date" {...field('since')} /></label>
           <label className="flex h-9 items-center gap-2"><input type="checkbox" checked={segment.consent} onChange={(e) => setSegment({ ...segment, consent: e.target.checked })} />Con consentimiento</label>
           <Button variant="ghost" onClick={() => { setSegment(defaults); setOnly('all'); setQ(''); }}>Limpiar</Button>
         </div>
         <Chart title={shown.length + ' fans · Acumulado por mes de primer registro'} points={points} />
+        {conversion.registered > 0 && (
+          <p className="m-0 text-sm text-muted-foreground">
+            <strong className="text-foreground">Conversión {segment.gate ? 'del tema' : 'de todos los temas'} · {conversion.percent}%</strong>
+            {' · '}Solicitudes de {fmt(conversion.requested)} de {fmt(conversion.registered)} contactos con seguimiento.
+          </p>
+        )}
+        {scoped.some((r) => r.activity.some((a) => a.status === 'legacy')) && (
+          <p className="m-0 text-xs text-muted-foreground">Los registros anteriores conservan el tema y el perfil disponible. Se excluyen del cálculo porque se desconoce si solicitaron el archivo.</p>
+        )}
         <ErrorAlert>{error}</ErrorAlert>
         {!shown.length ? (
           <p className="m-0 text-sm text-muted-foreground">Nadie coincide con la búsqueda.</p>
@@ -506,10 +530,11 @@ function Fans({ go }) {
             <Table className={cols.className}>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Instagram</TableHead>
+                  <TableHead>Contacto</TableHead>
                   <TableHead className="hidden md:table-cell">SoundCloud</TableHead>
                   <TableHead className="hidden md:table-cell">Correo</TableHead>
-                  <TableHead className="text-right">Descargas</TableHead>
+                  <TableHead className="hidden md:table-cell">Último estado</TableHead>
+                  <TableHead className="text-right" title="Solicitudes del archivo">Solicitudes</TableHead>
                   <TableHead className="hidden text-right md:table-cell">Comentarios</TableHead>
                   <TableHead className="hidden md:table-cell">Última vez</TableHead>
                   <TableHead className="text-right"><span className="sr-only">Acciones</span></TableHead>
@@ -518,19 +543,22 @@ function Fans({ go }) {
               <TableBody>
                 {shown.slice(0, 500).map((r) => (
                   <TableRow key={r.id || `ig:${r.instagram}`}>
-                    <TableCell>
-                      {r.instagram ? <a href={`https://www.instagram.com/${r.instagram}/`} target="_blank" rel="noreferrer" className="font-medium hover:underline">@{r.instagram}</a> : '—'}
+                    <TableCell className="max-md:whitespace-normal max-md:[overflow-wrap:anywhere]">
+                      {r.instagram && <a href={`https://www.instagram.com/${r.instagram}/`} target="_blank" rel="noreferrer" className="font-medium hover:underline">@{r.instagram}</a>}
+                      <div className="md:hidden">{r.email}</div>
                       <div className="text-xs text-muted-foreground">{SOURCE[r.source]}</div>
-                      <div className="text-xs text-muted-foreground md:hidden">{[r.email, r.soundcloud && `SoundCloud: ${r.soundcloud}`].filter(Boolean).join(' · ')}</div>
+                      {r.soundcloud && <div className="text-xs text-muted-foreground md:hidden">SoundCloud · {r.soundcloud}</div>}
+                      {r.latest && !cols.control.hidden.includes('Último estado') && <div className="mt-1 md:hidden"><FanStatus latest={r.latest} /></div>}
                     </TableCell>
                     <TableCell className="hidden md:table-cell">{r.soundcloud ? <a href={`https://soundcloud.com/${r.soundcloud}`} target="_blank" rel="noreferrer" className="hover:underline">{r.soundcloud}</a> : '—'}</TableCell>
                     <TableCell className="hidden md:table-cell">{r.email || '—'}</TableCell>
-                    <TableCell className="text-right" title={[...new Set(r.downloads.map((d) => d.title))].join('\n')}>{fmt(r.downloads.length)}</TableCell>
+                    <TableCell className="hidden md:table-cell"><FanStatus latest={r.latest} /></TableCell>
+                    <TableCell className="text-right" title={[...new Set(r.downloads.map((d) => d.title))].join('\n')}>{r.latest?.status === 'legacy' ? '—' : fmt(r.downloads.length)}</TableCell>
                     <TableCell className="hidden text-right md:table-cell">{fmt(r.comments)}</TableCell>
                     <TableCell className="hidden md:table-cell">{day(r.lastSeen)}</TableCell>
                     <TableCell className="text-right">
                       {r.id && <ActionsMenu label={`Acciones de ${r.instagram || r.email || 'contacto'}`}>
-                        <DropdownMenuItem variant="destructive" onSelect={() => remove(r.id)}>Borrar datos de descarga</DropdownMenuItem>
+                        <DropdownMenuItem variant="destructive" onSelect={() => remove(r.id)}>Borrar datos del registro</DropdownMenuItem>
                       </ActionsMenu>}
                     </TableCell>
                   </TableRow>

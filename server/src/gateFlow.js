@@ -19,8 +19,9 @@ export function initGateFlow() {
 
   // «Continuar» del correo se activa solo con un correo válido y la casilla marcada.
   const needsEmail = form.querySelector('[data-needs-email]');
+  let saving = false;
   function sync() {
-    if (needsEmail) needsEmail.disabled = !(email.value.trim() && email.validity.valid && consent.checked);
+    if (needsEmail) needsEmail.disabled = saving || !(email.value.trim() && email.validity.valid && consent.checked);
   }
   fields.forEach(field => field.addEventListener('input', sync));
   if (consent) consent.addEventListener('change', sync);
@@ -71,10 +72,41 @@ export function initGateFlow() {
     if (focus) panels[index].querySelector('h2').focus();
   }
   // Cada paso revisa solo sus campos: los de pasos siguientes no deben frenar el avance.
-  function advance() {
+  async function advance() {
+    if (saving) return;
     sync();
     const invalid = [...panels[current].querySelectorAll('input, textarea, select')].find(el => !el.checkValidity());
     if (invalid) return invalid.reportValidity();
+    if (needsEmail && panels[current].contains(needsEmail)) {
+      if (needsEmail.disabled) return;
+      const attempt = form.elements.attemptId;
+      const body = new URLSearchParams({ email: email.value, consent: consent.value, attemptId: attempt.value });
+      saving = true;
+      sync();
+      email.readOnly = true;
+      consent.disabled = true;
+      try {
+        const res = await fetch('/' + form.dataset.code + '/signup', {
+          method: 'POST', body, signal: AbortSignal.timeout(5000),
+        });
+        const data = await res.json();
+        if (data.error) {
+          email.readOnly = false;
+          email.setCustomValidity(data.error);
+          email.reportValidity();
+          email.setCustomValidity('');
+          return;
+        }
+        if (res.ok) attempt.value = data.attemptId || '';
+      } catch {
+        // Sin conexión o sin fetch, el envío final vuelve a validar y guardar el correo.
+      } finally {
+        saving = false;
+        email.readOnly = false;
+        consent.disabled = false;
+        sync();
+      }
+    }
     if (current < panels.length - 1) show(current + 1);
   }
   form.querySelectorAll('[data-next]').forEach(b => b.addEventListener('click', advance));
