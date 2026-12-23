@@ -1,4 +1,5 @@
-import { QRCodeSVG } from 'qrcode.react';
+import GateList from './GateList';
+import { day, fmt } from './lib/gateStats.js';
 import { Views, Chart, useColumns, selectClass } from './Views';
 import { usePreference } from './preferences';
 import { downloadCsv } from './lib/csv.js';
@@ -7,7 +8,7 @@ import { ActionsMenu } from '@/components/workspace';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 // Pestaña «Descargas y fans»: páginas con pasos opcionales y lista de fans.
 import { useEffect, useMemo, useState } from 'react';
-import { gatesApi, gateLinks } from './gatesApi.js';
+import { gatesApi } from './gatesApi.js';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -21,7 +22,7 @@ import { Switch } from '@/components/ui/switch';
 import { Progress } from '@/components/ui/progress';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { ErrorAlert, Loading, Notice } from '@/components/notice';
+import { ErrorAlert, Loading } from '@/components/notice';
 import { useConfirm } from '@/components/confirm';
 
 const STEPS = [
@@ -50,38 +51,6 @@ const EMPTY = {
   enabled: true,
 };
 const mb = (bytes) => `${(bytes / 1024 / 1024).toLocaleString('es-CL', { maximumFractionDigits: 1 })} MB`;
-const fmt = (n) => Number(n || 0).toLocaleString('es-CL');
-const pct = (a, b) => (b ? `${Math.round(((a ?? 0) / b) * 100)}%` : '—');
-const day = (iso) => (iso ? new Date(iso).toLocaleDateString('es-CL', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
-
-async function copy(text) {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    const t = document.createElement('textarea');
-    t.value = text;
-    document.body.appendChild(t);
-    t.select();
-    const ok = document.execCommand('copy');
-    t.remove();
-    return ok;
-  }
-}
-
-function CopyField({ id, label, value, hint }) {
-  const [done, setDone] = useState(false);
-  return (
-    <div className="grid gap-2">
-      <Label htmlFor={id}>{label}</Label>
-      <div className="flex gap-2">
-        <Input id={id} type="text" readOnly value={value} onFocus={(e) => e.target.select()} />
-        <Button variant="outline" type="button" onClick={async () => { setDone(await copy(value)); setTimeout(() => setDone(false), 1800); }}>{done ? 'Copiado' : 'Copiar'}</Button>
-      </div>
-      {hint && <p className="m-0 text-sm text-muted-foreground">{hint}</p>}
-    </div>
-  );
-}
 
 function GateForm({ initial, soundcloud, storage, onSaved, onCancel }) {
   const [g, setG] = useState(() => {
@@ -295,92 +264,6 @@ function GateForm({ initial, soundcloud, storage, onSaved, onCancel }) {
           <Button variant="outline" type="button" onClick={onCancel} disabled={busy === 'save'}>Cancelar</Button>
         </CardFooter>
       </form>
-    </Card>
-  );
-}
-
-const STATS = [
-  ['visits', 'Visitas'], ['downloads', 'Descargas', true], ['signups', 'Dejaron datos'],
-  ['comment', 'Comentar', true], ['like', 'Like'], ['repost', 'Repost'], ['follow', 'Seguir'],
-];
-
-function GateCard({ gate, base, justCreated, onEdit, onToggle, onDelete, busy, confirm }) {
-  const s = gate.stats || {};
-  const [metric, setMetric] = useState('downloads');
-  function saveQR() {
-    const svg = document.getElementById('qr-' + gate.id);
-    const link = document.createElement('a');
-    link.download = gate.slug + '.svg';
-    link.href = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' }));
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-  }
-  const { url, dmUrl } = gateLinks(base, gate);
-  async function askDelete() {
-    if (await confirm({ title: `¿Borrar «${gate.title}»?`, description: 'La página deja de funcionar.', confirmLabel: 'Sí, borrar', destructive: true })) onDelete();
-  }
-  return (
-    <Card id={'gate-' + gate.id} className="page-section my-4">
-      <CardHeader>
-        <div className="flex items-center gap-3">
-          {gate.artworkUrl ? <img src={gate.artworkUrl} alt="" className="size-12 rounded-md object-cover" /> : <div className="size-12 rounded-md bg-muted" aria-hidden="true" />}
-          <div className="grid gap-1">
-            <CardTitle>{gate.title}</CardTitle>
-            <CardDescription>Creada el {day(gate.createdAt)}</CardDescription>
-          </div>
-        </div>
-        <CardAction><Badge variant={gate.enabled ? 'default' : 'outline'}>{gate.enabled ? 'Activa' : 'Pausada'}</Badge></CardAction>
-      </CardHeader>
-      <CardContent className="@container grid min-w-0 gap-6">
-        {justCreated && <Notice title="Página creada">Copia el enlace para el DM y pégalo en el botón de tu reel.</Notice>}
-
-        <div className="grid gap-2">
-          <dl className="grid grid-cols-2 gap-x-3 gap-y-4 rounded-lg bg-muted/50 p-3 @xs:grid-cols-3 @lg:grid-cols-4 @2xl:grid-cols-7">
-            {STATS.map(([k, label, showPct]) => (
-              <div key={k} className="grid min-w-0 content-start gap-1">
-                <dt className="text-xs text-muted-foreground">{label}</dt>
-                <dd className="flex flex-wrap items-baseline gap-x-2 font-semibold wrap-anywhere tabular-nums">
-                  {fmt(s[k])}{showPct && <span className="text-xs font-normal text-muted-foreground">{pct(s[k], s.visits)}</span>}
-                </dd>
-              </div>
-            ))}
-          </dl>
-          {s.connected > 0 && (
-            <p className="m-0 text-sm">
-              Hecho con SoundCloud: {fmt(s.connected)} {s.connected === 1 ? 'fan conectó' : 'fans conectaron'} · {fmt(s.likeDone)} likes · {fmt(s.repostDone)} reposts · {fmt(s.followDone)} seguidores · {fmt(s.commentDone)} comentarios
-            </p>
-          )}
-          <p className="m-0 text-xs text-muted-foreground">Los clics se cuentan una vez por persona cada 30 min. Las acciones con SoundCloud conectado quedan verificadas.</p>
-        </div>
-
-        <div className="grid min-w-0 items-start gap-5 @lg:grid-cols-[minmax(0,1fr)_auto] @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
-          <section className="grid min-w-0 gap-2 @lg:col-span-2 @4xl:col-span-1">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-medium">Actividad diaria</h3>
-              <select aria-label="Métrica diaria" value={metric} className={selectClass} onChange={(e) => setMetric(e.target.value)}>
-                <option value="downloads">Descargas</option><option value="visits">Visitas</option><option value="signups">Registros</option>
-              </select>
-            </div>
-            <Chart title="Últimos 30 días con actividad · UTC" points={Object.keys(gate.daily || {}).sort().slice(-30).map((date) => ({ date, value: gate.daily[date][metric] || 0 }))} />
-          </section>
-          <div className="grid min-w-0 gap-4">
-            <CopyField id={`dm-${gate.id}`} label="Enlace para el botón del DM" value={dmUrl} hint="En Comentarios y DMs, activa el botón y pega este enlace." />
-            <CopyField id={`share-${gate.id}`} label="Enlace para compartir (bio, historias)" value={url} />
-          </div>
-          <div className="flex flex-wrap items-center justify-center gap-2 @lg:flex-col">
-            <QRCodeSVG value={url} size={136} marginSize={4} id={'qr-' + gate.id} title={gate.title} />
-            <Button size="sm" variant="outline" onClick={saveQR}>Descargar QR (SVG)</Button>
-          </div>
-        </div>
-      </CardContent>
-      <CardFooter className="flex-wrap gap-2">
-        <Button variant="outline" asChild><a href={url} target="_blank" rel="noreferrer">Ver página</a></Button>
-        <Button variant="outline" onClick={onEdit} disabled={busy}>Editar</Button>
-        <ActionsMenu label={`Acciones de ${gate.title}`} disabled={busy}>
-          <DropdownMenuItem onSelect={onToggle}>{gate.enabled ? 'Pausar' : 'Activar'}</DropdownMenuItem>
-          <DropdownMenuItem variant="destructive" onSelect={askDelete}>Borrar página</DropdownMenuItem>
-        </ActionsMenu>
-      </CardFooter>
     </Card>
   );
 }
@@ -644,11 +527,6 @@ export default function Downloads({ part, target, go }) {
                 await load();
               }}
             />
-          ) : data?.gates.length ? (
-            <div className="my-4 flex flex-wrap items-center justify-between gap-3">
-              <span className="text-sm text-muted-foreground">{data.gates.length} {data.gates.length === 1 ? 'página' : 'páginas'}</span>
-              <Button onClick={() => { setCreated(''); setEditing({}); }}>Nueva página</Button>
-            </div>
           ) : null}
           <ErrorAlert className="my-4">{error}</ErrorAlert>
           {!data && !error && <Loading className="my-4">Cargando tus páginas…</Loading>}
@@ -661,22 +539,19 @@ export default function Downloads({ part, target, go }) {
               <EmptyContent><Button onClick={() => { setCreated(''); setEditing({}); }}>Nueva página</Button></EmptyContent>
             </Empty>
           )}
-          {data && !editing && (
-            <div className="gate-list">
-              {[...data.gates].reverse().map((g) => (
-                <GateCard
-                  key={g.id}
-                  gate={g}
-                  base={data.base}
-                  justCreated={created === g.id}
-                  busy={busy === g.id}
-                  confirm={confirm}
-                  onEdit={() => { setCreated(''); setEditing(g); }}
-                  onToggle={() => toggle(g)}
-                  onDelete={() => remove(g)}
-                />
-              ))}
-            </div>
+          {!!data?.gates.length && !editing && (
+            <GateList
+              gates={data.gates}
+              base={data.base}
+              created={created}
+              target={target?.id}
+              busy={busy}
+              confirm={confirm}
+              onCreate={() => { setCreated(''); setEditing({}); }}
+              onEdit={(g) => { setCreated(''); setEditing(g); }}
+              onToggle={toggle}
+              onDelete={remove}
+            />
           )}
         </>
       )}

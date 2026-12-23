@@ -89,18 +89,6 @@
   }
   .account-metrics [data-slot="chart"] { height: clamp(13rem, 24vh, 21rem); }
 }
-@media (min-width: 120rem) {
-  .gate-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 3rem;
-  }
-  .workspace .gate-list > .page-section {
-    border-top: 1px solid var(--color-border);
-    padding-top: 1.75rem;
-  }
-  .gate-list [data-slot="card-footer"] { margin-top: auto; }
-}
 .workspace [data-slot="card-title"] { line-height: 1.3; }
 .workspace [data-slot="table-head"] {
   background: var(--color-muted);
@@ -269,3 +257,36 @@ table.omit-8 > :is(thead, tbody) > tr > :nth-child(8),
 table.omit-9 > :is(thead, tbody) > tr > :nth-child(9),
 table.omit-11 > :is(thead, tbody) > tr > :nth-child(11),
 table.omit-10 > :is(thead, tbody) > tr > :nth-child(10) { display: none; }
+
+/* La lista se adapta al espacio que deja el menú lateral. */
+.gate-list { container: gates / inline-size; }
+.gate-list .gate-figure > :first-child { display: none; }
+@container gates (58rem <= width < 64rem) {
+  .gate-list .gate-dialog-button svg { display: none; }
+  .gate-list th:last-child { width: 19rem; }
+}
+@container gates (width < 58rem) {
+  .gate-list :is(table, tbody) { display: block; }
+  .gate-list thead { display: none; }
+  .gate-list tr {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr) auto;
+    align-items: center;
+    gap: 1rem;
+    padding: 1.25rem 0;
+  }
+  .workspace .gate-list [data-slot="table-row"] > td { padding: 0; }
+  .gate-list .gate-track { grid-column: 1 / -1; }
+  .gate-list .gate-figure { text-align: left; }
+  .gate-list .gate-figure > :first-child { display: block; margin-bottom: .25rem; }
+}
+@container gates (width < 44rem) {
+  .gate-list tr { grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: .25rem; }
+  .gate-list .gate-actions { grid-column: 1 / -1; }
+  .gate-list .gate-actions > div { justify-content: start; }
+  .gate-list .gate-edit { margin-left: auto; }
+}
+@container gates (width < 21rem) {
+  .gate-list .gate-dialog-button svg { display: none; }
+  .gate-list .gate-figure > :first-child { font-size: .6875rem; }
+}
