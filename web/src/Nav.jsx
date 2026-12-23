@@ -3,7 +3,7 @@ import {
   House, MessageCircle, MessagesSquare, Aperture, SquarePlus, Send, CalendarClock, CalendarDays, Repeat, Download,
   ChartColumn, TrendingUp, LayoutList, Users, Heart, Settings, ChevronRight, ContactRound, Disc3,
 } from 'lucide-react';
-import { SCREENS, GROUPS, groupOf, parseClosedGroups, toggleGroup, isGroupOpen } from './nav.js';
+import { SCREENS, GROUPS, groupOf, linkTo, parseClosedGroups, toggleGroup, isGroupOpen } from './nav.js';
 import { AUTHOR } from './Brand.jsx';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -31,9 +31,11 @@ function Item({ id, screen, go, badge }) {
   const Icon = ICONS[id];
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton isActive={screen === id} onClick={() => go(id)} tooltip={SCREENS[id]} aria-current={screen === id ? 'page' : undefined}>
-        <Icon />
-        <span>{SCREENS[id]}</span>
+      <SidebarMenuButton asChild isActive={screen === id} tooltip={SCREENS[id]} aria-current={screen === id ? 'page' : undefined}>
+        <a {...linkTo(id, go)}>
+          <Icon />
+          <span>{SCREENS[id]}</span>
+        </a>
       </SidebarMenuButton>
       {badge ? <SidebarMenuBadge>{badge}</SidebarMenuBadge> : null}
     </SidebarMenuItem>
@@ -63,7 +65,7 @@ export function AppSidebar({ screen, go, badges = {} }) {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild tooltip="FlashReply">
-              <a href="#/" onClick={(e) => { e.preventDefault(); go('inicio'); }}>
+              <a {...linkTo('inicio', go)}>
                 <img src="/icon.svg" alt="" className="size-8 shrink-0" />
                 <span className="grid leading-tight">
                   <strong className="font-semibold">FlashReply</strong>

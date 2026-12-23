@@ -18,7 +18,7 @@ App local para enviar **una respuesta privada (DM) con un enlace** a quienes com
 
 ## Cómo está ordenada la app
 
-Una barra lateral (abajo en el celular) agrupa todo por objetivo. La pantalla va en la dirección (`#/publicar`), así recargar o el botón Atrás no te devuelven al inicio.
+Una barra lateral (abajo en el celular) agrupa todo por objetivo. La pantalla va en la dirección (`/publicar`), así puedes recargar, volver atrás o compartir un enlace directo. Los marcadores anteriores como `/#/publicar` se convierten a `/publicar` al abrirlos.
 
 - **Inicio**: arriba, seguidores nuevos, alcance y visitas al perfil de los últimos 7 días (de `GET /api/account-insights?days=7`; cada número lleva a Medir › Tu cuenta). Debajo, qué responder (automáticos activos y avisos de historias), qué se publica (programadas y resubida diaria) y un dato de métricas.
 - **Responder**: Comentarios y DMs (los reels y su envío), Historias (respuestas automáticas).
@@ -212,7 +212,7 @@ El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gi
 
 ## Networking
 
-En **Crear › Networking** (`#/networking`), usa **Nuevo contacto** para registrar a un productor, DJ, artista o sello. Solo necesitas un nombre o alias. La ficha permite indicar rol, géneros, empresa, país, ciudad, Instagram, correo, teléfono, enlace musical, estado, fechas y notas. Pulsa el nombre o el lápiz para editarla. El usuario de Instagram no se puede repetir.
+En **Crear › Networking** (`/networking`), usa **Nuevo contacto** para registrar a un productor, DJ, artista o sello. Solo necesitas un nombre o alias. La ficha permite indicar rol, géneros, empresa, país, ciudad, Instagram, correo, teléfono, enlace musical, estado, fechas y notas. Pulsa el nombre o el lápiz para editarla. El usuario de Instagram no se puede repetir.
 
 El directorio se ordena por próximo seguimiento y luego por nombre. Busca por texto, filtra por rol o estado y usa **Pendientes** para ver a quién escribir. **Exportar CSV** descarga los contactos filtrados. Los seguimientos aparecen en el calendario como eventos de día completo que abren la ficha. Al cambiar o quitar la fecha, el calendario se actualiza al volver a abrirlo. No se envían mensajes.
 
@@ -224,13 +224,13 @@ Las localidades provienen de [GeoNames](https://www.geonames.org/) vía [cities.
 
 ## Sellos discográficos
 
-En **Crear › Sellos discográficos** (`#/sellos`) puedes registrar un sello por nombre, añadir su contacto de A&R, indicar si acepta demos y anotar los requisitos y el portal de envío. El botón del portal abre la página del sello. FlashReply no envía música automáticamente.
+En **Crear › Sellos discográficos** (`/sellos`) puedes registrar un sello por nombre, añadir su contacto de A&R, indicar si acepta demos y anotar los requisitos y el portal de envío. El botón del portal abre la página del sello. FlashReply no envía música automáticamente.
 
 El directorio comparte las fichas con Networking. Los contactos con rol **Sello** aparecen en ambas vistas. Si cambias el rol en Networking, la ficha sale del directorio. Si la eliminas, también se elimina de Networking y del calendario. Puedes filtrar por recepción de demos, favoritos y pendientes, buscar por género o ubicación y exportar los resultados en CSV.
 
 ## Calendario del artista
 
-En **Crear › Calendario** (`#/calendario`), elige un día y pulsa **Nuevo evento**. Puedes organizar lanzamientos, shows, sesiones de estudio, entregas, promociones y reuniones. La vista Mes muestra el detalle del día seleccionado. Agenda lista los eventos del mes y permite filtrarlos por tipo. Abre un evento para editarlo o eliminarlo. Las publicaciones pendientes de Instagram y TikTok aparecen automáticamente y se gestionan en Programadas.
+En **Crear › Calendario** (`/calendario`), elige un día y pulsa **Nuevo evento**. Puedes organizar lanzamientos, shows, sesiones de estudio, entregas, promociones y reuniones. La vista Mes muestra el detalle del día seleccionado. Agenda lista los eventos del mes y permite filtrarlos por tipo. Abre un evento para editarlo o eliminarlo. Las publicaciones pendientes de Instagram y TikTok aparecen automáticamente y se gestionan en Programadas.
 
 La agenda usa la misma zona horaria que las publicaciones (`REPOST_TZ`, por defecto `America/Santiago`). Los eventos con hora se guardan en UTC y conservan la zona de creación o edición. En los eventos de día completo, la fecha final se incluye. Los datos se guardan en `DATA_DIR/calendar.json` o `calendar.mock.json` en simulación. Cada evento tiene un identificador estable, versión y fechas de creación y actualización. La sincronización con proveedores externos queda pendiente.
 

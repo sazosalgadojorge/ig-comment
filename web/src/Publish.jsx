@@ -1,3 +1,4 @@
+import { linkTo } from './nav.js';
 import { Library } from './Library';
 import { localTime, shiftDay } from './calendarData';
 import { Views, useColumns, selectClass } from './Views';
@@ -119,9 +120,9 @@ function AutomationResult({ post, busy, onAction }) {
   return <div className="text-xs whitespace-normal text-muted-foreground">{state[a.status]} · {a.dryRun ? 'Modo prueba' : 'Real'}</div>;
 }
 
-function Outcome({ post, tz, onAction, busy }) {
+function Outcome({ post, tz, onAction, busy, navigate }) {
   if (post.status === 'failed' || post.status === 'missed') {
-    return <ErrorAlert title="No se pudo publicar">{post.error} Puedes reintentar en <a className="underline" href="#/programadas">Programadas</a>.</ErrorAlert>;
+    return <ErrorAlert title="No se pudo publicar">{post.error} Puedes reintentar en <a className="underline" {...linkTo('programadas', navigate)}>Programadas</a>.</ErrorAlert>;
   }
   if (post.status === 'canceled') return null;
   const published = post.status === 'published';
@@ -133,14 +134,14 @@ function Outcome({ post, tz, onAction, busy }) {
       <AutomationResult post={post} onAction={onAction} busy={busy} />
       <div className="flex flex-wrap gap-3">
         {post.permalink && <a href={post.permalink} target="_blank" rel="noreferrer" className="underline">Ver en Instagram</a>}
-        {post.automation?.status === 'started' && <a href="#/dms" className="underline">Ver en Comentarios y DMs</a>}
-        {!published && <a className="underline" href="#/programadas">Ver en Programadas</a>}
+        {post.automation?.status === 'started' && <a {...linkTo('dms', navigate)} className="underline">Ver en Comentarios y DMs</a>}
+        {!published && <a className="underline" {...linkTo('programadas', navigate)}>Ver en Programadas</a>}
       </div>
     </Notice>
   );
 }
 
-function Composer({ me, info, onCreated, onAction, actionBusy }) {
+function Composer({ me, info, onCreated, onAction, actionBusy, navigate }) {
   const [step, setStep] = useState(0);
   const [rule, setRule] = useState(newRule);
   const top = useRef(null);
@@ -348,7 +349,7 @@ function Composer({ me, info, onCreated, onAction, actionBusy }) {
         <CardTitle><span ref={top} tabIndex={-1} className="outline-none">Publicar en {me?.username ? `@${me.username}` : 'tu cuenta'}</span></CardTitle>
       </CardHeader>
       <CardContent className="grid gap-6">
-        {result?.kind === 'done' && <Outcome post={[...info.scheduled, ...info.history].find((x) => x.id === result.post.id) || result.post} tz={tz} onAction={onAction} busy={actionBusy} />}
+        {result?.kind === 'done' && <Outcome navigate={navigate} post={[...info.scheduled, ...info.history].find((x) => x.id === result.post.id) || result.post} tz={tz} onAction={onAction} busy={actionBusy} />}
         <Library network="instagram" items={items} draft={{ kind, caption, thumbSec, when, at, shareToFeed, rule }}
           busy={Boolean(busy) || uploading} pick={(file) => { go(0); addFiles([file]); }}
           restore={({ draft, files }) => {
@@ -701,7 +702,7 @@ export default function Publish({ me, part, onCreated, target, go }) {
         </Tabs>
       )}
       {part === 'new' && <ErrorAlert>{error}</ErrorAlert>}
-      {part !== 'scheduled' && network === 'instagram' && <Composer me={me} info={info} onAction={onAction} actionBusy={busy} onCreated={() => { load(); onCreated?.(); }} />}
+      {part !== 'scheduled' && network === 'instagram' && <Composer navigate={go} me={me} info={info} onAction={onAction} actionBusy={busy} onCreated={() => { load(); onCreated?.(); }} />}
       {part !== 'scheduled' && network === 'tiktok' && <TikTokComposer info={info} onCreated={() => { load(); onCreated?.(); }} />}
 
       {part !== 'new' && (

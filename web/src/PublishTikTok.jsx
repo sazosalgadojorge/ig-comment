@@ -58,8 +58,12 @@ function takeReturn() {
   const q = new URLSearchParams(window.location.search);
   const result = q.get('tiktok');
   if (!result) return null;
-  window.history.replaceState(null, '', `${window.location.pathname}${window.location.hash}`);
-  return { ok: result === 'ok', message: q.get('motivo') || '' };
+  const message = q.get('motivo') || '';
+  q.delete('tiktok');
+  q.delete('motivo');
+  const search = q.toString();
+  window.history.replaceState(window.history.state, '', window.location.pathname + (search ? '?' + search : '') + window.location.hash);
+  return { ok: result === 'ok', message };
 }
 
 function Setup({ status }) {

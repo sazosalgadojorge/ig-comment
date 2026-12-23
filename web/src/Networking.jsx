@@ -74,7 +74,7 @@ function ContactRow({ person, today, edit, visible }) {
   );
 }
 
-export default function Networking({ target, labelsOnly = false }) {
+export default function Networking({ target, labelsOnly = false, go }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(null);
@@ -97,13 +97,12 @@ export default function Networking({ target, labelsOnly = false }) {
     api.contacts().then((result) => {
       if (!active) return;
       setData(result);
-      const id = target?.id || window.location.hash.split('/')[2];
+      const id = target?.id;
       if (target?.create) setEditing(labelsOnly ? { role: 'Sello' } : {});
       else if (id) {
         const contact = result.contacts.find((c) => c.id === id && (!labelsOnly || c.role === 'Sello'));
         if (contact) setEditing(contact);
         else setError('Este contacto ya no existe.');
-        window.history.replaceState(null, '', labelsOnly ? '#/sellos' : '#/networking');
       }
     }).catch((e) => {
       if (active) setError(e.message === 'Ruta no encontrada' ? 'El servidor aún no tiene la actualización de Networking.' : e.message);
@@ -134,6 +133,10 @@ export default function Networking({ target, labelsOnly = false }) {
     setStage('all');
     setPending(false); setFavorites(false);
   }
+  function closeEditor() {
+    setEditing(null);
+    if (target?.id) go(labelsOnly ? 'sellos' : 'networking', { replace: true });
+  }
   function changed(saved) {
     const next = contacts.filter((c) => c.id !== editing.id);
     if (saved) {
@@ -141,7 +144,7 @@ export default function Networking({ target, labelsOnly = false }) {
       if (!editing.id && !labelsOnly) clear();
     }
     setData({ ...data, contacts: next });
-    setEditing(null);
+    closeEditor();
     setError('');
   }
 
@@ -153,7 +156,7 @@ export default function Networking({ target, labelsOnly = false }) {
     } catch (e) { setError(e.message); }
   }
 
-  const editor = editing && <ContactEditor labelsOnly={labelsOnly} today={today} contact={editing} onClose={() => setEditing(null)} onChange={changed} />;
+  const editor = editing && <ContactEditor labelsOnly={labelsOnly} today={today} contact={editing} onClose={closeEditor} onChange={changed} />;
   if (labelsOnly) return <>
     <ErrorAlert>{error}</ErrorAlert>
     <Labels labels={contacts.filter((c) => c.role === 'Sello')} today={today} edit={setEditing} download={(rows) => exportContacts(rows, true)} />

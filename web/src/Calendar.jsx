@@ -108,7 +108,7 @@ export default function Calendar({ go, target }) {
   }
   function open(event) {
     if (event.contactId) {
-      window.location.hash = (event.isLabel ? '/sellos/' : '/networking/') + event.contactId;
+      go(event.isLabel ? 'sellos' : 'networking', { target: { id: event.contactId } });
       return;
     }
     if (event.category === 'post') go('programadas');

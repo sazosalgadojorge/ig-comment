@@ -13,7 +13,7 @@ import { DEFAULTS, SwitchRow, CommentFilter, ResponseEditor } from '@/components
 import { ActionsMenu } from '@/components/workspace';
 import { MessagePreview } from '@/components/MessagePreview';
 import { ArrowLeft, Plus, Info, AlertCircle, Zap, Send, Clock3, ExternalLink, MessagesSquare, Clapperboard, Trash2, Square, Check, FlaskConical } from 'lucide-react';
-import { SCREENS, screenFromHash, hashFor } from './nav.js';
+import { SCREENS, currentAddress, normalizeAddress, pathFor, routeFromLocation } from './nav.js';
 import { Spinner, StatusBar } from './Flash.jsx';
 import { audience, draftMessages, testedRule } from './reelDelivery.js';
 import { matchesKeywords } from '../../server/src/keywords.js';
@@ -487,8 +487,7 @@ export default function App({ onLogout }) {
   const [notice, setNotice] = useState('');
   const [reloading, setReloading] = useState(false);
   const [saveState, setSaveState] = useState('');
-  const [target, setTarget] = useState(null);
-  const [screen, setScreen] = useState(() => screenFromHash(window.location.hash));
+  const [{ screen, target }, setRoute] = useState(() => routeFromLocation(window.location));
   const [mini, setMini] = useState(() => { try { return localStorage.getItem('nav-mini') === '1'; } catch { return false; } });
   const [view, setView] = useState('home'); // 'home': tus reels · 'reel': el reel abierto
   const [delivery, setDelivery] = useState('auto');
@@ -504,17 +503,24 @@ export default function App({ onLogout }) {
   const [schedule, setSchedule] = useState(null); // resubida automática diaria
   const timer = useRef(null);
 
-  // La pantalla sigue a la dirección (#/publicar), así funcionan Atrás y recargar.
   useEffect(() => {
-    const onHash = () => {
-      const next = screenFromHash(window.location.hash);
-      if (next === 'dms') setView('home');
-      setTarget(null);
-      setScreen(next);
+    function restore() {
+      const route = normalizeAddress();
+      if (route.screen === 'dms') setView('home');
+      setRoute(route);
       window.scrollTo(0, 0);
+    }
+    // Un marcador antiguo también se puede abrir con la aplicación ya cargada.
+    function legacyLink() {
+      if (window.location.hash && routeFromLocation(window.location).url !== currentAddress()) restore();
+    }
+    legacyLink();
+    window.addEventListener('popstate', restore);
+    window.addEventListener('hashchange', legacyLink);
+    return () => {
+      window.removeEventListener('popstate', restore);
+      window.removeEventListener('hashchange', legacyLink);
     };
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
   }, []);
   const settingsReady = useRef(false);
 
@@ -929,19 +935,22 @@ export default function App({ onLogout }) {
 
   const workspace = useWorkspace(screen, autos, !booting && !me);
   function jump({ screen, target }) {
-    go(screen, { pick: screen === 'dms' && target?.create });
+    go(screen, { pick: screen === 'dms' && target?.create, target: screen === 'dms' ? null : target });
     if (screen === 'dms' && target?.id) {
       if (target.media) setMedia((prev) => prev.some((p) => p.id === target.id) ? prev : [...prev, target.media]);
       openReel(target.id);
-    } else if (target) setTarget({ ...target, key: Date.now() });
+    }
   }
 
   // Entrar por el menú siempre abre la lista de reels.
-  function go(id, { pick = false } = {}) {
+  function go(id, { pick = false, target = null, replace = false } = {}) {
     if (id === 'dms') setView('home');
-    setTarget(null);
-    setScreen(id);
-    if (window.location.hash !== hashFor(id)) window.history.pushState(null, '', hashFor(id));
+    const path = pathFor(id, target?.id);
+    if (currentAddress() !== path) {
+      if (replace) window.history.replaceState(null, '', path);
+      else window.history.pushState(null, '', path);
+    }
+    setRoute({ screen: id, target: target && { ...target, key: Date.now() } });
     window.scrollTo(0, 0);
     if (pick && !busy) choosePost();
   }
@@ -998,10 +1007,10 @@ export default function App({ onLogout }) {
       {screen === 'inicio' && <Home booting={booting} workspace={workspace} jump={jump} autos={autos} mediaById={mediaById} schedule={schedule} go={go} busy={busy} onOpen={(id) => { go('dms'); openReel(id); }} />}
       <Suspense fallback={<Spinner />}>
       {screen === 'historias' && <Stories part="replies" />}
-      {screen === 'publicar' && <Publish me={me} part="new" />}
+      {screen === 'publicar' && <Publish me={me} part="new" go={go} />}
       {screen === 'calendario' && <Calendar key={target?.key} target={target} go={go} />}
-      {screen === 'networking' && <Networking key={target?.key} target={target} />}
-      {screen === 'sellos' && <Networking key={target?.key} target={target} labelsOnly />}
+      {screen === 'networking' && <Networking key={target?.key} target={target} go={go} />}
+      {screen === 'sellos' && <Networking key={target?.key} target={target} go={go} labelsOnly />}
       {screen === 'programadas' && <Publish target={target} me={me} part="scheduled" go={go} />}
       {screen === 'resubir' && <Reposts part="repost" />}
       {screen === 'descargas' && <Downloads key={target?.key} target={target} part="pages" />}

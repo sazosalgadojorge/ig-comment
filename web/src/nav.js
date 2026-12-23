@@ -30,13 +30,48 @@ export const DEFAULT_SCREEN = 'inicio';
 // Grupo al que pertenece una pantalla (null para Inicio y Ajustes).
 export const groupOf = (screen) => GROUPS.find((g) => g.screens.includes(screen)) || null;
 
-// La pantalla va en la dirección (#/publicar) para que recargar o el botón Atrás del celular no te devuelvan al inicio.
-export function screenFromHash(hash) {
-  const id = String(hash || '').replace(/^#\/?/, '').split(/[/?]/)[0];
-  return Object.hasOwn(SCREENS, id) ? id : DEFAULT_SCREEN;
+const isContact = (screen, id) => (screen === 'networking' || screen === 'sellos') && !!id && /^[a-zA-Z0-9_-]+$/.test(id);
+
+export function pathFor(screen, id) {
+  if (screen === DEFAULT_SCREEN || !Object.hasOwn(SCREENS, screen)) return '/';
+  return isContact(screen, id) ? `/${screen}/${id}` : `/${screen}`;
 }
 
-export const hashFor = (screen) => (screen === DEFAULT_SCREEN ? '#/' : `#/${screen}`);
+// Los marcadores antiguos pueden incluir una ficha o el grupo, como #/crear/publicar.
+export function routeFromLocation({ pathname = '/', search = '', hash = '' }) {
+  const [fragment, ...queryParts] = hash.slice(1).split('?');
+  const query = queryParts.join('?');
+  const legacy = fragment.replace(/^\//, '').split('/');
+  if (GROUPS.some((g) => g.id === legacy[0] && g.screens.includes(legacy[1]))) legacy.shift();
+  const fromHash = hash.startsWith('#/') || Object.hasOwn(SCREENS, legacy[0]);
+  const [name, id] = fromHash ? legacy : pathname.slice(1).split('/');
+  const screen = Object.hasOwn(SCREENS, name) ? name : DEFAULT_SCREEN;
+  const target = isContact(screen, id) ? { id, key: id } : null;
+  const path = pathFor(screen, id);
+  const params = fromHash && query ? search + (search ? '&' : '?') + query : search;
+  return { screen, target, url: path + params + (fromHash ? '' : hash) };
+}
+
+export const currentAddress = () => window.location.pathname + window.location.search + window.location.hash;
+
+// Reemplaza la dirección antigua sin añadir una parada extra al pulsar Atrás.
+export function normalizeAddress() {
+  const route = routeFromLocation(window.location);
+  if (route.url !== currentAddress()) window.history.replaceState(window.history.state, '', route.url);
+  return route;
+}
+
+// Los clics normales conservan la sesión de la aplicación. Abrir en otra pestaña sigue siendo nativo.
+export function linkTo(screen, go) {
+  return {
+    href: pathFor(screen),
+    onClick(event) {
+      if (!go || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      go(screen);
+    },
+  };
+}
 
 // Grupos del menú lateral que cerraste. Se guardan en el navegador; el de la pantalla actual siempre se ve abierto.
 export function parseClosedGroups(raw) {

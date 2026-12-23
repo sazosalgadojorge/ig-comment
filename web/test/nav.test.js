@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SCREENS, GROUPS, groupOf, screenFromHash, hashFor } from '../src/nav.js';
+import { SCREENS, GROUPS, groupOf, routeFromLocation, pathFor, linkTo } from '../src/nav.js';
 
 test('cada pantalla está en un solo grupo, salvo Inicio y Ajustes', () => {
   const grouped = GROUPS.flatMap((g) => g.screens);
@@ -11,14 +11,49 @@ test('cada pantalla está en un solo grupo, salvo Inicio y Ajustes', () => {
   assert.equal(groupOf('inicio'), null);
 });
 
-test('la dirección guarda la pantalla y lo desconocido vuelve al inicio', () => {
-  assert.equal(screenFromHash('#/publicar'), 'publicar');
-  assert.equal(screenFromHash('#publicar'), 'publicar');
-  assert.equal(screenFromHash('#/cuenta?x=1'), 'cuenta');
-  assert.equal(screenFromHash(''), 'inicio');
-  assert.equal(screenFromHash('#/toString'), 'inicio');
-  assert.equal(screenFromHash('#/no-existe'), 'inicio');
-  for (const id of Object.keys(SCREENS)) assert.equal(screenFromHash(hashFor(id)), id);
+const route = (location) => routeFromLocation(new URL(location, 'https://test.example'));
+
+test('las secciones tienen enlaces directos y admiten los marcadores anteriores', () => {
+  for (const id of Object.keys(SCREENS)) {
+    const path = id === 'inicio' ? '/' : '/' + id;
+    assert.equal(pathFor(id), path);
+    assert.deepEqual(route(path), { screen: id, url: path, target: null });
+    assert.deepEqual(route('/#' + path), route(path));
+    assert.deepEqual(route('/#' + id), route(path));
+  }
+  assert.equal(route('/descargas/').url, '/descargas');
+  assert.equal(route('/#/toString').url, '/');
+  assert.equal(route('/#/no-existe').url, '/');
+  assert.equal(route('/desconocida').screen, 'inicio');
+  assert.equal(pathFor('constructor'), '/');
+});
+
+test('los enlaces antiguos conservan parámetros, retornos de TikTok y fichas de contactos', () => {
+  assert.equal(route('/#/cuenta?x=1').url, '/cuenta?x=1');
+  assert.equal(route('/?tiktok=ok#/crear/publicar').url, '/publicar?tiktok=ok');
+  assert.equal(route('/?tiktok=error&motivo=Prueba#/publicar?x=1').url, '/publicar?tiktok=error&motivo=Prueba&x=1');
+  assert.equal(route('/calendario#hoy').url, '/calendario#hoy');
+  for (const name of ['networking', 'sellos']) {
+    const path = pathFor(name, 'id-123');
+    assert.equal(path, '/' + name + '/id-123');
+    assert.equal(route(path).target.id, 'id-123');
+    assert.deepEqual(route('/#' + path), route(path));
+  }
+  assert.equal(pathFor('descargas', 'id-123'), '/descargas');
+  assert.equal(route('/networking/..%2Ffans').target, null);
+});
+
+test('un enlace interno permite abrir otra pestaña y evita recargar al navegar en la misma', () => {
+  const calls = [];
+  const link = linkTo('fans', (id) => calls.push(id));
+  const event = { button: 0, preventDefault: () => calls.push('handled') };
+  assert.equal(link.href, '/fans');
+  link.onClick({ ...event, metaKey: true });
+  link.onClick({ ...event, ctrlKey: true });
+  link.onClick({ ...event, button: 1 });
+  assert.deepEqual(calls, []);
+  link.onClick(event);
+  assert.deepEqual(calls, ['handled', 'fans']);
 });
 
 test('grupos plegables: se guardan, se ignora lo inválido y el de la pantalla actual queda abierto', async () => {
