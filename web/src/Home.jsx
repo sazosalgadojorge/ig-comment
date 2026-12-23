@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Clapperboard, Disc3, Download, Plus, Users, Zap, MessagesSquare, RefreshCw, Send } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 import { localTime, shiftDay } from './calendarData';
 import { upcoming, fmtNum, weekAgenda } from './homeData';
@@ -82,10 +83,7 @@ function Content({ data, schedule, go, jump, error }) {
         <ChevronRight className="size-4 text-muted-foreground" />
       </button>)}
       {next.repost && <button className="text-left text-sm hover:underline" onClick={() => go('resubir')}>Resubida diaria {next.repost.next}{next.repost.dryRun ? ' (prueba)' : ''}</button>}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-        {next.empty && <p className="text-muted-foreground">{!data || data.unavailable.includes('Programadas') ? 'Agenda no disponible.' : 'No hay publicaciones programadas.'}</p>}
-        <button onClick={() => go('programadas')} className="inline-flex items-center gap-1 font-medium text-primary hover:underline">Ver agenda <ArrowUpRight className="size-4" /></button>
-      </div>
+      {next.empty && <p className="text-muted-foreground">{!data || data.unavailable.includes('Programadas') ? 'Agenda no disponible.' : 'No hay publicaciones programadas.'}</p>}
     </div>}
   </section>;
 }
@@ -122,14 +120,6 @@ function Activity({ workspace, jump, mediaById, booting }) {
   </section>;
 }
 
-function Cover({ media }) {
-  const [failed, setFailed] = useState('');
-  const src = media?.thumbnail_url || (media?.media_type === 'IMAGE' && media.media_url);
-  return src && failed !== src
-    ? <img src={src} referrerPolicy="no-referrer" alt="" onError={() => setFailed(src)} className="size-10 shrink-0 rounded-lg object-cover" />
-    : <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground"><Clapperboard className="size-5" /></span>;
-}
-
 function Automations({ booting, autos, workspace, busy, go, onOpen, mediaById }) {
   const [expanded, setExpanded] = useState(false);
   const running = autos.filter((a) => a.status === 'running').sort((a, b) => Number(a.dryRun) - Number(b.dryRun));
@@ -143,33 +133,35 @@ function Automations({ booting, autos, workspace, busy, go, onOpen, mediaById })
     {booting ? <AutomationSkeleton /> : <>
       {failed && <button className="text-left text-destructive hover:underline" onClick={() => go('programadas')}>Falló la activación de un envío. Revisar historial</button>}
       {pending > 0 && <button className="text-left text-primary hover:underline" onClick={() => go('historias')}>Historias por responder · {pending}</button>}
-      {running.length ? <div>
-        <div className="reel-row reel-head" title="Las respuestas se cuentan desde la última activación de cada reel."><span>Publicación</span><span>Estado</span><span>Última revisión</span><span>Respuestas</span></div>
-        <ul className="divide-y">
+      {running.length ? <Table aria-labelledby="active-reels" className="automation-table table-fixed">
+        <TableHeader>
+          <TableRow>
+            <TableHead>Reel</TableHead>
+            <TableHead className="hidden w-[25%] @sm:table-cell">Estado</TableHead>
+            <TableHead className="w-24 text-right @sm:w-28" title="Desde la última activación">Respuestas</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {running.slice(0, expanded ? running.length : AUTOMATION_PREVIEW_LIMIT).map((a) => {
-            const media = mediaById(a.mediaId);
-            const title = media?.caption?.split('\n').find((s) => s.trim()) || 'Reel ' + a.mediaId;
-            const state = a.lastError ? 'Revisar' : a.dryRun ? 'En prueba' : 'Envío real';
-            return <li key={a.mediaId}>
-              <button className="reel-row group rounded-md text-left hover:bg-muted/60" disabled={busy} onClick={() => onOpen(a.mediaId)}>
-                <span className="flex min-w-0 items-center gap-3">
-                  <Cover media={media} />
-                  <span className="min-w-0">
-                    <span className="block truncate font-medium group-hover:underline" title={title}>{title}</span>
-                    <span className="text-xs text-muted-foreground"><span className="reel-type">{a.mode === 'reply' ? 'Comentario público' : 'Mensaje directo'}</span><span className="mobile-state">{a.mode === 'reply' ? 'Comentario' : 'DM'} · {a.dryRun && !a.lastError ? 'Prueba' : state}</span></span>
-                  </span>
-                </span>
-                <span className="flex items-center gap-2 text-xs font-medium" title={a.lastError || undefined}>
-                  <span className={cn('size-2 rounded-full', a.lastError ? 'bg-destructive' : a.dryRun ? 'bg-amber-500' : 'bg-emerald-500')} />{state}
-                </span>
-                <span className="text-xs text-muted-foreground tabular-nums">{a.lastCheck ? when(a.lastCheck, workspace.data?.timeZone) : 'Pendiente'}</span>
-                <span className="text-right font-medium tabular-nums" aria-label={(a.dryRun ? 'Simulaciones ' : 'Respuestas ') + a.sent}>{fmtNum(a.sent)}</span>
-                <ChevronRight className="size-4 text-muted-foreground" />
-              </button>
-            </li>;
+            const title = mediaById(a.mediaId)?.caption?.trim().split('\n', 1)[0] || 'Reel ' + a.mediaId;
+            const status = <span className="flex items-center gap-1.5 text-xs" title={a.lastError || undefined}>
+              <span aria-hidden className={cn('size-2 shrink-0 rounded-full', a.lastError ? 'bg-destructive' : a.dryRun ? 'bg-amber-500' : 'bg-emerald-500')} />
+              {a.lastError ? 'Revisar' : a.dryRun ? 'En prueba' : 'Activa'}
+            </span>;
+            return <TableRow key={a.mediaId} className="group relative">
+              <TableCell>
+                <button className="block w-full truncate text-left font-medium after:absolute after:inset-0 group-hover:underline"
+                  disabled={busy} onClick={() => onOpen(a.mediaId)} title={title}>{title}</button>
+                <div className="mt-1 @sm:hidden">{status}</div>
+              </TableCell>
+              <TableCell className="hidden @sm:table-cell">{status}</TableCell>
+              <TableCell className="text-right font-medium tabular-nums">
+                <span className="sr-only">{a.dryRun ? 'Simulaciones' : 'Respuestas'} </span>{fmtNum(a.sent)}
+              </TableCell>
+            </TableRow>;
           })}
-        </ul>
-      </div> : <p className="text-muted-foreground">No hay reels con respuestas automáticas activas.</p>}
+        </TableBody>
+      </Table> : <p className="text-muted-foreground">No hay reels con respuestas automáticas activas.</p>}
       {running.length > AUTOMATION_PREVIEW_LIMIT && (
         <button className="self-start text-sm text-muted-foreground hover:text-foreground" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
           {expanded ? 'Mostrar menos' : 'Mostrar las ' + running.length + ' automatizaciones'}

@@ -34,24 +34,7 @@
 .audience h3 { align-self: center; }
 .audience:not(:only-child) { border-top: 1px solid var(--ui-border); padding-top: .75rem; }
 .audience:only-child { max-width: 34rem; }
-.reel-row {
-  display: grid;
-  width: 100%;
-  grid-template-columns: minmax(0, 1fr) 5.75rem 8.5rem 5.5rem 1rem;
-  gap: 1rem;
-  align-items: center;
-  padding: .8rem .5rem;
-}
-.reel-head { background: var(--ui-muted); border-radius: .5rem; color: var(--ui-muted-foreground); font-size: .75rem; font-weight: 500; padding-block: .6rem; }
-.reel-head > :nth-child(4) { text-align: right; }
-.mobile-state { display: none; }
-@container (width < 36rem) {
-  .reel-row { grid-template-columns: minmax(0,1fr) auto 1rem; gap: .5rem; padding-inline: 0; }
-  .reel-row > :is(:nth-child(2), :nth-child(3)) { display: none; }
-  .reel-head { padding-inline: .5rem; }
-  .mobile-state { display: inline; }
-  .reel-type { display: none; }
-}
+.workspace .automation-table [data-slot="table-cell"] { height: 2.75rem; padding-block: .625rem; }
 @container (width >= 36rem) and (width < 46rem) {
   .audience > div { gap: .75rem; }
   .audience > div > div:first-child { width: 6.25rem; height: 6.25rem; }
@@ -67,7 +50,6 @@
 @container (width < 24rem) {
   .home-heading h2 { font-size: 1rem; }
   .automation .home-heading button, .content-plan .home-heading button { padding-inline: .5rem; font-size: .75rem; }
-  .reel-row { grid-template-columns: minmax(0, 1fr) 4.25rem 1rem; }
 }
 @container dashboard (width >= 58rem) {
   .home-grid { grid-template-columns: minmax(0, 1.75fr) minmax(21.5rem, 1fr); align-items: start; }
@@ -77,9 +59,6 @@
   .home-grid { font-size: 1rem; }
   .home-heading h2 { font-size: 1.25rem; }
   .home-panel { gap: 1.5rem; }
-  .reel-row { grid-template-columns: minmax(0, 1fr) 14% 17% 12% 1rem; padding: 1rem; }
-  .reel-head { padding-block: .75rem; font-size: .875rem; }
-  .reel-row .text-xs { font-size: .875rem; }
 }
 .dashboard [data-slot="skeleton"] {
   background-color: color-mix(in srgb, var(--ui-foreground) 9%, var(--ui-card));

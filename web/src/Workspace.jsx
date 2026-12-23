@@ -119,7 +119,7 @@ export function WorkspaceTools({ workspace, jump, reels, media, busy }) {
   return <div className="flex items-center gap-1">
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button size="icon-sm" aria-label="Acciones rápidas" title="Acciones rápidas"><Plus /></Button>
+        <Button variant="outline" size="icon-sm" aria-label="Acciones rápidas" title="Acciones rápidas"><Plus /></Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" sideOffset={8} collisionPadding={10} className="w-60 rounded-xl p-1.5">
         {shortcuts.map(([screen, title]) => {

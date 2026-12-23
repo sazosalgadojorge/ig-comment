@@ -14,15 +14,15 @@ function Lines({ short }) {
 
 export function AutomationSkeleton() {
   return <div aria-hidden="true">
-    <Skeleton className="h-9 2xl:h-11" />
+    <Skeleton className="h-10" />
     <div className="divide-y">
-      {slots(AUTOMATION_PREVIEW_LIMIT).map((i) => <div className="reel-row" key={i}>
-        <div className="flex items-center gap-3">
-          <Skeleton className="size-10 rounded-lg" /><Lines short={i === 1} />
+      {slots(AUTOMATION_PREVIEW_LIMIT).map((i) => <div className="flex min-h-11 items-center gap-2 px-3 py-2" key={i}>
+        <div className="grid min-w-0 flex-1 gap-1">
+          <Skeleton className={cn('h-3', i === 1 ? 'w-1/2' : 'w-3/4')} />
+          <Skeleton className="h-3 w-14 @sm:hidden" />
         </div>
-        <Skeleton className="h-3 w-16" />
-        <Skeleton className="h-3 w-20" />
-        <Skeleton className="h-3 w-6 justify-self-end" />
+        <div className="hidden w-1/4 @sm:block"><Skeleton className="h-3 w-16" /></div>
+        <Skeleton className="ml-14 h-3 w-6 @sm:ml-20" />
       </div>)}
     </div>
   </div>;
