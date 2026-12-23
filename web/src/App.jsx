@@ -368,6 +368,7 @@ function AutomationActivity({ auto, stopping, starting, runningJob, onStop, onPr
         </div>
         <CardDescription className="[overflow-wrap:anywhere]">
           {audience(auto)} · cada {auto.intervalMs / 60000} min
+          {active && auto.currentIntervalMs > auto.intervalMs && <> (ahora cada {Math.round(auto.currentIntervalMs / 60000)} min: sin comentarios recientes)</>}
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
