@@ -54,7 +54,7 @@
 }
 @container (width >= 36rem) and (width < 46rem) {
   .audience > div { gap: .75rem; }
-  .audience > div > div { width: 6.25rem; height: 6.25rem; }
+  .audience > div > div:first-child { width: 6.25rem; height: 6.25rem; }
   .audience > div > div span { font-size: .6rem; }
   .audience dl > div { display: grid; gap: .125rem; }
   .audience dl dd { padding-inline-start: 1rem; }
@@ -80,4 +80,10 @@
   .reel-row { grid-template-columns: minmax(0, 1fr) 14% 17% 12% 1rem; padding: 1rem; }
   .reel-head { padding-block: .75rem; font-size: .875rem; }
   .reel-row .text-xs { font-size: .875rem; }
+}
+.dashboard [data-slot="skeleton"] {
+  background-color: color-mix(in srgb, var(--ui-foreground) 9%, var(--ui-card));
+}
+@media (prefers-reduced-motion: reduce) {
+  .dashboard [data-slot="skeleton"], .home-loading [data-slot="skeleton"] { animation: none; }
 }

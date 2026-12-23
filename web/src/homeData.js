@@ -42,7 +42,7 @@ export function upcoming(publish, schedule) {
 export function weekAgenda(data, selected) {
   const days = weekDays(selected);
   const followUps = data.people.filter((p) => p.followUp).map((p) => ({
-    id: 'contact-' + p.id, contactId: p.id, category: 'followUp', title: p.name,
+    id: 'contact-' + p.id, contactId: p.id, isLabel: p.role === 'Sello', category: 'followUp', title: p.name,
     start: p.followUp, end: p.followUp, allDay: true,
   }));
   const items = calendarItems([...data.events, ...followUps], data.scheduled, data.timeZone, days[0], days.at(-1));
@@ -54,7 +54,7 @@ export function weekAgenda(data, selected) {
       return {
         title: e.title, category: categories[e.category].label, color: categories[e.category].color,
         time: e.start.slice(0, 10) < day ? 'En curso' : e.allDay ? 'Todo el día' : e.start.slice(11),
-        location: e.location, screen: post ? 'programadas' : e.contactId ? 'networking' : 'calendario',
+        location: e.location, screen: post ? 'programadas' : e.isLabel ? 'sellos' : e.contactId ? 'networking' : 'calendario',
         target: { id, day },
       };
     }),

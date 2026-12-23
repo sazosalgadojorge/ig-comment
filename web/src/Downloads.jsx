@@ -14,7 +14,6 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
@@ -51,7 +50,7 @@ const EMPTY = {
 };
 const mb = (bytes) => `${(bytes / 1024 / 1024).toLocaleString('es-CL', { maximumFractionDigits: 1 })} MB`;
 const fmt = (n) => Number(n || 0).toLocaleString('es-CL');
-const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '—');
+const pct = (a, b) => (b ? `${Math.round(((a ?? 0) / b) * 100)}%` : '—');
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString('es-CL', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 
 async function copy(text) {
@@ -275,20 +274,18 @@ function GateForm({ initial, soundcloud, storage, onSaved, onCancel }) {
             </div>
           </fieldset>
 
-          <Collapsible className="grid gap-4">
-            <CollapsibleTrigger asChild><Button variant="ghost" type="button" className="justify-self-start">Más opciones</Button></CollapsibleTrigger>
-            <CollapsibleContent className="grid gap-4">
-              <div className={field}>
-                <Label htmlFor="gate-slug">Alias opcional para /d/</Label>
-                <Input id="gate-slug" type="text" maxLength={60} value={g.slug} placeholder="mi-remix" onChange={(e) => set('slug')(e.target.value.toLowerCase().replace(/\s+/g, '-'))} />
-                <p className={help}>La página tiene un enlace corto permanente. Cambiar este alias solo afecta al enlace alternativo con /d/.</p>
-              </div>
-              <div className="flex items-center gap-3">
-                <Switch id="gate-enabled" checked={g.enabled} onCheckedChange={set('enabled')} />
-                <Label htmlFor="gate-enabled">Página activa</Label>
-              </div>
-            </CollapsibleContent>
-          </Collapsible>
+          <fieldset className="grid min-w-0 items-center gap-4 sm:grid-cols-[1fr_auto]">
+            <legend className="mb-3 text-sm font-medium">Enlace y disponibilidad</legend>
+            <div className={field}>
+              <Label htmlFor="gate-slug">Alias opcional para /d/</Label>
+              <Input id="gate-slug" type="text" maxLength={60} value={g.slug} placeholder="mi-remix" onChange={(e) => set('slug')(e.target.value.toLowerCase().replace(/\s+/g, '-'))} />
+              <p className={help}>El enlace corto es permanente. El alias solo cambia el enlace alternativo con /d/.</p>
+            </div>
+            <div className="flex items-center gap-3">
+              <Switch id="gate-enabled" checked={g.enabled} onCheckedChange={set('enabled')} />
+              <Label htmlFor="gate-enabled">Página activa</Label>
+            </div>
+          </fieldset>
 
           <ErrorAlert>{error}</ErrorAlert>
         </CardContent>
@@ -302,13 +299,12 @@ function GateForm({ initial, soundcloud, storage, onSaved, onCancel }) {
 }
 
 const STATS = [
-  ['visits', 'Visitas'], ['comment', 'Comentar', true], ['like', 'Like'], ['repost', 'Repost'],
-  ['follow', 'Seguir'], ['downloads', 'Descargas', true], ['signups', 'Dejaron datos'],
+  ['visits', 'Visitas'], ['downloads', 'Descargas', true], ['signups', 'Dejaron datos'],
+  ['comment', 'Comentar', true], ['like', 'Like'], ['repost', 'Repost'], ['follow', 'Seguir'],
 ];
 
 function GateCard({ gate, base, justCreated, onEdit, onToggle, onDelete, busy, confirm }) {
   const s = gate.stats || {};
-  const [expanded, setExpanded] = useState(false);
   const [metric, setMetric] = useState('downloads');
   function saveQR() {
     const svg = document.getElementById('qr-' + gate.id);
@@ -334,49 +330,47 @@ function GateCard({ gate, base, justCreated, onEdit, onToggle, onDelete, busy, c
         </div>
         <CardAction><Badge variant={gate.enabled ? 'default' : 'outline'}>{gate.enabled ? 'Activa' : 'Pausada'}</Badge></CardAction>
       </CardHeader>
-      <CardContent className="grid gap-6">
-        <details onToggle={(e) => setExpanded(e.currentTarget.open)}>
-          <summary className="text-sm font-medium">Código QR y estadísticas históricas</summary>
-          {expanded && <div className="mt-4 grid min-w-0 gap-5 sm:grid-cols-[auto_minmax(0,1fr)]">
-            <div className="grid justify-items-start gap-2">
-              <QRCodeSVG value={url} size={156} marginSize={4} id={'qr-' + gate.id} title={gate.title} />
-              <Button size="sm" variant="outline" onClick={saveQR}>Descargar QR (SVG)</Button>
-            </div>
-            <div className="grid min-w-0 gap-2">
-              <select aria-label="Métrica diaria" value={metric} className={selectClass} onChange={(e) => setMetric(e.target.value)}>
-                <option value="downloads">Descargas</option><option value="visits">Visitas</option><option value="signups">Registros</option>
-              </select>
-              <Chart title="Últimos 30 días con actividad · UTC" points={Object.keys(gate.daily || {}).sort().slice(-30).map((date) => ({ date, value: gate.daily[date][metric] || 0 }))} />
-            </div>
-          </div>}
-        </details>
+      <CardContent className="@container grid min-w-0 gap-6">
         {justCreated && <Notice title="Página creada">Copia el enlace para el DM y pégalo en el botón de tu reel.</Notice>}
 
         <div className="grid gap-2">
-          <Table>
-            <TableHeader>
-              <TableRow>{STATS.map(([k, label]) => <TableHead key={k} className="text-right">{label}</TableHead>)}</TableRow>
-            </TableHeader>
-            <TableBody>
-              <TableRow>
-                {STATS.map(([k, , showPct]) => (
-                  <TableCell key={k} className="text-right tabular-nums">
-                    {fmt(s[k])}{showPct && <span className="text-muted-foreground"> · {pct(s[k], s.visits)}</span>}
-                  </TableCell>
-                ))}
-              </TableRow>
-            </TableBody>
-          </Table>
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-4 rounded-lg bg-muted/50 p-3 @xs:grid-cols-3 @lg:grid-cols-4 @2xl:grid-cols-7">
+            {STATS.map(([k, label, showPct]) => (
+              <div key={k} className="grid min-w-0 content-start gap-1">
+                <dt className="text-xs text-muted-foreground">{label}</dt>
+                <dd className="flex flex-wrap items-baseline gap-x-2 font-semibold wrap-anywhere tabular-nums">
+                  {fmt(s[k])}{showPct && <span className="text-xs font-normal text-muted-foreground">{pct(s[k], s.visits)}</span>}
+                </dd>
+              </div>
+            ))}
+          </dl>
           {s.connected > 0 && (
             <p className="m-0 text-sm">
               Hecho con SoundCloud: {fmt(s.connected)} {s.connected === 1 ? 'fan conectó' : 'fans conectaron'} · {fmt(s.likeDone)} likes · {fmt(s.repostDone)} reposts · {fmt(s.followDone)} seguidores · {fmt(s.commentDone)} comentarios
             </p>
           )}
-          <p className="m-0 text-sm text-muted-foreground">Las columnas cuentan toques en los botones. Lo hecho al conectar SoundCloud sí queda verificado. Cada persona cuenta una vez cada 30 min.</p>
+          <p className="m-0 text-xs text-muted-foreground">Los clics se cuentan una vez por persona cada 30 min. Las acciones con SoundCloud conectado quedan verificadas.</p>
         </div>
 
-        <CopyField id={`dm-${gate.id}`} label="Enlace para el botón del DM" value={dmUrl} hint="En Comentarios y DMs, activa el botón y pega este enlace." />
-        <CopyField id={`share-${gate.id}`} label="Enlace para compartir (bio, historias)" value={url} />
+        <div className="grid min-w-0 items-start gap-5 @lg:grid-cols-[minmax(0,1fr)_auto] @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+          <section className="grid min-w-0 gap-2 @lg:col-span-2 @4xl:col-span-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-medium">Actividad diaria</h3>
+              <select aria-label="Métrica diaria" value={metric} className={selectClass} onChange={(e) => setMetric(e.target.value)}>
+                <option value="downloads">Descargas</option><option value="visits">Visitas</option><option value="signups">Registros</option>
+              </select>
+            </div>
+            <Chart title="Últimos 30 días con actividad · UTC" points={Object.keys(gate.daily || {}).sort().slice(-30).map((date) => ({ date, value: gate.daily[date][metric] || 0 }))} />
+          </section>
+          <div className="grid min-w-0 gap-4">
+            <CopyField id={`dm-${gate.id}`} label="Enlace para el botón del DM" value={dmUrl} hint="En Comentarios y DMs, activa el botón y pega este enlace." />
+            <CopyField id={`share-${gate.id}`} label="Enlace para compartir (bio, historias)" value={url} />
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 @lg:flex-col">
+            <QRCodeSVG value={url} size={136} marginSize={4} id={'qr-' + gate.id} title={gate.title} />
+            <Button size="sm" variant="outline" onClick={saveQR}>Descargar QR (SVG)</Button>
+          </div>
+        </div>
       </CardContent>
       <CardFooter className="flex-wrap gap-2">
         <Button variant="outline" asChild><a href={url} target="_blank" rel="noreferrer">Ver página</a></Button>
@@ -398,7 +392,7 @@ export function fansCsv(rows) {
 
 const SOURCE = { both: 'Comentó y descargó', download: 'Descargó', instagram: 'Comentó en Instagram' };
 
-function Fans() {
+function Fans({ go }) {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState('');
   const [q, setQ] = useState('');
@@ -444,6 +438,16 @@ function Fans() {
   }
 
   if (!rows) return error ? <ErrorAlert className="my-4">{error}</ErrorAlert> : <Loading className="my-4">Cargando tus fans…</Loading>;
+  if (!rows.length) return <Empty className="my-4 border">
+    <EmptyHeader>
+      <EmptyTitle>Tu comunidad de fans</EmptyTitle>
+      <EmptyDescription>Aquí aparecerán las personas que reciban una respuesta o dejen sus datos al descargar tu música.</EmptyDescription>
+    </EmptyHeader>
+    {go && <div className="flex flex-wrap justify-center gap-2">
+      <Button onClick={() => go('descargas')}>Páginas de descarga</Button>
+      <Button variant="outline" onClick={() => go('dms')}>Comentarios y DMs</Button>
+    </div>}
+  </Empty>;
   const tracks = new Map((rows || []).flatMap((r) => r.downloads.map((d) => [d.gateId, d.title])));
   const counts = {};
   for (const r of shown) if (r.firstSeen) {
@@ -495,9 +499,7 @@ function Fans() {
         </div>
         <Chart title={shown.length + ' fans · Acumulado por mes de primer registro'} points={points} />
         <ErrorAlert>{error}</ErrorAlert>
-        {!rows.length ? (
-          <p className="m-0 text-sm text-muted-foreground">Todavía no hay fans. Aparecen cuando FlashReply le responde a alguien o cuando alguien deja sus datos en una página de descarga.</p>
-        ) : !shown.length ? (
+        {!shown.length ? (
           <p className="m-0 text-sm text-muted-foreground">Nadie coincide con la búsqueda.</p>
         ) : (
           <>
@@ -544,12 +546,12 @@ function Fans() {
 }
 
 // part: 'pages' o 'fans' muestra solo esa parte (la navegación lateral ya las separa); sin part, con pestañas como antes.
-export default function Downloads({ part, target }) {
+export default function Downloads({ part, target, go }) {
   const [tabView, setView] = useState('pages');
   const view = part || tabView;
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
-  const [editing, setEditing] = useState(null); // null · {} (nueva) · gate
+  const [editing, setEditing] = useState(target?.create ? {} : null);
   const [created, setCreated] = useState('');
   const [busy, setBusy] = useState('');
   const [confirm, confirmDialog] = useConfirm();
@@ -598,7 +600,7 @@ export default function Downloads({ part, target }) {
         </Tabs>
       )}
 
-      {view === 'fans' && <Fans />}
+      {view === 'fans' && <Fans go={go} />}
 
       {view === 'pages' && (
         <>

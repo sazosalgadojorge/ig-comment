@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { getMe, listMedia, listMediaPage, listComments, isMock, tokenSetup, missingPermissions, NEEDED_PERMISSIONS } from './meta.js';
 import { readdir, stat } from 'node:fs/promises';
-import { listGates } from './gates.js';
+import { listGates, downloadMilestone } from './gates.js';
 import { isConfigured as soundcloudConfigured } from './soundcloud.js';
 import { dataDir, getLog, record, remove, isDone, importEntries } from './store.js';
 import { createJob, getJob, cancelJob } from './jobs.js';
@@ -160,10 +160,13 @@ app.get('/api/workspace', wrap(async (req, res) => {
     ({ id, kind, caption, status, doneAt, scheduledAt, createdAt, network, automation: { status: automation?.status } });
   res.json({
     unavailable, timeZone: timeZone(), events: events.value || [],
-    people: (people.value || []).map(({ id, name, instagram, tags, role, stage, followUp, updatedAt }) =>
-      ({ id, name, instagram, tags, role, stage, followUp, updatedAt })),
+    people: (people.value || []).map(({ id, name, instagram, tags, role, stage, followUp, updatedAt, genre, arContact }) =>
+      ({ id, name, instagram, tags, role, stage, followUp, updatedAt, genre, arContact })),
     scheduled: publish.value?.scheduled.map(post) || [], history: publish.value?.history.map(post) || [],
-    gates: (gates.value || []).map(({ id, title, artist, stats, updatedAt }) => ({ id, title, artist, stats, updatedAt })),
+    gates: (gates.value || []).map((gate) => {
+      const { id, title, artist, stats, updatedAt } = gate;
+      return { id, title, artist, stats, updatedAt, milestoneAt: downloadMilestone(gate) };
+    }),
     sends: Object.values(log.value || {}).filter((r) => typeof r?.at === 'string' && ['replied', 'sent', 'manual'].includes(r.status)).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8)
       .map(({ at, mediaId, username }) => ({ at, mediaId, username })),
     stories: (stories.value?.events || []).map(({ mid, status, sentAt, at }) => ({ id: mid, status, sentAt, at })),

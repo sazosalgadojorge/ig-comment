@@ -1,15 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, Check, Monitor, Moon, RefreshCw, Search, Sun } from 'lucide-react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Monitor, Moon, Plus, Search, Sun } from 'lucide-react';
+import { ICONS } from './Nav.jsx';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import Notifications from './Notifications';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Sheet, SheetHeader, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet';
+import { Dialog } from 'radix-ui';
 import { applyTheme, usePreference } from './preferences';
-import { SCREENS } from './nav';
 import { api, call } from './api';
 import { workspaceData } from './workspaceData';
 
-const categories = ['calendario', 'networking', 'programadas', 'dms', 'historias', 'descargas', 'ajustes'];
-const clean = (v) => v.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+const loadSpotlight = () => import('./Spotlight');
+const Spotlight = lazy(loadSpotlight);
+const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
 
 // Durante un despliegue gradual puede seguir respondiendo el servidor anterior.
 async function summary() {
@@ -60,17 +62,19 @@ export function useWorkspace(screen, autos, offline) {
   return { ...view, data, refresh, error };
 }
 
-export function WorkspaceTools({ workspace, jump, reels, media }) {
+const shortcuts = [
+  ['publicar', 'Nueva publicación'], ['calendario', 'Nuevo evento'], ['networking', 'Nuevo contacto'],
+  ['sellos', 'Nuevo sello'], ['descargas', 'Nueva página de descarga'], ['dms', 'Configurar reel'],
+];
+
+export function WorkspaceTools({ workspace, jump, reels, media, busy }) {
   const [panel, setPanel] = useState('');
-  const [q, setQ] = useState('');
-  const [read, setRead] = usePreference('read', []);
-  const [muted, setMuted] = usePreference('muted', []);
+  const [history, setHistory] = usePreference('search.history', []);
   const [theme, setTheme] = usePreference('theme', 'auto');
-  const [filter, setFilter] = usePreference('notifications.filter', 'all');
   const [posts, setPosts] = useState([]);
   const [cursor, setCursor] = useState('');
   const [loading, setLoading] = useState(false);
-  const [limit, setLimit] = useState(80);
+  const [postError, setPostError] = useState('');
   async function more(after) {
     setLoading(true);
     try {
@@ -81,12 +85,7 @@ export function WorkspaceTools({ workspace, jump, reels, media }) {
     } catch { setPostError('No se pudieron consultar las publicaciones de Instagram.'); }
     finally { setLoading(false); }
   }
-  const [postError, setPostError] = useState('');
-  const { alerts, search, refresh, error } = workspace;
-  const notices = alerts.filter((n) => !muted.includes(n.screen));
-  const unread = notices.filter((n) => !read.includes(n.key));
-  const mark = (items) => setRead((prev) => [...new Set([...items.map((n) => n.key), ...prev])].slice(0, 2000));
-  const toggle = (set, key) => set((prev) => prev.includes(key) ? prev.filter((x) => x !== key) : [...prev, key]);
+  const { refresh } = workspace;
 
   useEffect(() => {
     const change = () => applyTheme(theme);
@@ -99,79 +98,59 @@ export function WorkspaceTools({ workspace, jump, reels, media }) {
     const key = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        if (!document.querySelector('[role="dialog"]')) setPanel('search');
+        if (!document.querySelector('[role="dialog"]:not([data-notifications]), [role="alertdialog"]')) setPanel('search');
       }
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, []);
   useEffect(() => {
-    setQ('');
     if (panel) refresh();
     if (panel === 'search' && !posts.length) {
       more('');
     }
   }, [panel]);
-  const known = panel !== 'search' ? new Map() : new Map([...Object.values(reels).map((r) => r.media), ...media, ...posts].filter(Boolean).map((p) => [p.id, p]));
-  const terms = clean(q.trim().replace(/^@/, '')).split(/\s+/);
-  const results = panel !== 'search' ? [] : [...search, ...[...known.values()].map((p) => ({ title: p.caption || 'Publicación ' + p.id, detail: 'Instagram · ' + p.id, screen: 'dms', target: { id: p.id, media: p } }))]
-    .filter((r) => terms.every((t) => clean([SCREENS[r.screen], r.title, r.detail].join(' ')).includes(t)));
   function open(item) {
     if (!item) return;
-    if (item.key) mark([item]);
     setPanel('');
     jump(item);
   }
   const ThemeIcon = theme === 'dark' ? Moon : theme === 'light' ? Sun : Monitor;
-  const items = panel === 'search' ? results.slice(0, limit) : filter === 'all' ? notices : unread;
   return <div className="flex items-center gap-1">
-    <Button variant="outline" size="sm" aria-label="Buscar en FlashReply" onClick={() => setPanel('search')}><Search /><span className="hidden lg:inline">Buscar</span><kbd className="hidden text-xs text-muted-foreground xl:inline">⌘ K</kbd></Button>
-    <Button variant="ghost" size="icon-sm" aria-label={'Notificaciones · ' + unread.length + ' sin leer'} className="relative" onClick={() => setPanel('alerts')}><Bell />
-      {!!unread.length && <span className="absolute -top-1 -right-1 rounded-full bg-primary px-1 text-[10px] text-primary-foreground">{unread.length}</span>}
-    </Button>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button size="icon-sm" aria-label="Acciones rápidas" title="Acciones rápidas"><Plus /></Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" sideOffset={8} collisionPadding={10} className="w-60 rounded-xl p-1.5">
+        {shortcuts.map(([screen, title]) => {
+          const Icon = ICONS[screen];
+          return <DropdownMenuItem key={screen} className="min-h-10 gap-3 rounded-md"
+            disabled={screen === 'dms' && busy} onSelect={() => open({ screen, target: { create: true } })}>
+            <Icon />{title}
+          </DropdownMenuItem>;
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+    <Dialog.Root open={panel === 'search'} onOpenChange={(v) => setPanel(v ? 'search' : '')}>
+      <Dialog.Trigger asChild>
+        <Button variant="outline" size="sm" aria-label="Buscar en FlashReply" aria-keyshortcuts="Meta+k Control+k"
+          onPointerEnter={loadSpotlight} onFocus={loadSpotlight}>
+          <Search /><span className="hidden lg:inline">Buscar</span>
+          <kbd className="hidden text-xs text-muted-foreground xl:inline">{shortcut}</kbd>
+        </Button>
+      </Dialog.Trigger>
+      {panel === 'search' && <Suspense fallback={null}>
+        <Spotlight workspace={workspace} reels={reels} media={media} posts={posts} history={history} setHistory={setHistory}
+          onNavigate={open} loading={loading} postError={postError} cursor={cursor} more={more} />
+      </Suspense>}
+    </Dialog.Root>
+    <Notifications workspace={workspace} open={panel === 'alerts'} onNavigate={open}
+      onOpenChange={(v) => setPanel((prev) => v ? 'alerts' : prev === 'alerts' ? '' : prev)} />
     <label className="relative grid size-8 place-items-center rounded-md hover:bg-muted focus-within:ring-2" title="Apariencia">
       <ThemeIcon className="size-4" />
       <select className="absolute inset-0 w-full cursor-pointer opacity-0" aria-label="Apariencia" value={theme} onChange={(e) => setTheme(e.target.value)}>
         <option value="auto">Sistema</option><option value="light">Claro</option><option value="dark">Oscuro</option>
       </select>
     </label>
-    <Sheet open={!!panel} onOpenChange={(v) => { if (!v) setPanel(''); }}>
-      <SheetContent className="w-full gap-3 overflow-y-auto p-5 sm:max-w-lg">
-        <SheetHeader className="p-0">
-          <SheetTitle>{panel === 'search' ? 'Buscar en FlashReply' : 'Notificaciones'}</SheetTitle>
-          <SheetDescription>{panel === 'search' ? 'Secciones, contactos, eventos, publicaciones recientes y descargas' : 'Avisos dentro de la app · Se actualizan cada minuto'}</SheetDescription>
-        </SheetHeader>
-        {panel === 'search' ? <>
-          <Input autoFocus type="search" placeholder="Buscar por nombre o texto…" aria-label="Buscar en todo" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') open(results[0]); }} />
-          {postError && <p className="text-sm text-muted-foreground">{postError}</p>}
-        </> : <>
-          <div className="flex flex-wrap gap-1">
-            {['all', 'new'].map((v) => <Button key={v} size="sm" variant={filter === v ? 'secondary' : 'ghost'} onClick={() => setFilter(v)}>{v === 'all' ? 'Todas' : 'Sin leer (' + unread.length + ')'}</Button>)}
-            <Button size="sm" variant="ghost" disabled={!unread.length} onClick={() => mark(unread)}>Leer todas</Button>
-            <Button size="icon-sm" aria-label="Actualizar avisos" variant="ghost" onClick={refresh}><RefreshCw /></Button>
-          </div>
-          <details className="text-sm"><summary>Elegir avisos</summary>
-            {categories.map((id) => <label key={id} className="mt-2 flex gap-2"><input type="checkbox" checked={!muted.includes(id)} onChange={() => toggle(setMuted, id)} />{SCREENS[id]}</label>)}
-          </details>
-        </>}
-        {error && <p className="text-sm text-destructive">{error}</p>}
-        <div className="divide-y">
-          {!items.length && <p className="py-6 text-sm text-muted-foreground">{panel === 'search' ? 'Sin resultados' : 'Sin avisos pendientes'}</p>}
-          {items.map((item, i) => <div key={item.key || i} className="flex items-center gap-2">
-            <button className="grid min-w-0 flex-1 gap-1 rounded-md px-2 py-3 text-left text-sm hover:bg-muted" onClick={() => open(item)}>
-              <span className="truncate text-xs text-muted-foreground">{SCREENS[item.screen]}{item.detail && ' · ' + item.detail}</span>
-              <span className="line-clamp-2 wrap-anywhere">{item.title}</span>
-            </button>
-            {item.key && <Button variant="ghost" size="icon-sm" aria-label={read.includes(item.key) ? 'Marcar sin leer' : 'Marcar como leída'} onClick={() => toggle(setRead, item.key)}>
-              {read.includes(item.key) ? <Check /> : <span className="size-2 rounded-full bg-primary" />}
-            </Button>}
-          </div>)}
-        </div>
-        {panel === 'search' && results.length > limit && <Button variant="outline" onClick={() => setLimit(limit + 80)}>Ver más resultados</Button>}
-        {panel === 'search' && (loading || cursor || postError) && <Button variant="outline" disabled={loading} onClick={() => more(cursor)}>
-          {loading ? 'Consultando Instagram…' : 'Buscar en más publicaciones de Instagram'}
-        </Button>}
-      </SheetContent>
-    </Sheet>
   </div>;
 }

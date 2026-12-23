@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   House, MessageCircle, MessagesSquare, Aperture, SquarePlus, Send, CalendarClock, CalendarDays, Repeat, Download,
-  ChartColumn, TrendingUp, LayoutList, Users, Heart, Settings, ChevronRight, ContactRound,
+  ChartColumn, TrendingUp, LayoutList, Users, Heart, Settings, ChevronRight, ContactRound, Disc3,
 } from 'lucide-react';
 import { SCREENS, GROUPS, groupOf, parseClosedGroups, toggleGroup, isGroupOpen } from './nav.js';
 import { AUTHOR } from './Brand.jsx';
@@ -16,6 +16,7 @@ import {
 export const ICONS = {
   calendario: CalendarDays,
   networking: ContactRound,
+  sellos: Disc3,
   inicio: House, responder: MessageCircle, crear: SquarePlus, medir: ChartColumn, ajustes: Settings,
   dms: MessagesSquare, historias: Aperture, publicar: Send, programadas: CalendarClock, resubir: Repeat, descargas: Download,
   cuenta: TrendingUp, publicaciones: LayoutList, comparar: Users, fans: Heart,
@@ -162,7 +163,7 @@ export function SubNav({ screen, go }) {
   const group = groupOf(screen);
   if (!group) return null;
   return (
-    <nav ref={nav} aria-label={group.label} className="-mx-4 mt-1 mb-2 flex gap-1.5 overflow-x-auto px-4 pb-1.5 [scrollbar-width:none] md:hidden">
+    <nav ref={nav} aria-label={group.label} className="workspace-subnav -mx-4 mt-1 mb-2 flex gap-1.5 overflow-x-auto px-4 pb-2 md:hidden">
       {group.screens.map((id) => (
         <Button
           key={id}

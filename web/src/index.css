@@ -164,6 +164,80 @@
 .workspace [data-slot="select-value"] { display: block; overflow: hidden; text-overflow: ellipsis; }
 .workspace .page-section [data-slot="card-description"] { max-width: 75ch; }
 
+/* Jerarquía y controles comunes a las vistas del músico. */
+.workspace-header {
+  padding-bottom: 1rem;
+  margin-bottom: .5rem;
+  border-bottom: 1px solid var(--color-border);
+}
+.workspace-header h1 {
+  font-size: clamp(1.375rem, 1.1rem + .5vw, 1.75rem);
+  line-height: 1.25;
+  letter-spacing: -.035em;
+  text-wrap: balance;
+}
+.workspace-tools { min-width: 0; }
+.workspace .page-section [data-slot="card-title"],
+.workspace [data-slot="empty-title"],
+[data-slot="sheet-title"] { font-size: 1.125rem; font-weight: 600; letter-spacing: -.02em; }
+.workspace [data-slot="card-description"],
+[data-slot="sheet-description"] { line-height: 1.5; }
+.workspace [data-slot="card-content"],
+.workspace [data-slot="table-container"],
+.workspace [data-slot="card-header"],
+.workspace [data-slot="tabs-content"],
+.workspace fieldset { min-width: 0; }
+.workspace [data-slot="empty"] {
+  border: 1px dashed var(--color-input);
+  border-radius: .875rem;
+  background-color: color-mix(in srgb, var(--color-muted) 34%, transparent);
+  gap: 1.25rem;
+}
+.workspace [data-slot="empty-icon"] { color: var(--color-sidebar-accent-foreground); background: var(--color-sidebar-accent); }
+.workspace [data-slot="table-container"] { border-radius: .625rem; scrollbar-width: thin; }
+.workspace [data-slot="table-head"] { height: 2.5rem; font-weight: 500; font-size: .8125rem; }
+.workspace [data-slot="table-cell"] { vertical-align: middle; font-variant-numeric: tabular-nums; }
+.workspace [data-slot="table-row"] > :first-child { padding-left: .875rem; }
+.workspace [data-slot="table-row"] > :last-child { padding-right: .875rem; }
+.workspace [data-slot="table-row"]:focus-within { background: var(--color-muted); }
+:is(.workspace,[data-slot="sheet-content"]) input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--color-primary);
+}
+[data-slot="sheet-header"] { padding-right: 3rem; }
+[data-slot="sheet-content"] { max-height: 100dvh; }
+[data-slot="sheet-content"] :is(input,textarea,select) { min-width: 0; max-width: 100%; }
+:is(.workspace,[data-slot="sheet-content"]) [data-slot="label"] { line-height: 1.35; }
+:is(.workspace,[data-slot="sheet-content"]) button:not([data-slot]):focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+
+@media (max-width: 767px) {
+  .workspace { padding-top: 1rem; padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
+  .workspace-header { padding-bottom: .875rem; gap: .75rem; }
+  .workspace-header h1 { font-size: 1.25rem; }
+  .workspace-tools { margin-left: auto; justify-content: flex-end; }
+  .workspace-tools > div > :is(button,label) { width: 2.25rem; height: 2.25rem; padding: 0; }
+  .workspace-subnav { scrollbar-width: thin; scrollbar-color: var(--color-input) transparent; scroll-padding-inline: 1rem; }
+  .workspace-subnav [aria-current] { color: var(--color-sidebar-accent-foreground); background: var(--color-sidebar-accent); }
+  .workspace-subnav button { min-height: 2.25rem; }
+  .workspace .page-section { gap: 1rem; }
+  .workspace .page-section + .page-section { padding-top: 1.25rem; }
+  .workspace [data-slot="tabs-list"] { max-width: 100%; overflow-x: auto; justify-content: flex-start; scrollbar-width: thin; }
+  .workspace [data-slot="tabs-list"][data-variant="line"] { gap: 1rem; }
+  .workspace [data-slot="card-footer"] { flex-wrap: wrap; }
+  .workspace [data-slot="table-cell"] { padding-block: .875rem; }
+  :is(.workspace,[data-slot="sheet-content"]) :is(input,select,textarea) { font-size: 1rem; }
+  [data-slot="sheet-content"] { padding-bottom: max(.75rem, env(safe-area-inset-bottom)); }
+  [data-slot="sheet-content"] [data-slot="sheet-header"] { padding-top: 1rem; }
+  [data-slot="dropdown-menu-item"] { min-height: 2.5rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="skeleton"] { animation: none; }
+}
+
 #reels [data-slot="table-head"] {
   height: 2.5rem;
   font-size: .8125rem;

@@ -8,6 +8,19 @@ process.env.DATA_DIR = await mkdtemp(join(tmpdir(), 'flashreply-contacts-'));
 process.env.MOCK_META = '1';
 const { contacts, followUps } = await import('../src/contacts.js');
 
+test('un sello comparte ficha, requisitos y seguimiento con Networking', async () => {
+  const item = { name: 'Sello QA', role: 'Sello', arContact: 'Andrea', demoPolicy: 'Acepta demos',
+    requirements: 'Enlace privado', demoUrl: 'https://example.org/demos', followUp: '2026-12-24' };
+  const saved = await contacts.save(item);
+  assert.equal(saved.requirements, item.requirements);
+  assert.equal(saved.arContact, item.arContact);
+  assert.equal(saved.demoUrl, item.demoUrl);
+  assert.equal((await followUps())[0].isLabel, true);
+  await assert.rejects(contacts.save({ ...saved, demoUrl: 'javascript:alert(1)' }, saved.id), { status: 400 });
+  await assert.rejects(contacts.save({ ...saved, demoPolicy: 'Otra' }, saved.id), { status: 400 });
+  await contacts.remove(saved.id, saved.version);
+});
+
 test('permite alias repetidos, evita duplicados de Instagram aun con altas simultáneas', async () => {
   const attempts = await Promise.allSettled([
     contacts.save({ name: 'Sofía', instagram: 'https://www.instagram.com/DJ.Sofi/?igsh=a' }),

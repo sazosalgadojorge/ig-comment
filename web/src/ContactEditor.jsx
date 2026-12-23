@@ -7,7 +7,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useConfirm } from '@/components/confirm';
 import { ErrorAlert } from '@/components/notice';
-import { limits, roles, stages } from '../../server/src/contactFields.js';
+import { limits, roles, stages, demoPolicies } from '../../server/src/contactFields.js';
 import { api } from './api.js';
 import LocationFields from './LocationFields';
 
@@ -23,8 +23,9 @@ export function Options({ label, options, value, onChange, all }) {
   );
 }
 
-export default function ContactEditor({ today, contact, onClose, onChange }) {
+export default function ContactEditor({ today, contact, onClose, onChange, labelsOnly }) {
   const [draft, setDraft] = useState({ role: roles[0], stage: stages[0], ...contact });
+  const label = draft.role === 'Sello';
   const entries = draft.conversations || [];
   const changeEntry = (i, patch) => set('conversations', entries.map((entry, index) => index === i ? { ...entry, ...patch } : entry));
   const [busy, setBusy] = useState(false);
@@ -41,7 +42,9 @@ export default function ContactEditor({ today, contact, onClose, onChange }) {
   async function submit(remove) {
     if (busy) return;
     if (remove && !await confirm({
-      title: '¿Eliminar a ' + contact.name + '?', description: 'Se borrarán su ficha y el seguimiento del calendario.',
+      title: '¿Eliminar a ' + contact.name + '?', description: contact.role === 'Sello'
+        ? 'Se eliminará el sello de Networking y Sellos discográficos, junto con su seguimiento del calendario.'
+        : 'Se borrarán su ficha y el seguimiento del calendario.',
       confirmLabel: 'Eliminar', destructive: true,
     })) return;
     setBusy(true);
@@ -63,27 +66,37 @@ export default function ContactEditor({ today, contact, onClose, onChange }) {
     <Sheet open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <SheetContent className="w-full gap-0 sm:max-w-xl">
         <SheetHeader className="border-b px-6">
-          <SheetTitle>{contact.id ? 'Editar contacto' : 'Nuevo contacto'}</SheetTitle>
-          <SheetDescription>Solo necesitas el nombre o alias. Puedes completar el resto después.</SheetDescription>
+          <SheetTitle>{contact.id ? 'Editar' : 'Nuevo'} {label ? 'sello' : 'contacto'}</SheetTitle>
+          <SheetDescription>{label ? 'Solo necesitas el nombre. Esta ficha también se guarda en Networking.' : 'Solo necesitas el nombre o alias. Puedes completar el resto después.'}</SheetDescription>
         </SheetHeader>
         <form className="flex min-h-0 flex-1 flex-col" onSubmit={(e) => { e.preventDefault(); submit(false); }}>
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
             <fieldset disabled={busy} className="grid min-w-0 gap-5 text-sm font-medium">
               <label className="flex items-center gap-2"><input type="checkbox" checked={!!draft.favorite} onChange={(e) => set('favorite', e.target.checked)} />★ Favorito</label>
-              {input('name', 'Nombre o alias', 'Nombre artístico o profesional')}
-              {input('tags', 'Etiquetas', 'Remix, gira, demo enviada')}
-              {input('photo', 'Foto (URL pública)', 'https://…', 'url')}
+              {label ? input('name', 'Nombre del sello', 'Ej. Estudio Norte Records') : input('name', 'Nombre o alias', 'Nombre artístico o profesional')}
               <div className="grid gap-4 sm:grid-cols-2">
-                <div className="grid gap-2">Rol<Options label="Rol" options={roles} value={draft.role} onChange={(v) => set('role', v)} /></div>
+                {!labelsOnly && <div className="grid gap-2">Rol<Options label="Rol" options={roles} value={draft.role} onChange={(v) => set('role', v)} /></div>}
                 {input('genre', 'Géneros musicales', 'House, reggaetón…')}
+                {label && input('arContact', 'Contacto de A&R', 'Nombre de la persona')}
                 <LocationFields country={draft.country} city={draft.city}
                   onChange={(country, city) => setDraft((old) => ({ ...old, country, city }))} />
-                {input('company', 'Sello o empresa')}
-                {input('instagram', 'Instagram', '@usuario o enlace')}
                 {input('email', 'Correo', 'contacto@ejemplo.com', 'email')}
+                {input('instagram', 'Instagram', '@usuario o enlace')}
+                {input('company', label ? 'Grupo o distribuidora' : 'Sello o empresa')}
                 {input('phone', 'Teléfono o WhatsApp', '+56…', 'tel')}
               </div>
+              {label && <section className="grid gap-4 border-y py-5">
+                <div className="grid gap-2">Recepción de demos
+                  <Options label="Recepción de demos" options={demoPolicies} value={draft.demoPolicy || demoPolicies[0]} onChange={(v) => set('demoPolicy', v)} />
+                </div>
+                {input('demoUrl', 'Enlace para enviar demos', 'https://…', 'url')}
+                <label className="grid gap-2">Requisitos del sello
+                  <Textarea rows={3} placeholder="Formato, cantidad de temas, enlaces privados y plazos…" {...field('requirements')} />
+                </label>
+              </section>}
               {input('link', 'Enlace musical o web', 'https://…', 'url')}
+              {input('photo', label ? 'Logo (URL pública)' : 'Foto (URL pública)', 'https://…', 'url')}
+              {input('tags', 'Etiquetas', 'Remix, gira, demo enviada')}
               <div className="grid gap-4 border-t pt-5">
                 <div className="grid gap-2">Estado<Options label="Estado" options={stages} value={draft.stage} onChange={(v) => set('stage', v)} /></div>
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -110,7 +123,7 @@ export default function ContactEditor({ today, contact, onClose, onChange }) {
           <div className="grid gap-3 border-t p-4">
             <ErrorAlert>{error}</ErrorAlert>
             <div className="flex flex-wrap items-center justify-end gap-2">
-              {contact.id && <Button type="button" variant="ghost" disabled={busy} className="mr-auto text-destructive" size="icon" aria-label="Eliminar contacto" onClick={() => submit(true)}><Trash2 /></Button>}
+              {contact.id && <Button type="button" variant="ghost" disabled={busy} className="mr-auto text-destructive" size="icon" aria-label={label ? 'Eliminar sello' : 'Eliminar contacto'} onClick={() => submit(true)}><Trash2 /></Button>}
               <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancelar</Button>
               <Button type="submit" disabled={busy}>{busy ? 'Guardando…' : 'Guardar'}</Button>
             </div>

@@ -218,6 +218,18 @@ export async function deleteGate(id) {
   await dropFile(removed.file, removed.fileStore, gates);
 }
 
+// Fecha del último centenar de descargas, independiente de la edición de la página.
+export function downloadMilestone(gate) {
+  const total = gate.stats.downloads;
+  if (total < 100) return null;
+  let after = total % 100;
+  for (const day of Object.keys(gate.daily || {}).sort().reverse()) {
+    after -= gate.daily[day].downloads || 0;
+    if (after < 0) return day;
+  }
+  return gate.createdAt;
+}
+
 export async function countStat(id, key) {
   if (!STAT_KEYS.includes(key)) return;
   const g = (await load()).find((x) => x.id === id);

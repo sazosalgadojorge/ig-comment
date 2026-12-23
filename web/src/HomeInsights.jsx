@@ -5,6 +5,7 @@ import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '@
 import { cn } from '@/lib/utils';
 import { api } from './api';
 import { weekStrip, measureHint, reachBreakdown, fmtNum } from './homeData';
+import { InsightsSkeleton } from './HomeSkeletons';
 import { usePreference } from './preferences';
 
 const icons = { follows: UserPlus, reach: Radio, profileViews: Eye };
@@ -91,7 +92,7 @@ export default function HomeInsights({ go }) {
   ].map((s) => ({ ...s, points: (s.points || []).filter((p) => Number.isFinite(p.value)) })).filter((s) => s.points.length);
   const breakdown = reachBreakdown(insights?.reach);
   const hint = !breakdown && measureHint(insights);
-  return <section className="home-panel insights" aria-labelledby="ig-performance">
+  return <section className="home-panel insights" aria-busy={!insights && !error} aria-labelledby="ig-performance">
     <div className="home-heading">
       <h2 id="ig-performance">Instagram</h2>
       <div className="flex items-center gap-1 sm:gap-3">
@@ -102,13 +103,13 @@ export default function HomeInsights({ go }) {
         <Button size="sm" variant="ghost" aria-label="Ver métricas" className="px-1! text-muted-foreground" onClick={() => go('cuenta')}><span className="hidden sm:inline">Ver métricas</span><ArrowUpRight /></Button>
       </div>
     </div>
-    {error || insights?.missingPermission ? <p className="text-sm text-muted-foreground">{error || 'Falta el permiso de métricas. Revisa la conexión en Tu cuenta.'}</p> : <>
+    {!insights && !error ? <InsightsSkeleton /> : error || insights?.missingPermission ? <p className="text-sm text-muted-foreground">{error || 'Falta el permiso de métricas. Revisa la conexión en Tu cuenta.'}</p> : <>
       <dl className="grid grid-cols-3 divide-x border-b pb-5 2xl:pb-7">
         {weekStrip(insights).map((s) => {
           const Icon = icons[s.key];
           return <div key={s.key} title={s.error || undefined} className="flex min-w-0 flex-col justify-between gap-2 px-2 first:pl-0 last:pr-0 sm:px-5 2xl:px-8">
             <dt className="flex items-center gap-2 text-xs text-muted-foreground sm:text-sm"><Icon className="hidden size-4 shrink-0 sm:block" />{s.label}</dt>
-            <dd className="text-xl font-semibold tracking-tight tabular-nums sm:text-3xl 2xl:text-4xl">{insights ? s.text : '…'}</dd>
+            <dd className="text-xl font-semibold tracking-tight tabular-nums sm:text-3xl 2xl:text-4xl">{s.text}</dd>
           </div>;
         })}
       </dl>

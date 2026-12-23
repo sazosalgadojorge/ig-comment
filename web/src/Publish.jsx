@@ -450,19 +450,16 @@ function Composer({ me, info, onCreated, onAction, actionBusy }) {
             )}
 
             {kind === 'reel' && (
-              <details>
-                <summary className="text-sm font-medium">Portada y visibilidad en el feed</summary>
-                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
                 <div className="flex items-center gap-3">
                   <Switch id="pub-feed" checked={shareToFeed} onCheckedChange={setShareToFeed} />
                   <Label htmlFor="pub-feed">Mostrar también en tu feed</Label>
                 </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="pub-thumb">Portada en el segundo (opcional)</Label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Label htmlFor="pub-thumb">Segundo de portada (opcional)</Label>
                   <Input id="pub-thumb" type="number" min="0" step="0.5" className="w-24" value={thumbSec} placeholder="0" onChange={(e) => setThumbSec(e.target.value)} />
                 </div>
-                </div>
-              </details>
+              </div>
             )}
 
             <div className="grid gap-3 border-t pt-5">
@@ -530,7 +527,7 @@ function PostsTable({ posts, tz, onAction, busy, name, target }) {
   const cols = useColumns(name, [null, 'Estado', 'Cuándo']);
   const [sort, setSort] = usePreference(name + '.sort', 'default');
   const ordered = [...posts];
-  if (sort === 'caption') ordered.sort((a, b) => a.caption.localeCompare(b.caption, 'es'));
+  if (sort === 'caption') ordered.sort((a, b) => (a.caption || '').localeCompare(b.caption || '', 'es'));
   if (sort === 'reverse') ordered.reverse();
   return (<>
     <div className="my-1 flex justify-end"><Views name={name} control={cols.control}>
@@ -542,33 +539,34 @@ function PostsTable({ posts, tz, onAction, busy, name, target }) {
       <TableHeader>
         <TableRow>
           <TableHead>Publicación</TableHead>
-          <TableHead>Estado</TableHead>
-          <TableHead className="hidden md:table-cell">Cuándo</TableHead>
+          <TableHead className="hidden sm:table-cell">Estado</TableHead>
+          <TableHead className="hidden lg:table-cell">Cuándo</TableHead>
           <TableHead className="text-right"><span className="sr-only">Acciones</span></TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
         {ordered.map((p) => {
           const first = p.items?.[0];
+          const state = <Badge variant={p.status === 'failed' || p.status === 'missed' ? 'destructive' : p.status === 'published' ? 'default' : p.status === 'canceled' ? 'outline' : 'secondary'}>{STATUS[p.status] || p.status}</Badge>;
           const whenText = p.status === 'scheduled' ? `${fmtWhen(p.scheduledAt, tz)} · ${fromNow(p.scheduledAt)}` : fmtWhen(p.doneAt || p.scheduledAt, tz);
           return (
             <TableRow key={p.id} id={"post-" + p.id} className={target?.id === p.id ? "bg-sidebar-accent" : ""}>
-              <TableCell className="max-w-0 w-full">
+              <TableCell className="max-w-0 w-full whitespace-normal wrap-anywhere">
                 <div className="flex items-center gap-3">
                   {first ? <Thumb item={p.status === 'published' || p.status === 'canceled' ? { type: p.thumb ? 'image' : first.type, url: p.thumb || first.url } : first} /> : <div className="size-12 shrink-0 rounded-md bg-muted" />}
                   <div className="min-w-0">
                     <div className="truncate font-medium">{p.caption ? p.caption.replace(/\s*\n+\s*/g, ' · ') : p.kind === 'story' ? 'Historia (sin texto)' : 'Sin descripción'}</div>
-                    <div className="text-xs text-muted-foreground">{NETWORK_LABEL[netOf(p)]} · {KIND_LABEL[p.kind]}{p.kind === 'carousel' ? ` · ${p.items.length}` : ''}<span className="md:hidden"> · {whenText}</span></div>
+                    <div className="text-xs text-muted-foreground">{NETWORK_LABEL[netOf(p)]} · {KIND_LABEL[p.kind]}{p.kind === 'carousel' ? ` · ${p.items.length}` : ''}</div>
+                    {!cols.control.hidden.includes('Cuándo') && <div className="text-xs text-muted-foreground lg:hidden">{whenText}</div>}
+                    {!cols.control.hidden.includes('Estado') && <div className="mt-1 sm:hidden">{state}</div>}
                     {p.status === 'publishing' && p.step && <div className="text-xs text-muted-foreground">{p.step}</div>}
                     <AutomationResult post={p} busy={busy} onAction={onAction} />
                     {p.error && <div className={cn('truncate text-xs', p.status === 'scheduled' ? 'text-muted-foreground' : 'text-destructive')} title={p.error}>{p.error}</div>}
                   </div>
                 </div>
               </TableCell>
-              <TableCell>
-                <Badge variant={p.status === 'failed' || p.status === 'missed' ? 'destructive' : p.status === 'published' ? 'default' : p.status === 'canceled' ? 'outline' : 'secondary'}>{STATUS[p.status] || p.status}</Badge>
-              </TableCell>
-              <TableCell className="hidden md:table-cell">{whenText}</TableCell>
+              <TableCell className="hidden sm:table-cell">{state}</TableCell>
+              <TableCell className="hidden lg:table-cell">{whenText}</TableCell>
               <TableCell className="text-right">
                 {(p.permalink || ['failed', 'missed', 'scheduled'].includes(p.status)) && (
                   <ActionsMenu label={`Acciones de ${p.caption || KIND_LABEL[p.kind]}`} disabled={busy}>
@@ -593,7 +591,7 @@ function PostsTable({ posts, tz, onAction, busy, name, target }) {
 }
 
 // part: 'new' (solo el formulario), 'scheduled' (programadas e historial) o nada (todo, como antes).
-export default function Publish({ me, part, onCreated, target }) {
+export default function Publish({ me, part, onCreated, target, go }) {
   const [info, setInfo] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -715,7 +713,13 @@ export default function Publish({ me, part, onCreated, target }) {
           <CardContent className="grid gap-4">
             <ErrorAlert>{error}</ErrorAlert>
             {info.scheduled.length === 0
-              ? <p className="m-0 text-sm text-muted-foreground">No tienes publicaciones programadas.</p>
+              ? <Empty className="border">
+                  <EmptyHeader>
+                    <EmptyTitle>Tu agenda de publicaciones está libre</EmptyTitle>
+                    <EmptyDescription>Prepara contenido y elige «Programar» para definir el día y la hora.</EmptyDescription>
+                  </EmptyHeader>
+                  {go && <Button onClick={() => go('publicar')}>Crear publicación</Button>}
+                </Empty>
               : <PostsTable name="scheduled" target={target} posts={info.scheduled} tz={info.timeZone} onAction={onAction} busy={busy} />}
           </CardContent>
         </Card>

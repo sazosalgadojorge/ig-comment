@@ -354,15 +354,15 @@ export default function Reposts({ part }) {
             <TabsTrigger value="schedule">Automática</TabsTrigger>
           </TabsList>
           {rules && (
-            <details className="mt-3 text-sm text-muted-foreground">
-              <summary>Requisitos para resubir un reel</summary>
-              <ul className="mt-2 list-disc space-y-1 pl-5">
-                <li>Máximo {rules.maxPerDay} resubidas cada 24 h, separadas por al menos {rules.minGapHours} h.</li>
+            <section className="mt-3 rounded-lg bg-muted/50 p-4 text-sm">
+              <h3 className="font-medium">Requisitos para resubir un reel</h3>
+              <ul className="mt-2 grid list-disc gap-x-8 gap-y-1 pl-4 text-muted-foreground lg:grid-cols-2">
+                <li>Máximo {rules.maxPerDay} resubidas en 24 h, con al menos {rules.minGapHours} h entre ellas.</li>
                 <li>El reel debe tener más de {rules.minAgeDays} días.</li>
-                <li>Un mismo reel se puede resubir hasta {rules.maxPerOriginal} veces, cada {rules.cooldownDays} días.</li>
-                <li>Usa una descripción distinta de la original y de las resubidas anteriores.</li>
+                <li>Hasta {rules.maxPerOriginal} resubidas por reel, una cada {rules.cooldownDays} días.</li>
+                <li>Usa una descripción distinta de todas las anteriores.</li>
               </ul>
-            </details>
+            </section>
           )}
           <TabsContent value="now" forceMount className="data-[state=inactive]:hidden">
             <Card className="page-section my-4">
@@ -437,10 +437,10 @@ export default function Reposts({ part }) {
                     </Notice>
                   ))}
                 {current?.status === 'running' && <Loading>Publicando…</Loading>}
-                <details className="text-sm text-muted-foreground">
-                  <summary>Disponibilidad del video y el audio</summary>
-                  <p className="mt-2">La música de la biblioteca de Instagram puede perderse. Si Meta no puede descargar el video, el servidor puede ofrecerlo temporalmente con PUBLIC_URL{data && (data.publicUrl ? ' (configurada)' : ' (sin configurar)')}.</p>
-                </details>
+                <p className="text-sm text-muted-foreground">
+                  La música de la biblioteca de Instagram puede perderse al resubir el reel. Si Meta no puede descargar el video,
+                  el servidor puede ofrecerlo temporalmente con PUBLIC_URL{data && (data.publicUrl ? ' (configurada)' : ' (sin configurar)')}.
+                </p>
               </CardContent>
             </Card>
           </TabsContent>

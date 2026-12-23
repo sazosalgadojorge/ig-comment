@@ -1,5 +1,5 @@
 import { recordStore } from './recordStore.js';
-import { limits, roles, stages } from './contactFields.js';
+import { limits, roles, stages, demoPolicies } from './contactFields.js';
 
 const error = (message, status = 400) => Object.assign(new Error(message), { status });
 
@@ -29,11 +29,14 @@ function validate(input, records, id) {
     .split(/[?#]/)[0].replace(/^@|\/$/g, '').toLowerCase();
   if (contact.instagram && !/^[a-z0-9._]{1,30}$/.test(contact.instagram)) throw error('Revisa el usuario de Instagram.');
   if (contact.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email)) throw error('Revisa el correo.');
-  if (contact.link) {
-    const url = URL.canParse(contact.link) && new URL(contact.link);
+  for (const field of ['link', 'demoUrl']) {
+    if (!contact[field]) continue;
+    const url = URL.canParse(contact[field]) && new URL(contact[field]);
     if (!url || !['https:', 'http:'].includes(url.protocol)) throw error('El enlace debe comenzar con https:// o http://');
-    contact.link = url.href;
+    contact[field] = url.href;
   }
+  contact.demoPolicy = input.demoPolicy ?? demoPolicies[0];
+  if (!demoPolicies.includes(contact.demoPolicy)) throw error('Revisa la recepción de demos.');
   if (contact.instagram && records.some((r) => r.id !== id && r.instagram === contact.instagram)) {
     throw error('Ya hay un contacto con ese Instagram. Busca @' + contact.instagram + ' para editarlo.', 409);
   }
@@ -54,7 +57,7 @@ export const contacts = recordStore('contacts', validate);
 // El calendario solo necesita la fecha y el nombre. Al reprogramar o borrar no quedan copias.
 export async function followUps() {
   return (await contacts.list()).filter((c) => c.followUp).map((c) => ({
-    id: 'contact-' + c.id, contactId: c.id, title: c.name, category: 'followUp',
+    id: 'contact-' + c.id, contactId: c.id, isLabel: c.role === 'Sello', title: c.name, category: 'followUp',
     start: c.followUp, end: c.followUp, allDay: true,
   }));
 }

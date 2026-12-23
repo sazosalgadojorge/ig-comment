@@ -13,19 +13,23 @@ import { roles, stages } from '../../server/src/contactFields.js';
 import { api } from './api.js';
 import { localTime } from './calendarData.js';
 import ContactEditor, { Options } from './ContactEditor.jsx';
+import Labels from './Labels.jsx';
 
 const clean = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const date = (day) => new Date(day).toLocaleDateString('es-CL', { dateStyle: 'medium', timeZone: 'UTC' });
 const due = (person, today) => person.followUp && person.followUp <= today;
 
-function exportContacts(contacts) {
+function exportContacts(contacts, labels = false) {
   const columns = {
     name: 'Nombre', role: 'Rol', genre: 'Géneros', company: 'Sello o empresa', city: 'Ciudad', country: 'País',
     instagram: 'Instagram', email: 'Correo', phone: 'Teléfono', link: 'Enlace', stage: 'Estado',
     lastContact: 'Último contacto', followUp: 'Próximo seguimiento', tags: 'Etiquetas', notes: 'Notas',
+    ...(labels || contacts.some((c) => c.role === 'Sello') ? {
+      arContact: 'Contacto de A&R', demoPolicy: 'Recepción de demos', demoUrl: 'Enlace para demos', requirements: 'Requisitos',
+    } : {}),
   };
   const lines = contacts.map((contact) => Object.keys(columns).map((key) => csvCell(contact[key])).join(','));
-  downloadCsv('\uFEFF' + [Object.values(columns).join(','), ...lines].join('\r\n') + '\r\n', 'networking');
+  downloadCsv('\uFEFF' + [Object.values(columns).join(','), ...lines].join('\r\n') + '\r\n', labels ? 'sellos' : 'networking');
 }
 
 const layout = 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-3 xl:grid-cols-[var(--contact-columns)]';
@@ -70,7 +74,7 @@ function ContactRow({ person, today, edit, visible }) {
   );
 }
 
-export default function Networking({ target }) {
+export default function Networking({ target, labelsOnly = false }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(null);
@@ -94,11 +98,12 @@ export default function Networking({ target }) {
       if (!active) return;
       setData(result);
       const id = target?.id || window.location.hash.split('/')[2];
-      if (id) {
-        const contact = result.contacts.find((c) => c.id === id);
+      if (target?.create) setEditing(labelsOnly ? { role: 'Sello' } : {});
+      else if (id) {
+        const contact = result.contacts.find((c) => c.id === id && (!labelsOnly || c.role === 'Sello'));
         if (contact) setEditing(contact);
         else setError('Este contacto ya no existe.');
-        window.history.replaceState(null, '', '#/networking');
+        window.history.replaceState(null, '', labelsOnly ? '#/sellos' : '#/networking');
       }
     }).catch((e) => {
       if (active) setError(e.message === 'Ruta no encontrada' ? 'El servidor aún no tiene la actualización de Networking.' : e.message);
@@ -106,7 +111,7 @@ export default function Networking({ target }) {
     return () => { active = false; };
   }, [refresh]);
 
-  if (!data && !error) return <Loading>Cargando contactos…</Loading>;
+  if (!data && !error) return <Loading>{labelsOnly ? 'Cargando sellos…' : 'Cargando contactos…'}</Loading>;
   if (!data) return <div className="grid justify-items-start gap-3"><ErrorAlert>{error}</ErrorAlert>
     <Button onClick={() => setRefresh(refresh + 1)}>Reintentar</Button></div>;
 
@@ -114,10 +119,10 @@ export default function Networking({ target }) {
   const contacts = data.contacts;
   const count = contacts.filter((c) => due(c, today)).length;
   const terms = clean(query.trim()).replace(/^@/, '').split(/\s+/);
-  const shown = contacts.filter((c) => {
+  const shown = labelsOnly ? [] : contacts.filter((c) => {
     if (producers) return !c.followUp && c.role === 'Productor' && c.stage === 'Por contactar';
     if ((favorites && !c.favorite) || (role !== 'all' && c.role !== role) || (stage !== 'all' && c.stage !== stage) || (pending && !due(c, today))) return false;
-    const text = clean([c.name, c.tags, c.role, c.genre, c.company, c.city, c.country, c.instagram, c.email, c.phone, c.notes].join(' '));
+    const text = clean([c.name, c.tags, c.role, c.genre, c.company, c.city, c.country, c.instagram, c.email, c.phone, c.notes, c.arContact].join(' '));
     return terms.every((term) => text.includes(term));
   }).sort((a, b) => (sort === 'name' ? 0 : sort === 'recent' ? (b.updatedAt || '').localeCompare(a.updatedAt || '') :
     (a.followUp || '9999').localeCompare(b.followUp || '9999')) || a.name.localeCompare(b.name, 'es'));
@@ -133,7 +138,7 @@ export default function Networking({ target }) {
     const next = contacts.filter((c) => c.id !== editing.id);
     if (saved) {
       next.push(saved);
-      if (!editing.id) clear();
+      if (!editing.id && !labelsOnly) clear();
     }
     setData({ ...data, contacts: next });
     setEditing(null);
@@ -148,7 +153,13 @@ export default function Networking({ target }) {
     } catch (e) { setError(e.message); }
   }
 
-  const add = <Button onClick={() => setEditing({})}><Plus />Nuevo contacto</Button>;
+  const editor = editing && <ContactEditor labelsOnly={labelsOnly} today={today} contact={editing} onClose={() => setEditing(null)} onChange={changed} />;
+  if (labelsOnly) return <>
+    <ErrorAlert>{error}</ErrorAlert>
+    <Labels labels={contacts.filter((c) => c.role === 'Sello')} today={today} edit={setEditing} download={(rows) => exportContacts(rows, true)} />
+    {editor}
+  </>;
+  const add = <Button className="max-sm:px-3" onClick={() => setEditing({})}><Plus />Nuevo contacto</Button>;
   return (
     <div className="grid min-w-0 gap-5 pt-2">
       <ErrorAlert>{error}</ErrorAlert>
@@ -164,10 +175,10 @@ export default function Networking({ target }) {
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-semibold">{contacts.length} {contacts.length === 1 ? 'contacto' : 'contactos'}</h2>
               <Button variant={pending ? 'secondary' : 'ghost'} size="sm" aria-pressed={pending} onClick={() => setPending(!pending)}>
-                <CalendarClock />Pendientes hasta hoy ({count})
+                <CalendarClock />Pendientes ({count})
               </Button>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -179,17 +190,17 @@ export default function Networking({ target }) {
                   <option value="followUp">Próximo seguimiento</option><option value="name">Nombre A–Z</option><option value="recent">Cambios recientes</option>
                 </select>
               </Views>
-              <Button variant="outline" onClick={() => exportContacts(shown)} disabled={!shown.length}><Download />Exportar CSV</Button>
+              <Button variant="outline" className="max-sm:px-2" onClick={() => exportContacts(shown)} disabled={!shown.length}><Download />Exportar CSV</Button>
               {add}
             </div>
           </div>
-          {producers ? <div className="flex flex-wrap items-center gap-2 text-sm">Productores sin seguimiento por contactar <Button size="sm" variant="outline" onClick={() => setProducers(false)}>Volver a mi vista</Button></div> : <div className="flex max-w-5xl flex-wrap gap-2">
-            <div className="relative min-w-0 flex-1 basis-72">
+          {producers ? <div className="flex flex-wrap items-center gap-2 text-sm">Productores sin seguimiento por contactar <Button size="sm" variant="outline" onClick={() => setProducers(false)}>Volver a mi vista</Button></div> : <div className="flex max-w-5xl flex-wrap gap-2 max-sm:grid max-sm:grid-cols-2 max-sm:[&_button]:w-full">
+            <div className="relative col-span-full min-w-0 flex-1 basis-72">
               <Search className="absolute top-2.5 left-3 size-4 text-muted-foreground" />
-              <Input type="search" className="pl-9" aria-label="Buscar contactos" placeholder="Buscar nombre, género, ciudad, notas…" value={query} onChange={(e) => setQuery(e.target.value)} />
+              <Input type="search" className="pl-9" aria-label="Buscar contactos" placeholder="Nombre, género, ciudad…" value={query} onChange={(e) => setQuery(e.target.value)} />
             </div>
-            <Options label="Filtrar por rol" options={roles} value={role} all="Todos los roles" onChange={setRole} />
-            <Options label="Filtrar por estado" options={stages} value={stage} all="Todos los estados" onChange={setStage} />
+            <Options label="Filtrar por rol" options={roles} value={role} all="Roles" onChange={setRole} />
+            <Options label="Filtrar por estado" options={stages} value={stage} all="Estados" onChange={setStage} />
           </div>}
           {!producers && (favorites || pending || query || role !== 'all' || stage !== 'all') && <div className="flex items-center gap-3 text-sm text-muted-foreground">
             {shown.length} de {contacts.length}<Button variant="link" size="sm" onClick={clear}>Limpiar filtros</Button>
@@ -217,7 +228,7 @@ export default function Networking({ target }) {
           </div>}
         </>
       )}
-      {editing && <ContactEditor today={today} contact={editing} onClose={() => setEditing(null)} onChange={changed} />}
+      {editor}
     </div>
   );
 }

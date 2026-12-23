@@ -61,9 +61,10 @@ export default function Calendar({ go, target }) {
     api.calendar().then((result) => {
       if (active) {
         const event = result.events.find((e) => e.id === target?.id);
-        if (target?.create && target.day) setEditing({ start: target.day, end: target.day, allDay: true, category: 'release' });
+        const start = target?.day || localTime(Date.now(), result.timeZone).slice(0, 10);
+        if (target?.create) setEditing({ start, end: start, allDay: true, category: 'release' });
         else if (event) setEditing(calendarItems([event], [], result.timeZone)[0]);
-        setSelected((day) => day || target?.day || localTime(Date.now(), result.timeZone).slice(0, 10));
+        setSelected((day) => day || start);
         setData(result);
       }
     }).catch((e) => { if (active) setError(e.message); });
@@ -107,7 +108,7 @@ export default function Calendar({ go, target }) {
   }
   function open(event) {
     if (event.contactId) {
-      window.location.hash = '/networking/' + event.contactId;
+      window.location.hash = (event.isLabel ? '/sellos/' : '/networking/') + event.contactId;
       return;
     }
     if (event.category === 'post') go('programadas');
@@ -174,7 +175,10 @@ export default function Calendar({ go, target }) {
     {data.followUps === null && <ErrorAlert>No se pudieron cargar los seguimientos de Networking.</ErrorAlert>}
     <ErrorAlert>{moveError}</ErrorAlert>
     {view === 2 ? <div className="grid gap-5">
-      {!groups.length && <p className="rounded-xl border border-dashed py-12 text-center text-sm text-muted-foreground">No hay eventos este mes{filter ? ' con este filtro' : ''}.</p>}
+      {!groups.length && <div className="grid justify-items-center gap-3 rounded-xl border border-dashed py-12 text-center text-sm text-muted-foreground">
+        <CalendarDays className="size-6" />No hay eventos este mes{filter ? ' con este filtro' : ''}.
+        <Button variant="outline" onClick={() => filter ? setFilter('') : create(selected)}>{filter ? 'Quitar filtro' : 'Agregar evento'}</Button>
+      </div>}
       {groups.map(({ day, events }) => <section key={day}>
         <h3 className="rounded-md bg-muted px-3 py-2 text-sm font-medium first-letter:uppercase">{format(day)}</h3>
         <Entries items={events} open={open} />
@@ -214,7 +218,7 @@ export default function Calendar({ go, target }) {
         </div>}
       </section>
     </div>}
-    <p className="text-xs text-muted-foreground">Zona horaria · {data.timeZone} · Arrastra una cita individual a otro día para moverla.</p>
+    <p className="text-xs text-muted-foreground">Zona horaria · {data.timeZone}{view !== 2 && <span className="hidden md:inline"> · Arrastra una cita individual a otro día para moverla.</span>}</p>
     {editing && <CalendarEditor event={editing} categories={categories} zone={data.timeZone} onClose={() => setEditing(null)} onChange={changed} />}
   </div>;
 }

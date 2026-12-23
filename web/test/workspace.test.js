@@ -18,7 +18,7 @@ test('avisos por fecha local, recordatorio de una serie, errores y múltiplos de
     events: [{ id: 'a', category: 'studio', repeat: 'weekly', start: '2026-12-16T02:50:00Z', end: '2026-12-16T03:50:00Z', reminder: '15', title: 'Ensayo' }],
     people: [{ id: 'b', name: 'DJ', followUp: '2026-12-22' }],
     scheduled: [], history: [{ id: 'c', status: 'failed', scheduledAt: '2026-12-22T14:00Z' }],
-    gates: [{ id: 'd', title: 'Remix', stats: { downloads: 103 } }], stories: [], sends: [],
+    gates: [{ id: 'd', title: 'Remix', stats: { downloads: 103 }, milestoneAt: '2026-12-21' }], stories: [], sends: [],
   };
   const result = workspaceData(data, [], false, Date.parse('2026-12-23T02:40:00Z'));
   assert.deepEqual(result.day.map((item) => item.title), ['Ensayo', 'DJ']);
@@ -33,4 +33,23 @@ test('avisos por fecha local, recordatorio de una serie, errores y múltiplos de
 test('una caída del resumen conserva alertas de conexión y automatizaciones', () => {
   const result = workspaceData(null, [{ status: 'error', mediaId: 'a' }], true);
   assert.deepEqual(result.alerts.map((n) => n.screen), ['ajustes', 'dms']);
+});
+
+test('la campana prioriza pendientes, limita a 20 y descarta actividad de más de 30 días', () => {
+  const now = Date.parse('2026-12-23T16:00Z');
+  const data = {
+    timeZone: 'America/Santiago', events: [], scheduled: [], history: [], gates: [], sends: [],
+    people: [{ id: 's', role: 'Sello', name: 'Norte', arContact: 'María', followUp: '2026-10-01', updatedAt: '2026-12-22' }],
+    stories: [{ id: 'old', at: '2026-11-21', status: 'failed' }],
+  };
+  const first = workspaceData(data, [], false, now);
+  assert.deepEqual(first.alerts.map((n) => n.screen), ['sellos']);
+  assert.equal(first.activity[0].screen, 'sellos');
+  assert.match(first.search.find((item) => item.title === 'Norte').detail, /María/);
+  data.stories = Array.from({ length: 25 }, (_, i) => ({ id: i, at: new Date(now - (25 - i) * 60000).toISOString(), status: 'failed' }));
+  const { alerts } = workspaceData(data, [], false, now);
+  assert.equal(alerts.length, 20);
+  assert.equal(alerts[0].screen, 'sellos');
+  assert.equal(alerts[1].key, 'story24failed');
+  assert.equal(alerts.at(-1).key, 'story6failed');
 });

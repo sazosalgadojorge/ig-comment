@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Sheet, SheetHeader, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { usePreference } from './preferences';
 
-export const selectClass = 'max-w-full min-w-0 rounded-md border bg-card px-2 py-1.5 text-sm';
+export const selectClass = 'h-9 max-w-full min-w-0 rounded-md border border-input bg-transparent px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40 dark:bg-input/30';
 
 export function useColumns(name, labels) {
   const [hidden, setHidden] = usePreference(name + '.hidden', []);

@@ -66,28 +66,37 @@ export function Library({ network, draft, items, busy, restore, pick }) {
   }
   return <div className="grid min-w-0 gap-3">
     {dialog}
-    <fieldset disabled={busy || saving} className="flex min-w-0 flex-wrap items-center gap-2">
-      <Button size="sm" type="button" variant="outline" disabled={!draft.caption && !items.length} onClick={save}>Guardar borrador</Button>
-      {network === 'instagram' && draft.kind !== 'story' && (draft.kind !== 'reel' || draft.shareToFeed) && items[0] && <Button type="button" size="sm" variant="outline" onClick={() => setFeed(!feed)}>{feed ? 'Ocultar feed' : 'Vista previa del feed'}</Button>}
-      <details className="min-w-0 flex-1 basis-64 text-sm">
-        <summary>Mis borradores ({drafts.length}) · Biblioteca ({assets.length})</summary>
-        <div className="mt-2 grid gap-2 rounded-md border p-3">
-          <p className="text-xs text-muted-foreground">Solo en este navegador. Al abrir un borrador se vuelven a subir sus archivos para revisión.</p>
-          <label className="cursor-pointer font-medium text-primary">Añadir archivos a la biblioteca
+    <fieldset disabled={busy || saving} className="grid min-w-0 gap-2 border-b pb-4 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" type="button" variant="outline" disabled={!draft.caption && !items.length} onClick={save}>Guardar borrador</Button>
+        <Button size="sm" variant="outline" asChild>
+          <label className="cursor-pointer focus-within:ring-2 focus-within:ring-ring has-disabled:pointer-events-none has-disabled:opacity-50">
+            Añadir a la biblioteca
             <input className="sr-only" type="file" multiple accept={network === 'tiktok' ? 'video/*' : 'image/*,video/*'} onChange={(e) => {
               const files = [...e.target.files];
               e.target.value = '';
               run(async () => { for (const file of files) await library('add', { file }); });
             }} />
           </label>
-          {[...drafts, ...assets].map((d) => <div key={d.id} className="flex min-w-0 items-center gap-2">
-            <button type="button" className="min-w-0 flex-1 truncate text-left hover:underline" onClick={() => d.file ? pick(d.file) : resume(d)}>
-              {d.file ? '+ ' + d.file.name : new Date(d.date).toLocaleString('es-CL') + ' · ' + (d.draft.caption || d.draft.kind)}
-            </button>
-            <Button size="xs" variant="ghost" type="button" onClick={() => remove(d)}>Eliminar</Button>
-          </div>)}
-        </div>
-      </details>
+        </Button>
+        {network === 'instagram' && draft.kind !== 'story' && (draft.kind !== 'reel' || draft.shareToFeed) && items[0] && <Button type="button" size="sm" variant="outline" onClick={() => setFeed(!feed)}>{feed ? 'Ocultar feed' : 'Vista previa del feed'}</Button>}
+      </div>
+      <p className="text-xs text-muted-foreground">Los borradores y archivos se guardan en este navegador.{drafts.length > 0 && ' Al abrir un borrador se vuelven a subir sus archivos para revisión.'}</p>
+      {(drafts.length > 0 || assets.length > 0) && <div className="flex min-w-0 flex-wrap gap-x-8 gap-y-3 pt-2">
+        {[['Mis borradores', drafts], ['Biblioteca', assets]].map(([title, rows]) => rows.length > 0 && (
+          <section key={title} className="min-w-0 flex-1 basis-72">
+            <h3 className="mb-1 font-medium">{title} ({rows.length})</h3>
+            <ul className="max-h-44 divide-y overflow-y-auto">
+              {rows.map((d) => <li key={d.id} className="flex items-center gap-2 py-1">
+                <button type="button" className="min-w-0 flex-1 truncate text-left text-primary hover:underline" onClick={() => d.file ? pick(d.file) : resume(d)}>
+                  {d.file ? '+ ' + d.file.name : new Date(d.date).toLocaleString('es-CL') + ' · ' + (d.draft.caption || d.draft.kind)}
+                </button>
+                <Button size="xs" variant="ghost" type="button" onClick={() => remove(d)}>Eliminar</Button>
+              </li>)}
+            </ul>
+          </section>
+        ))}
+      </div>}
     </fieldset>
     {feed && items[0] && draft.kind !== 'story' && (draft.kind !== 'reel' || draft.shareToFeed) && <Feed item={items[0]} />}
     <ErrorAlert>{error}</ErrorAlert>

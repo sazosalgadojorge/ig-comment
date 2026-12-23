@@ -128,18 +128,18 @@ export default function Compare() {
             spellCheck={false}
             value={input}
             onChange={(e) => { setInput(e.target.value); setError(''); }}
-            placeholder="@usuario o enlace de Instagram"
+            placeholder="@usuario o enlace"
             aria-label="Cuenta para comparar"
             maxLength={120}
           />
           <Button type="submit" disabled={busy === 'add' || !input.trim()}>{busy === 'add' ? 'Buscando…' : 'Agregar'}</Button>
           <Button variant="outline" type="button" onClick={() => load(true)} disabled={Boolean(busy) || !mode?.ok}>{busy === 'refresh' ? 'Actualizando…' : 'Actualizar números'}</Button>
+          {rows.length > 0 && <Views name="compare" control={cols.control} />}
         </form>
 
         {busy === 'load' && !data && <Loading />}
         {data && rows.length === 0 && <p className="m-0 text-sm text-muted-foreground">Agrega la primera cuenta para comparar.</p>}
 
-        {rows.length > 0 && <div className="flex justify-end"><Views name="compare" control={cols.control} /></div>}
         {rows.length > 0 && (
           <Table className={cols.className}>
             <TableHeader>
@@ -196,12 +196,14 @@ export default function Compare() {
             {ranking.map((r, i) => <Chart key={r.username} title={(i + 1) + '. @' + r.username + ' · ' + signed(r[period]) + ' seguidores'}
               points={(data.history?.[r.username] || []).filter((s) => s.date >= r[period].since).map((s) => ({ date: s.date, value: s[metric] }))} />)}
           </div>
-          <details className="text-sm text-muted-foreground">
-            <summary className="mb-2">Cómo se calculan las métricas</summary>
-            Promedios de las últimas 25 publicaciones de cada cuenta. «7 días», «30 días» y la tendencia salen de una foto por día
-            que se guarda al abrir esta pestaña, así que se llenan con el uso. Los números se renuevan cada 30 minutos para no gastar
-            el límite de consultas de Meta. Si una cuenta oculta los me gusta, su interacción queda en blanco.
-          </details></>
+          <section className="grid gap-2 border-t pt-4 text-sm">
+            <h3 className="font-medium">Cómo se calculan las métricas</h3>
+            <div className="grid gap-2 text-muted-foreground md:grid-cols-2 md:gap-6">
+              <p>Los promedios usan las últimas 25 publicaciones de cada cuenta. Si una cuenta oculta los Me gusta, su interacción queda en blanco.</p>
+              <p>Los datos se actualizan cada 30 minutos. La tendencia y los cambios a 7 y 30 días usan una medición por cada día que abras esta sección.</p>
+            </div>
+          </section>
+          </>
         )}
       </CardContent>
     </Card>

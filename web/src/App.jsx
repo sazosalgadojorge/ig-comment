@@ -929,7 +929,7 @@ export default function App({ onLogout }) {
 
   const workspace = useWorkspace(screen, autos, !booting && !me);
   function jump({ screen, target }) {
-    go(screen);
+    go(screen, { pick: screen === 'dms' && target?.create });
     if (screen === 'dms' && target?.id) {
       if (target.media) setMedia((prev) => prev.some((p) => p.id === target.id) ? prev : [...prev, target.media]);
       openReel(target.id);
@@ -962,13 +962,13 @@ export default function App({ onLogout }) {
           : screen === 'historias' || (screen === 'dms' && view === 'reel') ? 'max-w-[108rem]'
           : 'max-w-[144rem]',
       )}>
-      <header className="flex flex-wrap items-center justify-between gap-3 pb-2">
+      <header className="workspace-header flex flex-wrap items-center justify-between gap-3 pb-2">
         <div className="flex min-w-0 items-center gap-2">
           <SidebarTrigger className="hidden text-muted-foreground md:inline-flex" aria-label={mini ? 'Mostrar el menú completo' : 'Achicar el menú'} />
           <h1 className="text-2xl font-semibold tracking-tight">{SCREENS[screen]}</h1>
         </div>
-        <div className="flex flex-wrap items-center gap-1 sm:gap-3">
-          <WorkspaceTools workspace={workspace} jump={jump} reels={reels} media={media} />
+        <div className="workspace-tools flex flex-wrap items-center gap-1 sm:gap-3">
+          <WorkspaceTools workspace={workspace} jump={jump} reels={reels} media={media} busy={busy} />
           {status?.mock && <Badge variant="secondary" title="No se llama a Meta ni se envía nada."><FlaskConical /><span className="max-sm:sr-only">Modo simulación</span></Badge>}
           {screen === 'dms' && view === 'reel' && saveState && (
             <span role="status" className={cn('flex items-center gap-1 text-xs text-muted-foreground', saveState === 'error' && 'text-destructive')}>
@@ -995,17 +995,16 @@ export default function App({ onLogout }) {
       )}
       </div>
 
-      {screen === 'inicio' && (booting
-        ? <Spinner />
-        : <Home workspace={workspace} jump={jump} autos={autos} mediaById={mediaById} schedule={schedule} go={go} busy={busy} onOpen={(id) => { go('dms'); openReel(id); }} />)}
+      {screen === 'inicio' && <Home booting={booting} workspace={workspace} jump={jump} autos={autos} mediaById={mediaById} schedule={schedule} go={go} busy={busy} onOpen={(id) => { go('dms'); openReel(id); }} />}
       <Suspense fallback={<Spinner />}>
       {screen === 'historias' && <Stories part="replies" />}
       {screen === 'publicar' && <Publish me={me} part="new" />}
       {screen === 'calendario' && <Calendar key={target?.key} target={target} go={go} />}
       {screen === 'networking' && <Networking key={target?.key} target={target} />}
-      {screen === 'programadas' && <Publish target={target} me={me} part="scheduled" />}
+      {screen === 'sellos' && <Networking key={target?.key} target={target} labelsOnly />}
+      {screen === 'programadas' && <Publish target={target} me={me} part="scheduled" go={go} />}
       {screen === 'resubir' && <Reposts part="repost" />}
-      {screen === 'descargas' && <Downloads target={target} part="pages" />}
+      {screen === 'descargas' && <Downloads key={target?.key} target={target} part="pages" />}
       {screen === 'cuenta' && <AccountMetrics />}
       {screen === 'publicaciones' && (
         <>
@@ -1015,7 +1014,7 @@ export default function App({ onLogout }) {
         </>
       )}
       {screen === 'comparar' && <Compare />}
-      {screen === 'fans' && <Downloads part="fans" />}
+      {screen === 'fans' && <Downloads part="fans" go={go} />}
       {screen === 'ajustes' && (
         <Settings me={me} status={status} onExport={exportLog} onBackup={backupLog} onImport={importLog} onLogout={onLogout} />
       )}
@@ -1216,12 +1215,7 @@ export default function App({ onLogout }) {
                   dryRun={dryRun} setDryRun={setDryRun} busy={busy || Boolean(stopping)}
                   starting={starting} chosen={chosen} reloading={reloading} startAuto={startAuto} start={start} />
               </div>
-              {automatic && auto && (
-                <details className="mt-4">
-                  <summary className="mb-3 cursor-pointer text-sm font-medium">Ver actividad anterior</summary>
-                  <AutomationActivity auto={auto} />
-                </details>
-              )}
+              {automatic && auto && <div className="mt-6 border-t"><AutomationActivity auto={auto} /></div>}
             </>
           )}
         </TabsContent>

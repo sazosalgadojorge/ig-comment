@@ -20,6 +20,12 @@ await writeFile(join(process.env.DATA_DIR, 'sent.json'), JSON.stringify({
 }));
 
 const gates = await import('../src/gates.js');
+test('el hito de descargas conserva su fecha cuando cambia la página', () => {
+  const gate = { stats: { downloads: 209 }, updatedAt: '2026-12-22',
+    daily: { '2026-12-10': { downloads: 5 }, '2026-12-15': { downloads: 9 }, '2026-12-21': { visits: 32 } } };
+  assert.equal(gates.downloadMilestone(gate), '2026-12-10');
+  assert.equal(gates.downloadMilestone({ stats: { downloads: 99 } }), null);
+});
 const fans = await import('../src/fans.js');
 const { mountGates, soundcloudInfo } = await import('../src/gateRoutes.js');
 const { buttonFor } = await import('../src/jobs.js');

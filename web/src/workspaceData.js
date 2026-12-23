@@ -1,16 +1,23 @@
 import { calendarItems, localTime, onDay, shiftDay } from './calendarData.js';
 import { SCREENS } from './nav.js';
 
+const ALERT_LIMIT = 20;
+const ALERT_AGE = 30 * 86400000;
+
 export function workspaceData(data, autos, offline, now = Date.now()) {
   const search = Object.entries(SCREENS).map(([screen, title]) => ({ screen, title, detail: 'Sección' }));
   const activity = [], alerts = [], day = [];
-  const notify = (key, title, screen, target, detail) => alerts.push({ key, title, screen, target, detail });
+  const notify = (key, title, screen, target, detail, date, pending = false) => {
+    const timestamp = Date.parse(date);
+    const at = Number.isFinite(timestamp) ? timestamp : now;
+    if (pending || now - at <= ALERT_AGE) alerts.push({ key, title, screen, target, detail, at, pending });
+  };
   const recent = (at, title, screen, target, action) => {
     if (at) activity.push({ at, title, screen, target, action });
   };
-  if (offline) notify('instagram', 'Revisa la conexión con Instagram', 'ajustes');
+  if (offline) notify('instagram', 'Revisa la conexión con Instagram', 'ajustes', null, '', null, true);
   for (const a of autos) {
-    if (['stopped', 'error'].includes(a.status)) notify('auto' + a.mediaId + a.startedAt, 'Automatización detenida', 'dms', { id: a.mediaId }, a.error || a.mediaId);
+    if (['stopped', 'error'].includes(a.status)) notify('auto' + a.mediaId + a.startedAt, 'Automatización detenida', 'dms', { id: a.mediaId }, a.error || a.mediaId, a.lastCheck || a.startedAt);
     recent(a.startedAt, 'Automatización iniciada', 'dms', { id: a.mediaId });
   }
   if (data) {
@@ -30,7 +37,7 @@ export function workspaceData(data, autos, offline, now = Date.now()) {
       if (onDay(e, today)) day.push({ title: e.title, screen: 'calendario', detail: date < today ? 'En curso' : detail, target });
       const left = minutes(e.allDay ? date + 'T09:00' : e.start) - minutes(local);
       if (e.reminder && left <= +e.reminder && left >= -30) {
-        notify('rem' + e.id + e.start, e.title, 'calendario', target, (date === today ? 'Hoy' : 'Mañana') + ' · ' + detail);
+        notify('rem' + e.id + e.start, e.title, 'calendario', target, (date === today ? 'Hoy' : 'Mañana') + ' · ' + detail, null, true);
       } else if (date === tomorrow) notify('next' + e.id + e.start, 'Mañana · ' + e.title, 'calendario', target, detail);
     }
     const pending = data.people.filter((c) => !c.followUp && c.role === 'Productor' && c.stage === 'Por contactar');
@@ -38,10 +45,11 @@ export function workspaceData(data, autos, offline, now = Date.now()) {
       'networking', { producers: true }, 'Sin seguimiento programado');
     for (const c of data.people) {
       const target = { id: c.id };
-      search.push({ title: c.name, detail: [c.role, c.instagram, c.tags].filter(Boolean).join(' · '), screen: 'networking', target });
-      recent(c.updatedAt, c.name, 'networking', target, 'Contacto actualizado');
-      if (c.followUp === today) day.push({ title: c.name, detail: 'Seguimiento', screen: 'networking', target });
-      if (c.followUp && c.followUp <= today) notify('follow' + c.id + c.followUp, 'Contactar a ' + c.name, 'networking', target, c.role + ' · ' + c.followUp);
+      const screen = c.role === 'Sello' ? 'sellos' : 'networking';
+      search.push({ title: c.name, detail: [c.role, c.instagram, c.genre, screen === 'sellos' && c.arContact, c.tags].filter(Boolean).join(' · '), screen, target });
+      recent(c.updatedAt, c.name, screen, target, screen === 'sellos' ? 'Sello actualizado' : 'Contacto actualizado');
+      if (c.followUp === today) day.push({ title: c.name, detail: 'Seguimiento', screen, target });
+      if (c.followUp && c.followUp <= today) notify('follow' + c.id + c.followUp, 'Contactar a ' + c.name, screen, target, c.role + ' · ' + c.followUp, c.followUp, true);
     }
     for (const p of [...data.scheduled, ...data.history]) {
       const target = { id: p.id };
@@ -50,7 +58,7 @@ export function workspaceData(data, autos, offline, now = Date.now()) {
       search.push({ title, detail, screen: 'programadas', target });
       recent(p.doneAt || p.createdAt, title, 'programadas', target, ({ published: 'Publicación realizada', failed: 'Publicación fallida', missed: 'Publicación atrasada', canceled: 'Publicación cancelada' }[p.status] || 'Publicación programada'));
       if (['failed', 'missed'].includes(p.status) || p.automation?.status === 'failed') {
-        notify('post' + p.id + p.doneAt, p.automation?.status === 'failed' ? 'Falló la automatización al publicar' : 'Publicación sin completar', 'programadas', target, title);
+        notify('post' + p.id + p.doneAt, p.automation?.status === 'failed' ? 'Falló la automatización al publicar' : 'Publicación sin completar', 'programadas', target, title, p.doneAt || p.scheduledAt);
       }
     }
     for (const g of data.gates) {
@@ -58,14 +66,15 @@ export function workspaceData(data, autos, offline, now = Date.now()) {
       search.push({ title: g.title, detail: g.artist, screen: 'descargas', target });
       recent(g.updatedAt, g.title, 'descargas', target, 'Página de descarga actualizada');
       const level = Math.floor(g.stats.downloads / 100) * 100;
-      if (level) notify('downloads' + g.id + level, g.title, 'descargas', target, 'Alcanzó ' + level + ' descargas');
+      if (level) notify('downloads' + g.id + level, g.title, 'descargas', target, 'Alcanzó ' + level + ' descargas', g.milestoneAt || g.updatedAt);
     }
     for (const s of data.sends) recent(s.at, 'Respuesta a @' + (s.username || 'usuario'), 'dms', { id: s.mediaId });
     for (const s of data.stories) {
       if (s.status === 'sent') recent(s.sentAt || s.at, 'Respuesta a historia enviada', 'historias');
-      if (['failed', 'pending'].includes(s.status)) notify('story' + s.id + s.status, s.status === 'failed' ? 'Falló una respuesta' : 'Historia pendiente de respuesta', 'historias');
+      if (['failed', 'pending'].includes(s.status)) notify('story' + s.id + s.status, s.status === 'failed' ? 'Falló una respuesta' : 'Historia pendiente de respuesta', 'historias', null, '', s.at, s.status === 'pending');
     }
   }
   activity.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  return { search, activity: activity.slice(0, 6), day, alerts };
+  alerts.sort((a, b) => Number(b.pending) - Number(a.pending) || b.at - a.at);
+  return { search, activity: activity.slice(0, 6), day, alerts: alerts.slice(0, ALERT_LIMIT) };
 }

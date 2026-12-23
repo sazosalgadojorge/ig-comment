@@ -9,8 +9,9 @@ App local para enviar **una respuesta privada (DM) con un enlace** a quienes com
 
 ## Trabajo diario
 
-- Usa **⌘ K** o **Ctrl K** para encontrar secciones, contactos, eventos, publicaciones y descargas. Al final de la lista puedes consultar más publicaciones de Instagram.
-- **Mi día** usa la zona del calendario. La campana se actualiza dentro de la aplicación cada minuto y al volver a la ventana. Incluye avisos para mañana, recordatorios, seguimientos y errores. No se envían correos ni notificaciones externas.
+- El botón **+** abre las acciones rápidas desde cualquier vista. Puedes crear una publicación, un evento, un contacto, un sello o una página de descarga, o configurar un reel.
+- Usa **⌘ K** o **Ctrl K** para encontrar secciones, contactos, sellos, eventos, publicaciones y descargas. El buscador guarda las seis últimas búsquedas en este navegador. Elige **Borrar historial** para quitarlas. Al final de los resultados puedes consultar más publicaciones de Instagram.
+- **Mi día** usa la zona del calendario. La campana se actualiza dentro de la aplicación cada minuto y al volver a la ventana. Al abrirla se marcan como leídos los avisos presentes. Muestra hasta 20 avisos y prioriza los pendientes vigentes, incluidos seguimientos vencidos. Los avisos históricos dejan de aparecer tras 30 días. No se envían correos ni notificaciones externas.
 - Arrastra una cita individual a otro día en la cuadrícula. Las series se editan completas. Una serie mensual omite los meses sin ese día. Las publicaciones se mueven desde **Programadas**. Duplicar una de Instagram crea una copia sin activar respuestas. Para TikTok hay que confirmar la privacidad en un nuevo envío.
 - **Vista** permite elegir columnas y orden. En Networking y Fans también puedes guardar filtros con nombre. Las preferencias, lecturas y plantillas se guardan en el navegador. Los borradores y la biblioteca usan IndexedDB en ese mismo navegador. Cerrar sesión conserva esos datos locales. Borrar los datos del sitio los elimina.
 - Los contactos, las conversaciones y el calendario se guardan en el servidor. Las estadísticas diarias de las páginas de descarga se registran en UTC a partir de la actualización, hasta 366 días con actividad. El total histórico se conserva.
@@ -21,7 +22,7 @@ Una barra lateral (abajo en el celular) agrupa todo por objetivo. La pantalla va
 
 - **Inicio**: arriba, seguidores nuevos, alcance y visitas al perfil de los últimos 7 días (de `GET /api/account-insights?days=7`; cada número lleva a Medir › Tu cuenta). Debajo, qué responder (automáticos activos y avisos de historias), qué se publica (programadas y resubida diaria) y un dato de métricas.
 - **Responder**: Comentarios y DMs (los reels y su envío), Historias (respuestas automáticas).
-- **Crear**: Publicar, Calendario, Networking, Programadas (con el historial), Resubir reels, Páginas de descarga.
+- **Crear** incluye Publicar, Calendario, Networking, Sellos discográficos, Programadas (con el historial), Resubir reels y Páginas de descarga.
 - **Medir**: Tu cuenta, Publicaciones (lo que sumaron las resubidas y las métricas de historias), Comparar cuentas, Fans.
 - **Ajustes**: conexión con Meta (avisos de mensajes), registro de envíos (exportar, respaldo, importar) y salir.
 
@@ -211,13 +212,19 @@ El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gi
 
 En **Crear › Networking** (`#/networking`), usa **Nuevo contacto** para registrar a un productor, DJ, artista o sello. Solo necesitas un nombre o alias. La ficha permite indicar rol, géneros, empresa, país, ciudad, Instagram, correo, teléfono, enlace musical, estado, fechas y notas. Pulsa el nombre o el lápiz para editarla. El usuario de Instagram no se puede repetir.
 
-El directorio se ordena por próximo seguimiento y luego por nombre. Busca por texto, filtra por rol o estado y usa **Pendientes hasta hoy** para ver a quién escribir. **Exportar CSV** descarga los contactos filtrados. Los seguimientos aparecen en el calendario como eventos de día completo que abren la ficha. Al cambiar o quitar la fecha, el calendario se actualiza al volver a abrirlo. No se envían mensajes.
+El directorio se ordena por próximo seguimiento y luego por nombre. Busca por texto, filtra por rol o estado y usa **Pendientes** para ver a quién escribir. **Exportar CSV** descarga los contactos filtrados. Los seguimientos aparecen en el calendario como eventos de día completo que abren la ficha. Al cambiar o quitar la fecha, el calendario se actualiza al volver a abrirlo. No se envían mensajes.
 
 Elige un país y busca tu ciudad. Puedes escribir sin tildes y usar una localidad que falte en la lista. Cambiar de país limpia la ciudad anterior.
 
 Las fichas se guardan en el servidor en `DATA_DIR/contacts.json` (en simulación, `contacts.mock.json`), separadas de Fans. Las rutas `/api/contacts` y `/api/contacts/:id` usan la sesión de la app.
 
 Las localidades provienen de [GeoNames](https://www.geonames.org/) vía [cities.json](https://github.com/lutangar/cities.json), con licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Al iniciar Vite o compilar, `web/scripts/cities.js` agrupa los nombres por país, elimina duplicados y los ordena. Solo se descarga el listado del país elegido.
+
+## Sellos discográficos
+
+En **Crear › Sellos discográficos** (`#/sellos`) puedes registrar un sello por nombre, añadir su contacto de A&R, indicar si acepta demos y anotar los requisitos y el portal de envío. El botón del portal abre la página del sello. FlashReply no envía música automáticamente.
+
+El directorio comparte las fichas con Networking. Los contactos con rol **Sello** aparecen en ambas vistas. Si cambias el rol en Networking, la ficha sale del directorio. Si la eliminas, también se elimina de Networking y del calendario. Puedes filtrar por recepción de demos, favoritos y pendientes, buscar por género o ubicación y exportar los resultados en CSV.
 
 ## Calendario del artista
 
