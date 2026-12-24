@@ -27,19 +27,14 @@ const STATUS = { publishing: 'publicando…', published: 'publicado', failed: 'f
 const fmt = (n) => (n == null ? '—' : Number(n).toLocaleString());
 const date = (iso) => (iso ? new Date(iso).toLocaleString() : '—');
 
-function MetricsTable({ metrics, rows }) {
-  const cols = useColumns('repostMetrics', [null, ...metrics.map((m) => METRIC_NAMES[m] || m)]);
-  const [sort, setSort] = usePreference('repostMetrics.sort', '');
+// Cuántas veces el total de las resubidas supera al original (p. ej. "3.5×").
+const ratio = (gained, original) => (gained && original ? `${(gained / original).toFixed(1)}×` : null);
+
+function MetricsTable({ metrics, rows, className, sort }) {
   const ordered = [...rows];
   if (metrics.includes(sort)) ordered.sort((a, b) => Number(!!a.total) - Number(!!b.total) || (b.values?.[sort] ?? -1) - (a.values?.[sort] ?? -1));
-  return (<>
-    <Views name="repostMetrics" control={cols.control}>
-      <select className={selectClass} value={sort} aria-label="Ordenar métricas" onChange={(e) => setSort(e.target.value)}>
-        <option value="">Orden original</option>
-        {metrics.map((m) => <option key={m} value={m}>{METRIC_NAMES[m] || m}</option>)}
-      </select>
-    </Views>
-    <Table className={cols.className}>
+  return (
+    <Table className={className}>
       <TableHeader>
         <TableRow>
           <TableHead><span className="sr-only">Publicación</span></TableHead>
@@ -48,16 +43,72 @@ function MetricsTable({ metrics, rows }) {
       </TableHeader>
       <TableBody>
         {ordered.map((r) => (
-          <TableRow key={r.key} className={r.total ? 'font-medium' : undefined}>
+          <TableRow key={r.key} className={r.total ? 'border-t-2 bg-muted/40 font-semibold hover:bg-muted/40' : r.muted ? 'text-muted-foreground' : undefined}>
             <TableCell>
               {r.link ? <a href={r.link} target="_blank" rel="noreferrer" className="hover:underline">{r.label}</a> : r.label}
               {r.error && <div className="text-xs text-muted-foreground">Sin métricas: {r.error}</div>}
             </TableCell>
-            {metrics.map((m) => <TableCell key={m} className="text-right">{fmt(r.values?.[m])}</TableCell>)}
+            {metrics.map((m) => <TableCell key={m} className="text-right tabular-nums">{fmt(r.values?.[m])}</TableCell>)}
           </TableRow>
         ))}
       </TableBody>
-    </Table></>
+    </Table>
+  );
+}
+
+function RepostMetrics({ data }) {
+  const { metrics, groups, total } = data;
+  const cols = useColumns('repostMetrics', [null, ...metrics.map((m) => METRIC_NAMES[m] || m)]);
+  const [sort, setSort] = usePreference('repostMetrics.sort', '');
+  const tiles = ['views', 'reach', 'likes', 'saved', 'shares'].filter((m) => metrics.includes(m));
+  return (
+    <>
+      <div className="grid gap-2">
+        <p className="m-0 text-sm text-muted-foreground">
+          Lo que ganaste gracias a las resubidas en {groups.length} {groups.length === 1 ? 'reel' : 'reels'}, sin contar lo que ya tenían los originales.
+        </p>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          {tiles.map((m) => (
+            <div key={m} className="rounded-lg border p-3">
+              <div className="text-xs text-muted-foreground">{METRIC_NAMES[m]} extra</div>
+              <div className="text-2xl font-semibold tabular-nums">+{fmt(total[m])}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="flex justify-end">
+        <Views name="repostMetrics" control={cols.control}>
+          <select className={selectClass} value={sort} aria-label="Ordenar filas" onChange={(e) => setSort(e.target.value)}>
+            <option value="">Orden por fecha</option>
+            {metrics.map((m) => <option key={m} value={m}>Más {(METRIC_NAMES[m] || m).toLowerCase()} primero</option>)}
+          </select>
+        </Views>
+      </div>
+      {groups.map((g) => {
+        const x = ratio(g.gained?.views, g.original.metrics?.views);
+        return (
+          <section key={g.originalId} className="grid gap-2 rounded-lg border p-4">
+            <div className="grid gap-1">
+              <p className="m-0 truncate font-medium" title={g.caption}>{g.caption || '(sin texto)'}</p>
+              <p className="m-0 text-sm text-muted-foreground">
+                {g.reposts.length} {g.reposts.length === 1 ? 'resubida' : 'resubidas'} · sumaron <span className="font-medium text-foreground">{fmt(g.gained?.views)} vistas</span>
+                {x && <> — <span className="font-medium text-foreground">{x}</span> lo que hizo el original</>}
+              </p>
+            </div>
+            <MetricsTable
+              metrics={metrics}
+              className={cols.className}
+              sort={sort}
+              rows={[
+                { key: 'o', label: 'Original', link: g.permalink, values: g.original.metrics, error: g.original.error, muted: true },
+                ...g.reposts.map((r, i) => ({ key: r.id, label: `Resubida ${i + 1} · ${new Date(r.at).toLocaleDateString()}`, link: r.permalink, values: r.metrics, error: r.error })),
+                { key: 't', label: 'Total resubidas', values: g.gained, total: true },
+              ]}
+            />
+          </section>
+        );
+      })}
+    </>
   );
 }
 
@@ -454,31 +505,12 @@ export default function Reposts({ part }) {
         <Card className="page-section my-4">
           <CardHeader>
             <CardTitle>Cuánto suman las resubidas</CardTitle>
-            <CardDescription>Las métricas se guardan 10 minutos; Meta puede tardar en actualizarlas.</CardDescription>
+            <CardDescription>Se actualizan cada 10 minutos; Meta puede tardar en reflejar los cambios.</CardDescription>
             <CardAction><Button variant="outline" size="sm" onClick={loadMetrics} disabled={loadingMetrics}>{loadingMetrics ? 'Cargando…' : 'Actualizar'}</Button></CardAction>
           </CardHeader>
           <CardContent className="grid gap-6">
             {metrics && !metrics.groups.length && <p className="m-0 text-sm text-muted-foreground">Todavía no hay resubidas publicadas.</p>}
-            {metrics?.groups.length > 0 && (
-              <>
-                <Notice title={`En total: ${fmt(metrics.total.views)} vistas y ${fmt(metrics.total.reach)} de alcance`}>
-                  {fmt(metrics.total.likes)} me gusta, {fmt(metrics.total.shares)} compartidos, {fmt(metrics.total.saved)} guardados.
-                </Notice>
-                {metrics.groups.map((g) => (
-                  <div key={g.originalId} className="grid gap-2">
-                    <p className="m-0 truncate text-sm font-medium">{g.caption || '(sin texto)'}</p>
-                    <MetricsTable
-                      metrics={metrics.metrics}
-                      rows={[
-                        { key: 'o', label: 'Original', link: g.permalink, values: g.original.metrics, error: g.original.error },
-                        ...g.reposts.map((r, i) => ({ key: r.id, label: `Resubida ${i + 1} · ${new Date(r.at).toLocaleDateString()}`, link: r.permalink, values: r.metrics, error: r.error })),
-                        { key: 't', label: 'Sumado por las resubidas', values: g.gained, total: true },
-                      ]}
-                    />
-                  </div>
-                ))}
-              </>
-            )}
+            {metrics?.groups.length > 0 && <RepostMetrics data={metrics} />}
           </CardContent>
         </Card>
       )}
