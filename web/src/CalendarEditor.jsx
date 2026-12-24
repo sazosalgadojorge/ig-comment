@@ -24,7 +24,7 @@ export default function CalendarEditor({ event, categories, zone, onClose, onCha
   async function submit(remove) {
     if (busy) return;
     if (remove && !await confirm({
-      title: '¿Eliminar este evento?', description: event.title, confirmLabel: 'Eliminar', destructive: true,
+      title: event.repeat ? '¿Eliminar toda la serie?' : '¿Eliminar este evento?', description: event.title, confirmLabel: 'Eliminar', destructive: true,
     })) return;
     setBusy(true);
     setError('');
@@ -35,7 +35,7 @@ export default function CalendarEditor({ event, categories, zone, onClose, onCha
       } else {
         const { id, version, title, category, location, notes, from, to, fromTime, toTime, allDay } = draft;
         const saved = await api.saveEvent({
-          id, version, title, category, location, notes, allDay,
+          id, version, title, category, location, notes, allDay, repeat: draft.repeat, until: draft.until, reminder: draft.reminder,
           start: allDay ? from : from + 'T' + fromTime, end: allDay ? to : to + 'T' + toTime,
         });
         onChange(saved);
@@ -82,6 +82,21 @@ export default function CalendarEditor({ event, categories, zone, onClose, onCha
               <Input type="date" required min={draft.from} {...field('to')} />
             </label>
             {!draft.allDay && <Input type="time" aria-label="Hora de fin" className="-mt-3" required {...field('toTime')} />}
+            <label className="grid gap-2">Repetición
+              <select className="rounded-md border bg-card p-2" {...field('repeat')}>
+                <option value="">Una vez</option><option value="daily">Cada día</option><option value="weekly">Cada semana</option><option value="monthly">Cada mes, si existe ese día</option>
+              </select>
+            </label>
+            {draft.repeat && <label className="grid gap-2">Repetir hasta (opcional)
+              <Input type="date" min={draft.from} {...field('until')} />
+              <span className="text-xs text-muted-foreground">Los cambios y el borrado afectan a toda la serie.</span>
+            </label>}
+            <label className="grid gap-2">Recordatorio en la app
+              <select className="rounded-md border bg-card p-2" {...field('reminder')}>
+                <option value="">Solo aviso de mañana</option><option value="15">15 minutos antes</option><option value="60">1 hora antes</option><option value="1440">24 horas antes</option>
+              </select>
+              {draft.allDay && <span className="text-xs text-muted-foreground">Para días completos se toma como referencia las 09:00.</span>}
+            </label>
             <label className="grid gap-2">Lugar
               <Input maxLength={250} placeholder="Recinto, ciudad o enlace" {...field('location')} />
             </label>

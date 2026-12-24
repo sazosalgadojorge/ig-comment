@@ -31,3 +31,11 @@ test('conserva altas simultáneas y rechaza cambios y borrados con una versión 
   await deleteEvent(a.id, updated.version);
   assert.deepEqual(await listEvents(), [b]);
 });
+
+test('valida frecuencia, fin de la serie y avisos', () => {
+  const recurring = { ...show, repeat: 'weekly', until: '2027-01-01', reminder: '60' };
+  assert.equal(validateEvent(recurring).reminder, '60');
+  for (const part of [{ repeat: 'minute' }, { until: '2026-12-30' }, { reminder: '500' }]) {
+    assert.throws(() => validateEvent({ ...recurring, ...part }), { status: 400 });
+  }
+});

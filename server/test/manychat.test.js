@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { matchesKeywords, parseKeywords } from '../src/comments.js';
 import { fillTemplate, parseMessages, pickVariant } from '../src/messages.js';
-import { pickNew } from '../src/automation.js';
+import { pickNew, adaptiveInterval } from '../src/automation.js';
 
 process.env.MOCK_META = '1'; // los envíos de abajo usan la simulación; nada llega a Meta
 const { createJob } = await import('../src/jobs.js');
@@ -187,4 +187,14 @@ test('envío solo responder (simulado): publica la respuesta y no manda DM', asy
   assert.deepEqual([job.sent, job.failed, job.publicFailed], [1, 1, 0]);
   assert.deepEqual(job.results.map((r) => [r.status, r.message]), [['replied', undefined], ['failed', undefined]]);
   assert.equal(job.results[0].reply, '¡Gracias ana!');
+});
+
+test('adaptiveInterval: revisa más espaciado mientras más tiempo pasa sin comentarios', () => {
+  const H = 3600 * 1000, MIN = 60000, now = 1e12;
+  assert.equal(adaptiveInterval(MIN, now - 1 * H, now), MIN);
+  assert.equal(adaptiveInterval(MIN, now - 12 * H, now), 5 * MIN);
+  assert.equal(adaptiveInterval(MIN, now - 3 * 24 * H, now), 15 * MIN);
+  assert.equal(adaptiveInterval(MIN, now - 30 * 24 * H, now), 30 * MIN);
+  assert.equal(adaptiveInterval(10 * MIN, now - 12 * H, now), 10 * MIN); // nunca baja del elegido
+  assert.equal(adaptiveInterval(MIN, now + H, now), MIN); // reloj adelantado: cuenta como activo
 });

@@ -330,3 +330,20 @@ test('una activación interrumpida no reemplaza un envío iniciado manualmente',
   assert.equal(running()[0].id, manual.id);
   assert.equal(running().length, 1);
 });
+
+test('duplicar y reprogramar protege archivos compartidos y rechaza versiones desactualizadas', async () => {
+  const { file } = await upload(JPG);
+  const now = Date.parse('2026-12-22T13:00Z');
+  const { post } = await pub.createPost({ kind: 'image', items: [{ file }], when: 'later', scheduledLocal: '2026-12-24T08:00' }, { dryRun: false, now });
+  const input = { previous: post.scheduledAt, action: 'duplicate', scheduledLocal: '2026-12-24T09:00' };
+  const copy = await pub.planPost(post.id, input, now);
+  assert.notEqual(copy.id, post.id);
+  await pub.cancelPost(post.id);
+  assert.deepEqual(await readFile(pub.mediaFilePath(file)), JPG);
+  const move = { previous: copy.scheduledAt, action: 'reschedule', scheduledLocal: '2026-12-25T09:00' };
+  const updated = await pub.planPost(copy.id, move, now);
+  assert.equal(updated.scheduledAt, '2026-12-25T12:00:00.000Z');
+  await assert.rejects(pub.planPost(copy.id, move, now), { status: 409 });
+  await pub.cancelPost(copy.id);
+  await assert.rejects(readFile(pub.mediaFilePath(file)), { code: 'ENOENT' });
+});

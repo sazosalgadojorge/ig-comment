@@ -229,7 +229,7 @@ export async function validatePost(input, { now = Date.now(), tz = timeZone(), f
 function whenOf(v, now, tz) {
   if (v.when !== 'later') return now;
   const ts = zonedToUtc(v.scheduledLocal, tz);
-  if (!Number.isFinite(ts)) throw err('Elige el día y la hora.');
+  if (!Number.isFinite(ts) || new Date(ts + offsetAt(ts, tz)).toISOString().slice(0, 16) !== v.scheduledLocal) throw err('Elige el día y la hora.');
   if (ts < now + MINUTE) throw err('Esa hora ya pasó. Elige una hora futura.');
   if (ts > now + MAX_AHEAD_DAYS * DAY) throw err(`Se puede programar hasta ${MAX_AHEAD_DAYS} días adelante.`);
   return ts;
@@ -363,9 +363,32 @@ export async function createPost(input, { dryRun = true, now = Date.now() } = {}
   return { ok: true, post: view(entry), limit };
 }
 
+// Solo mueve entradas todavía en cola. La copia no arrastra intentos, identificadores ni automatizaciones.
+export async function planPost(id, input, now = Date.now()) {
+  const posts = await load();
+  const p = posts.find((x) => x.id === id);
+  if (!p || p.status !== 'scheduled' || p.scheduledAt !== input?.previous || p.attempts || p.phase) throw err('La publicación cambió o ya comenzó. Actualiza la lista.', 409);
+  if (!['duplicate', 'reschedule'].includes(input.action)) throw err('Acción desconocida.');
+  const scheduledAt = new Date(whenOf({ when: 'later', scheduledLocal: input.scheduledLocal }, now, timeZone())).toISOString();
+  if (p.scheduledAt === scheduledAt) throw err('Elige otra fecha u hora.');
+  let result = p;
+  if (input.action === 'duplicate') {
+    if (p.network === 'tiktok') throw err('Para TikTok, prepara un nuevo envío y confirma la privacidad.');
+    const { kind, caption, items, shareToFeed, thumbOffsetMs } = p;
+    result = { id: randomUUID(), kind, caption, items: structuredClone(items), shareToFeed, thumbOffsetMs,
+      scheduledAt, status: 'scheduled', createdAt: new Date(now).toISOString(), attempts: 0 };
+    posts.push(result);
+  } else {
+    p.scheduledAt = scheduledAt;
+  }
+  await persist();
+  return view(result);
+}
+
 async function dropFiles(p) {
+  const posts = await load();
   for (const it of p.items) {
-    if (it.file) await fs.rm(path.join(mediaDir, it.file), { force: true }).catch(() => {});
+    if (it.file && !posts.some((other) => other !== p && KEEP_FILES.has(other.status) && other.items.some((i) => i.file === it.file))) await fs.rm(path.join(mediaDir, it.file), { force: true }).catch(() => {});
   }
 }
 

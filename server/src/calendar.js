@@ -40,7 +40,13 @@ export function validateEvent(input, zone = timeZone()) {
   const end = eventTime(input.end, allDay, zone);
   // Las fechas de día completo incluyen el último día. Los intervalos con hora excluyen el instante final.
   if (end < start || (!allDay && end === start)) throw error('El fin debe ser posterior al inicio.');
-  return { title, category, allDay, start, end, timeZone: zone, location: field('location', 250), notes: field('notes', 4000) };
+  const repeat = input.repeat ?? '';
+  const reminder = input.reminder ?? '';
+  if (!['', 'daily', 'weekly', 'monthly'].includes(repeat) || !['', '15', '60', '1440'].includes(reminder)) throw error('Revisa la repetición o el aviso.');
+  const until = repeat && input.until ? eventTime(input.until, true, zone) : '';
+  if (until && until < input.start.slice(0, 10)) throw error('La repetición termina antes del inicio.');
+  if (repeat && Date.parse(input.end) - Date.parse(input.start) > 31 * 86400000) throw error('Una cita recurrente puede durar hasta 31 días.');
+  return { repeat, until, reminder, title, category, allDay, start, end, timeZone: zone, location: field('location', 250), notes: field('notes', 4000) };
 }
 
 export const { list: listEvents, save: saveEvent, remove: deleteEvent } = recordStore('calendar', (input) => validateEvent(input));

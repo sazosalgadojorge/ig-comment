@@ -1,7 +1,13 @@
+import { linkTo } from './nav.js';
+import { Library } from './Library';
+import { localTime, shiftDay } from './calendarData';
+import { Views, useColumns, selectClass } from './Views';
+import { usePreference } from './preferences';
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { ActionsMenu } from '@/components/workspace';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, uploadFile } from './api.js';
+import { api, call, uploadFile } from './api.js';
 import { ArrowLeft, ArrowRight, Upload, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -114,9 +120,9 @@ function AutomationResult({ post, busy, onAction }) {
   return <div className="text-xs whitespace-normal text-muted-foreground">{state[a.status]} · {a.dryRun ? 'Modo prueba' : 'Real'}</div>;
 }
 
-function Outcome({ post, tz, onAction, busy }) {
+function Outcome({ post, tz, onAction, busy, navigate }) {
   if (post.status === 'failed' || post.status === 'missed') {
-    return <ErrorAlert title="No se pudo publicar">{post.error} Puedes reintentar en <a className="underline" href="#/programadas">Programadas</a>.</ErrorAlert>;
+    return <ErrorAlert title="No se pudo publicar">{post.error} Puedes reintentar en <a className="underline" {...linkTo('programadas', navigate)}>Programadas</a>.</ErrorAlert>;
   }
   if (post.status === 'canceled') return null;
   const published = post.status === 'published';
@@ -128,14 +134,14 @@ function Outcome({ post, tz, onAction, busy }) {
       <AutomationResult post={post} onAction={onAction} busy={busy} />
       <div className="flex flex-wrap gap-3">
         {post.permalink && <a href={post.permalink} target="_blank" rel="noreferrer" className="underline">Ver en Instagram</a>}
-        {post.automation?.status === 'started' && <a href="#/dms" className="underline">Ver en Comentarios y DMs</a>}
-        {!published && <a className="underline" href="#/programadas">Ver en Programadas</a>}
+        {post.automation?.status === 'started' && <a {...linkTo('dms', navigate)} className="underline">Ver en Comentarios y DMs</a>}
+        {!published && <a className="underline" {...linkTo('programadas', navigate)}>Ver en Programadas</a>}
       </div>
     </Notice>
   );
 }
 
-function Composer({ me, info, onCreated, onAction, actionBusy }) {
+function Composer({ me, info, onCreated, onAction, actionBusy, navigate }) {
   const [step, setStep] = useState(0);
   const [rule, setRule] = useState(newRule);
   const top = useRef(null);
@@ -176,22 +182,27 @@ function Composer({ me, info, onCreated, onAction, actionBusy }) {
     requestAnimationFrame(() => top.current?.focus());
   }
 
-  async function addFiles(fileList) {
+  async function addFiles(fileList, restoreKind) {
     setError('');
     setResult(null);
     const files = [...fileList];
     if (!files.length) return;
-    const room = (k.multiple ? MAX_ITEMS : 1) - (k.multiple ? items.length : 0);
-    if (!k.multiple) {
+    const multiple = KINDS[restoreKind || kind].multiple;
+    const room = (multiple ? MAX_ITEMS : 1) - (multiple && !restoreKind ? items.length : 0);
+    if (!multiple && !restoreKind) {
       // Reel, foto o historia: el archivo nuevo reemplaza al anterior.
       items.forEach((it) => removeItem(it, { silent: true }));
     }
     if (files.length > room) setError(`Solo caben ${MAX_ITEMS} en un carrusel: se agregaron los primeros ${Math.max(room, 0)}.`);
     for (const file of files.slice(0, Math.max(room, 0))) {
       const key = `${Date.now()}-${Math.random()}`;
+      if (file.url) {
+        setItems((l) => [...l, { ...file, key, status: 'ready' }]);
+        continue;
+      }
       const isVideo = file.type.startsWith('video/') || /\.(mp4|mov)$/i.test(file.name);
       const isImage = file.type.startsWith('image/') || /\.(jpe?g|png|webp|heic)$/i.test(file.name);
-      const base = { key, name: file.name, type: isVideo ? 'video' : 'image', status: 'uploading', progress: 0 };
+      const base = { key, original: file, name: file.name, type: isVideo ? 'video' : 'image', status: 'uploading', progress: 0 };
       if (!isVideo && !isImage) {
         setItems((l) => [...l, { ...base, status: 'error', error: 'Formato no admitido. Usa una foto o un video MP4 o MOV.' }]);
         continue;
@@ -338,7 +349,15 @@ function Composer({ me, info, onCreated, onAction, actionBusy }) {
         <CardTitle><span ref={top} tabIndex={-1} className="outline-none">Publicar en {me?.username ? `@${me.username}` : 'tu cuenta'}</span></CardTitle>
       </CardHeader>
       <CardContent className="grid gap-6">
-        {result?.kind === 'done' && <Outcome post={[...info.scheduled, ...info.history].find((x) => x.id === result.post.id) || result.post} tz={tz} onAction={onAction} busy={actionBusy} />}
+        {result?.kind === 'done' && <Outcome navigate={navigate} post={[...info.scheduled, ...info.history].find((x) => x.id === result.post.id) || result.post} tz={tz} onAction={onAction} busy={actionBusy} />}
+        <Library network="instagram" items={items} draft={{ kind, caption, thumbSec, when, at, shareToFeed, rule }}
+          busy={Boolean(busy) || uploading} pick={(file) => { go(0); addFiles([file]); }}
+          restore={({ draft, files }) => {
+            items.forEach((item) => removeItem(item, { silent: true }));
+            setKind(draft.kind); setCaption(draft.caption); setThumbSec(draft.thumbSec); setShareToFeed(draft.shareToFeed);
+            setWhen(draft.when); setAt(draft.at); setRule({ ...draft.rule, dryRun: true });
+            setResult(null); go(0); addFiles(files, draft.kind);
+          }} />
         <PublishSteps step={step} story={kind === 'story'} go={go} busy={Boolean(busy)} />
         {step === 0 && (
           <fieldset className="grid min-w-0 gap-6" disabled={Boolean(busy)}>
@@ -432,19 +451,16 @@ function Composer({ me, info, onCreated, onAction, actionBusy }) {
             )}
 
             {kind === 'reel' && (
-              <details>
-                <summary className="text-sm font-medium">Portada y visibilidad en el feed</summary>
-                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
                 <div className="flex items-center gap-3">
                   <Switch id="pub-feed" checked={shareToFeed} onCheckedChange={setShareToFeed} />
                   <Label htmlFor="pub-feed">Mostrar también en tu feed</Label>
                 </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="pub-thumb">Portada en el segundo (opcional)</Label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Label htmlFor="pub-thumb">Segundo de portada (opcional)</Label>
                   <Input id="pub-thumb" type="number" min="0" step="0.5" className="w-24" value={thumbSec} placeholder="0" onChange={(e) => setThumbSec(e.target.value)} />
                 </div>
-                </div>
-              </details>
+              </div>
             )}
 
             <div className="grid gap-3 border-t pt-5">
@@ -508,42 +524,57 @@ function Composer({ me, info, onCreated, onAction, actionBusy }) {
   );
 }
 
-function PostsTable({ posts, tz, onAction, busy }) {
-  return (
-    <Table>
+function PostsTable({ posts, tz, onAction, busy, name, target }) {
+  const cols = useColumns(name, [null, 'Estado', 'Cuándo']);
+  const [sort, setSort] = usePreference(name + '.sort', 'default');
+  const ordered = [...posts];
+  if (sort === 'caption') ordered.sort((a, b) => (a.caption || '').localeCompare(b.caption || '', 'es'));
+  if (sort === 'reverse') ordered.reverse();
+  return (<>
+    <div className="my-1 flex justify-end"><Views name={name} control={cols.control}>
+      <select className={selectClass} value={sort} aria-label="Ordenar publicaciones" onChange={(e) => setSort(e.target.value)}>
+        <option value="default">Fecha</option><option value="reverse">Fecha inversa</option><option value="caption">Texto A–Z</option>
+      </select>
+    </Views></div>
+    <Table className={cols.className}>
       <TableHeader>
         <TableRow>
           <TableHead>Publicación</TableHead>
-          <TableHead>Estado</TableHead>
-          <TableHead className="hidden md:table-cell">Cuándo</TableHead>
+          <TableHead className="hidden sm:table-cell">Estado</TableHead>
+          <TableHead className="hidden lg:table-cell">Cuándo</TableHead>
           <TableHead className="text-right"><span className="sr-only">Acciones</span></TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
-        {posts.map((p) => {
+        {ordered.map((p) => {
           const first = p.items?.[0];
+          const state = <Badge variant={p.status === 'failed' || p.status === 'missed' ? 'destructive' : p.status === 'published' ? 'default' : p.status === 'canceled' ? 'outline' : 'secondary'}>{STATUS[p.status] || p.status}</Badge>;
           const whenText = p.status === 'scheduled' ? `${fmtWhen(p.scheduledAt, tz)} · ${fromNow(p.scheduledAt)}` : fmtWhen(p.doneAt || p.scheduledAt, tz);
           return (
-            <TableRow key={p.id}>
-              <TableCell className="max-w-0 w-full">
+            <TableRow key={p.id} id={"post-" + p.id} className={target?.id === p.id ? "bg-sidebar-accent" : ""}>
+              <TableCell className="max-w-0 w-full whitespace-normal wrap-anywhere">
                 <div className="flex items-center gap-3">
                   {first ? <Thumb item={p.status === 'published' || p.status === 'canceled' ? { type: p.thumb ? 'image' : first.type, url: p.thumb || first.url } : first} /> : <div className="size-12 shrink-0 rounded-md bg-muted" />}
                   <div className="min-w-0">
                     <div className="truncate font-medium">{p.caption ? p.caption.replace(/\s*\n+\s*/g, ' · ') : p.kind === 'story' ? 'Historia (sin texto)' : 'Sin descripción'}</div>
-                    <div className="text-xs text-muted-foreground">{NETWORK_LABEL[netOf(p)]} · {KIND_LABEL[p.kind]}{p.kind === 'carousel' ? ` · ${p.items.length}` : ''}<span className="md:hidden"> · {whenText}</span></div>
+                    <div className="text-xs text-muted-foreground">{NETWORK_LABEL[netOf(p)]} · {KIND_LABEL[p.kind]}{p.kind === 'carousel' ? ` · ${p.items.length}` : ''}</div>
+                    {!cols.control.hidden.includes('Cuándo') && <div className="text-xs text-muted-foreground lg:hidden">{whenText}</div>}
+                    {!cols.control.hidden.includes('Estado') && <div className="mt-1 sm:hidden">{state}</div>}
                     {p.status === 'publishing' && p.step && <div className="text-xs text-muted-foreground">{p.step}</div>}
                     <AutomationResult post={p} busy={busy} onAction={onAction} />
                     {p.error && <div className={cn('truncate text-xs', p.status === 'scheduled' ? 'text-muted-foreground' : 'text-destructive')} title={p.error}>{p.error}</div>}
                   </div>
                 </div>
               </TableCell>
-              <TableCell>
-                <Badge variant={p.status === 'failed' || p.status === 'missed' ? 'destructive' : p.status === 'published' ? 'default' : p.status === 'canceled' ? 'outline' : 'secondary'}>{STATUS[p.status] || p.status}</Badge>
-              </TableCell>
-              <TableCell className="hidden md:table-cell">{whenText}</TableCell>
+              <TableCell className="hidden sm:table-cell">{state}</TableCell>
+              <TableCell className="hidden lg:table-cell">{whenText}</TableCell>
               <TableCell className="text-right">
                 {(p.permalink || ['failed', 'missed', 'scheduled'].includes(p.status)) && (
                   <ActionsMenu label={`Acciones de ${p.caption || KIND_LABEL[p.kind]}`} disabled={busy}>
+                    {p.status === 'scheduled' && !p.attempts && !p.phase && <>
+                      <DropdownMenuItem onSelect={() => onAction('reschedule', p)}>Reprogramar</DropdownMenuItem>
+                      {p.network !== 'tiktok' && <DropdownMenuItem onSelect={() => onAction('duplicate', p)}>Duplicar</DropdownMenuItem>}
+                    </>}
                     {p.permalink && <DropdownMenuItem asChild><a href={p.permalink} target="_blank" rel="noreferrer">Ver publicación</a></DropdownMenuItem>}
                     {(p.status === 'failed' || p.status === 'missed') && <DropdownMenuItem onSelect={() => onAction('retry', p)}>Reintentar</DropdownMenuItem>}
                     {['failed', 'missed', 'scheduled'].includes(p.status) && <DropdownMenuItem variant="destructive" onSelect={() => onAction('cancel', p)}>
@@ -556,15 +587,30 @@ function PostsTable({ posts, tz, onAction, busy }) {
           );
         })}
       </TableBody>
-    </Table>
+    </Table></>
   );
 }
 
 // part: 'new' (solo el formulario), 'scheduled' (programadas e historial) o nada (todo, como antes).
-export default function Publish({ me, part, onCreated }) {
+export default function Publish({ me, part, onCreated, target, go }) {
   const [info, setInfo] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [plan, setPlan] = useState(null);
+  const [planError, setPlanError] = useState('');
+  useEffect(() => {
+    if (info && target?.id) document.getElementById('post-' + target.id)?.scrollIntoView({ block: 'center' });
+  }, [target, !!info]);
+
+  async function schedule() {
+    setBusy(true);
+    try {
+      await call('/publish/' + plan.post.id + '/plan', { method: 'POST', body: { previous: plan.post.scheduledAt, action: plan.action, scheduledLocal: plan.at } });
+      setPlan(null);
+      await load();
+    } catch (e) { setPlanError(e.message); }
+    finally { setBusy(false); }
+  }
   const [showAll, setShowAll] = useState(false);
   const [confirm, confirmDialog] = useConfirm();
   // Instagram o TikTok. Al volver de conectar TikTok (?tiktok=…) se abre TikTok.
@@ -594,6 +640,11 @@ export default function Publish({ me, part, onCreated }) {
   }, [soon]);
 
   async function onAction(action, p) {
+    if (['duplicate', 'reschedule'].includes(action)) {
+      setPlanError('');
+      setPlan({ post: p, action, at: shiftDay(localTime(p.scheduledAt, info.timeZone), action === 'duplicate' ? 1 : 0) });
+      return;
+    }
     if (action === 'automation' && !(await confirm({
       title: '¿Reintentar solo el envío automático?',
       description: `La publicación ya está en Instagram. ${p.automation.dryRun ? 'Se simularán las respuestas' : 'Se enviarán respuestas reales'} a los comentarios que coincidan desde que se publicó.`,
@@ -622,12 +673,26 @@ export default function Publish({ me, part, onCreated }) {
   if (!info) {
     return error ? <ErrorAlert className="my-4">{error}</ErrorAlert> : <Loading className="my-4" />;
   }
-  const history = showAll ? info.history : info.history.filter((p, i) => i < 8 || p.automation?.status === 'failed');
+  const history = showAll ? info.history : info.history.filter((p, i) => i < 8 || p.id === target?.id || p.automation?.status === 'failed');
   const zone = info.timeZone === 'America/Santiago' ? 'Chile' : info.timeZone;
 
   return (
     <>
       {confirmDialog}
+      {plan && <Sheet open onOpenChange={(v) => { if (!v && !busy) setPlan(null); }}>
+        <SheetContent className="p-6">
+          <SheetHeader className="p-0">
+            <SheetTitle>{plan.action === 'duplicate' ? 'Duplicar publicación' : 'Reprogramar publicación'}</SheetTitle>
+            <SheetDescription>{plan.action === 'duplicate' ? 'Se programará una copia sin respuestas automáticas. La original se mantiene.' : 'Cambia la hora de publicación. Se conservan los archivos y la configuración.'}</SheetDescription>
+          </SheetHeader>
+          <p className="line-clamp-4 text-sm">{plan.post.caption || KIND_LABEL[plan.post.kind]}</p>
+          <label className="grid gap-2 text-sm">Fecha y hora · {zone}
+            <Input type="datetime-local" disabled={busy} value={plan.at} onChange={(e) => setPlan({ ...plan, at: e.target.value })} />
+          </label>
+          <ErrorAlert>{planError}</ErrorAlert>
+          <Button disabled={busy || !plan.at} onClick={schedule}>{plan.action === 'duplicate' ? 'Programar copia' : 'Guardar nueva fecha'}</Button>
+        </SheetContent>
+      </Sheet>}
       {part !== 'scheduled' && (
         <Tabs value={network} onValueChange={setNetwork} className="mt-4">
           <TabsList variant="line" aria-label="Dónde publicar">
@@ -637,7 +702,7 @@ export default function Publish({ me, part, onCreated }) {
         </Tabs>
       )}
       {part === 'new' && <ErrorAlert>{error}</ErrorAlert>}
-      {part !== 'scheduled' && network === 'instagram' && <Composer me={me} info={info} onAction={onAction} actionBusy={busy} onCreated={() => { load(); onCreated?.(); }} />}
+      {part !== 'scheduled' && network === 'instagram' && <Composer navigate={go} me={me} info={info} onAction={onAction} actionBusy={busy} onCreated={() => { load(); onCreated?.(); }} />}
       {part !== 'scheduled' && network === 'tiktok' && <TikTokComposer info={info} onCreated={() => { load(); onCreated?.(); }} />}
 
       {part !== 'new' && (
@@ -649,8 +714,14 @@ export default function Publish({ me, part, onCreated }) {
           <CardContent className="grid gap-4">
             <ErrorAlert>{error}</ErrorAlert>
             {info.scheduled.length === 0
-              ? <p className="m-0 text-sm text-muted-foreground">No tienes publicaciones programadas.</p>
-              : <PostsTable posts={info.scheduled} tz={info.timeZone} onAction={onAction} busy={busy} />}
+              ? <Empty className="border">
+                  <EmptyHeader>
+                    <EmptyTitle>Tu agenda de publicaciones está libre</EmptyTitle>
+                    <EmptyDescription>Prepara contenido y elige «Programar» para definir el día y la hora.</EmptyDescription>
+                  </EmptyHeader>
+                  {go && <Button onClick={() => go('publicar')}>Crear publicación</Button>}
+                </Empty>
+              : <PostsTable name="scheduled" target={target} posts={info.scheduled} tz={info.timeZone} onAction={onAction} busy={busy} />}
           </CardContent>
         </Card>
       )}
@@ -663,7 +734,7 @@ export default function Publish({ me, part, onCreated }) {
               <CardAction><Button variant="ghost" size="sm" onClick={() => setShowAll((x) => !x)}>{showAll ? 'Ver menos' : `Ver las ${info.history.length}`}</Button></CardAction>
             )}
           </CardHeader>
-          <CardContent><PostsTable posts={history} tz={info.timeZone} onAction={onAction} busy={busy} /></CardContent>
+          <CardContent><PostsTable name="history" target={target} posts={history} tz={info.timeZone} onAction={onAction} busy={busy} /></CardContent>
         </Card>
       )}
     </>

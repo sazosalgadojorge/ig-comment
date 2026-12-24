@@ -43,7 +43,7 @@ export function _reset() {
 
 const fail = (message, status) => Object.assign(new Error(message), { status });
 
-export function startConnect({ gate, actions, comment = '', fanId = '', base }) {
+export function startConnect({ gate, actions, comment = '', attemptId = '', base }) {
   if (!isConfigured()) throw fail('La conexión con SoundCloud no está configurada', 503);
   const now = Date.now();
   for (const [k, v] of pending) if (v.expires < now) pending.delete(k);
@@ -51,7 +51,7 @@ export function startConnect({ gate, actions, comment = '', fanId = '', base }) 
   const state = randomBytes(24).toString('base64url');
   const verifier = randomBytes(48).toString('base64url');
   const uri = redirectUri(base);
-  pending.set(state, { gateId: gate.id, code: gate.code, actions, comment, fanId, verifier, redirectUri: uri, expires: now + STATE_TTL });
+  pending.set(state, { gateId: gate.id, code: gate.code, actions, comment, attemptId, verifier, redirectUri: uri, expires: now + STATE_TTL });
   if (isSimulated()) return `/soundcloud/callback?code=simulado&state=${state}`;
   const q = new URLSearchParams({
     client_id: clientId(),
@@ -134,7 +134,7 @@ export async function supportTrack(code, entry, gate) {
   let profile = null;
   try {
     // Usuario del fan, solo si dejó sus datos con aceptación (para su ficha en la lista de fans).
-    if (entry.fanId) {
+    if (entry.attemptId) {
       const me = await api(token, 'GET', '/me').catch((e) => console.error(`SoundCloud (${gate.slug}, perfil): ${e.message}`));
       if (typeof me?.permalink === 'string') profile = { permalink: me.permalink.slice(0, 64) };
     }
@@ -171,8 +171,21 @@ export async function supportTrack(code, entry, gate) {
 
 // Permiso para descargar tras conectar SoundCloud (páginas que lo exigen, como Droploud). Vale una hora.
 const UNLOCK_TTL = 60 * 60 * 1000;
-export const unlockToken = (gateId, now = Date.now()) => signToken('sc-unlock', gateId, UNLOCK_TTL, now);
-export const checkUnlock = (gateId, token, now = Date.now()) => checkToken('sc-unlock', gateId, token, now);
+// El permiso incluye solo el identificador del intento, también cubierto por la firma.
+// Se siguen aceptando los permisos anteriores y los de páginas sin registro.
+export function unlockToken(gateId, now = Date.now(), attemptId = '') {
+  const prefix = attemptId ? attemptId + '.' : '';
+  return prefix + signToken('sc-unlock', prefix + gateId, UNLOCK_TTL, now);
+}
+
+export function readUnlock(gateId, token, now = Date.now()) {
+  const match = /^(?:([a-f0-9]{24})\.)?(\d{13}\.[A-Za-z0-9_-]+)$/.exec(String(token || ''));
+  if (!match) return null;
+  const [, attemptId = '', signed] = match;
+  const prefix = attemptId ? attemptId + '.' : '';
+  return checkToken('sc-unlock', prefix + gateId, signed, now) ? { attemptId } : null;
+}
+export const checkUnlock = (gateId, token, now) => !!readUnlock(gateId, token, now);
 
 // Lo que el formulario manda: solo acciones conocidas y activas en la página.
 export function pickActions(raw, allowed) {

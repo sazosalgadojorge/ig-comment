@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { X, Plus, Send, MessagesSquare, MessageCircle, Clock3, ChevronDown } from 'lucide-react';
 import { FlowStep } from '@/components/workspace';
 import { cn } from '@/lib/utils';
-import { gatesApi, gateLinks } from '../Downloads.jsx';
+import { gatesApi, gateLinks } from '../gatesApi.js';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';

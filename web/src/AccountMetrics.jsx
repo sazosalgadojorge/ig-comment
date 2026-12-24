@@ -1,3 +1,4 @@
+import { usePreference } from './preferences';
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { bestHours, countryShares, EUROPE, pct, sum } from './accountMetricsData.js';
@@ -7,7 +8,6 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ErrorAlert, Loading, Notice } from '@/components/notice';
@@ -62,18 +62,16 @@ function Diagnosis({ diagnosis }) {
   return (
     <Notice title="Por qué Meta rechaza algunas métricas">
       <ul className="m-0 list-disc pl-4">{hints.map((h) => <li key={h.kind}>{h.text}</li>)}</ul>
-      <Collapsible className="mt-2">
-        <CollapsibleTrigger asChild><Button variant="link" className="h-auto p-0">Lo que se revisó del token</Button></CollapsibleTrigger>
-        <CollapsibleContent>
-          <ul className="m-0 mt-2 list-disc pl-4">
-            <li>App con la que se generó: {facts.app?.name || 'no se pudo leer'}</li>
-            <li>Permisos concedidos: {facts.permissions ? facts.permissions.filter((p) => p.status === 'granted').map((p) => p.permission).join(', ') || 'ninguno' : 'no se pudieron leer'}</li>
-            <li>Página conectada a la cuenta: {page ? `${page.name} (tareas: ${page.tasks.join(', ') || 'ninguna'})` : facts.pages ? 'el token no la ve' : 'no se pudo leer'}</li>
-            <li>Páginas que ve el token: {facts.pages ? facts.pages.map((p) => p.name).join(', ') || 'ninguna' : 'no se pudieron leer'}</li>
-            <li>API: {facts.host} {facts.version}</li>
-          </ul>
-        </CollapsibleContent>
-      </Collapsible>
+      <section className="mt-2 grid gap-2 wrap-anywhere">
+        <h3 className="font-medium text-foreground">Comprobaciones del token</h3>
+        <dl className="grid gap-x-6 gap-y-2 md:grid-cols-2">
+          <div><dt className="font-medium">Aplicación</dt><dd>{facts.app?.name || 'No se pudo leer'}</dd></div>
+          <div><dt className="font-medium">API</dt><dd>{facts.host} {facts.version}</dd></div>
+          <div><dt className="font-medium">Página conectada</dt><dd>{page ? `${page.name} · ${page.tasks.join(', ') || 'Sin tareas'}` : facts.pages ? 'El token no la ve' : 'No se pudo leer'}</dd></div>
+          <div><dt className="font-medium">Páginas visibles</dt><dd>{facts.pages ? facts.pages.map((p) => p.name).join(', ') || 'Ninguna' : 'No se pudieron leer'}</dd></div>
+          <div className="md:col-span-2"><dt className="font-medium">Permisos concedidos</dt><dd>{facts.permissions ? facts.permissions.filter((p) => p.status === 'granted').map((p) => p.permission).join(', ') || 'Ninguno' : 'No se pudieron leer'}</dd></div>
+        </dl>
+      </section>
     </Notice>
   );
 }
@@ -271,7 +269,7 @@ export function MetricsView({ data }) {
 }
 
 export default function AccountMetrics() {
-  const [days, setDays] = useState(28);
+  const [days, setDays] = usePreference('account.days', 28);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);

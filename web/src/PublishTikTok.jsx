@@ -1,3 +1,4 @@
+import { Library } from './Library';
 import { useEffect, useRef, useState } from 'react';
 import { api, apiServer, uploadFile } from './api.js';
 import { Upload, X } from 'lucide-react';
@@ -57,8 +58,12 @@ function takeReturn() {
   const q = new URLSearchParams(window.location.search);
   const result = q.get('tiktok');
   if (!result) return null;
-  window.history.replaceState(null, '', `${window.location.pathname}${window.location.hash}`);
-  return { ok: result === 'ok', message: q.get('motivo') || '' };
+  const message = q.get('motivo') || '';
+  q.delete('tiktok');
+  q.delete('motivo');
+  const search = q.toString();
+  window.history.replaceState(window.history.state, '', window.location.pathname + (search ? '?' + search : '') + window.location.hash);
+  return { ok: result === 'ok', message };
 }
 
 function Setup({ status }) {
@@ -150,7 +155,7 @@ export default function TikTokComposer({ info, onCreated }) {
       return;
     }
     const meta = await readVideo(file);
-    setVideo({ name: file.name, status: 'uploading', progress: 0, preview: meta.url, duration: meta.duration });
+    setVideo({ original: file, name: file.name, status: 'uploading', progress: 0, preview: meta.url, duration: meta.duration });
     try {
       const r = await uploadFile('/publish/media', file, (progress) => setVideo((v) => v && { ...v, progress }));
       if (r.type !== 'video') throw new Error('En TikTok se publica un video MP4 o MOV.');
@@ -238,7 +243,14 @@ export default function TikTokComposer({ info, onCreated }) {
         </CardHeader>
         <CardContent className="grid gap-4">
           {returnNotice}
-          {status.error && <ErrorAlert>{status.error}</ErrorAlert>}
+          <Library network="tiktok" items={video?.original ? [video] : []} draft={{ kind: 'TikTok', caption: title, when, at, thumbSec }}
+          busy={Boolean(busy) || video?.status === 'uploading'} pick={addFile}
+          restore={({ draft, files }) => {
+            setTitle(draft.caption); setThumbSec(draft.thumbSec); setWhen(draft.when); setAt(draft.at);
+            setPrivacy(''); setAllowComment(false); setAllowStitch(false); setAllowDuet(false); setResult(null);
+            if (files[0]) addFile(files[0]); else clearVideo();
+          }} />
+        {status.error && <ErrorAlert>{status.error}</ErrorAlert>}
           {!status.configured ? <Setup status={status} /> : (
             <Empty className="border border-dashed">
               <EmptyHeader>

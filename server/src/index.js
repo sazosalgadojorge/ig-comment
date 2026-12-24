@@ -3,14 +3,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { getMe, listMedia, listMediaPage, listComments, isMock, tokenSetup, missingPermissions, NEEDED_PERMISSIONS } from './meta.js';
-import { getLog, record, remove, isDone, importEntries, flush } from './store.js';
+import { readdir, stat } from 'node:fs/promises';
+import { listGates, downloadMilestone } from './gates.js';
+import { isConfigured as soundcloudConfigured } from './soundcloud.js';
+import { dataDir, getLog, record, remove, isDone, importEntries, flush } from './store.js';
 import { createJob, getJob, cancelJob } from './jobs.js';
 import { annotateComments, parseKeywords, isReplied } from './comments.js';
 import { parseMessages } from './messages.js';
 import { getAutomations, startAutomation, stopAutomation, stopAllAutomations, resumeAutomation } from './automation.js';
 import { getSettings, saveReel, removeReel, setLastMedia, saveSnapshots, sanitizeMedia, validMediaId } from './settings.js';
-import { getRules, getReposts, getCurrent, startRepost, getRepostMetrics, publicVideoPath } from './reposts.js';
-import { listPosts, createPost, cancelPost, retryPost, retryPostAutomation, saveUpload, deleteUpload, mediaFilePath, startPublishScheduler } from './publish.js';
+import { getRules, getReposts, getCurrent, startRepost, getRepostMetrics, getPostMetrics, publicVideoPath } from './reposts.js';
+import { planPost, listPosts, createPost, cancelPost, retryPost, retryPostAutomation, saveUpload, deleteUpload, mediaFilePath, startPublishScheduler } from './publish.js';
 import * as tiktok from './tiktok.js';
 import { getSchedule, saveSchedule, runScheduleNow, startScheduler, timeZone } from './repostSchedule.js';
 import { listEvents, saveEvent, deleteEvent } from './calendar.js';
@@ -145,6 +148,47 @@ function checkToken() {
 }
 const wrap = (fn) => (req, res) =>
   fn(req, res).catch((e) => res.status(e.status && e.status < 600 ? e.status : 500).json({ error: e.message }));
+
+// Resumen de fuentes locales, sin pedir nuevas métricas a las redes.
+app.get('/api/workspace', wrap(async (req, res) => {
+  const [events, people, publish, gates, log, stories] = await Promise.allSettled([
+    listEvents(), contacts.list(), listPosts(), listGates(), getLog(), getStoryReplies(),
+  ]);
+  const unavailable = [events, people, publish, gates, log, stories].map((r, i) =>
+    r.status === 'rejected' && ['Calendario', 'Networking', 'Programadas', 'Descargas', 'Envíos', 'Historias'][i]).filter(Boolean);
+  const post = ({ id, kind, caption, status, doneAt, scheduledAt, createdAt, network, automation }) =>
+    ({ id, kind, caption, status, doneAt, scheduledAt, createdAt, network, automation: { status: automation?.status } });
+  res.json({
+    unavailable, timeZone: timeZone(), events: events.value || [],
+    people: (people.value || []).map(({ id, name, instagram, tags, role, stage, followUp, updatedAt, genre, arContact }) =>
+      ({ id, name, instagram, tags, role, stage, followUp, updatedAt, genre, arContact })),
+    scheduled: publish.value?.scheduled.map(post) || [], history: publish.value?.history.map(post) || [],
+    gates: (gates.value || []).map((gate) => {
+      const { id, title, artist, stats, updatedAt } = gate;
+      return { id, title, artist, stats, updatedAt, milestoneAt: downloadMilestone(gate) };
+    }),
+    sends: Object.values(log.value || {}).filter((r) => typeof r?.at === 'string' && ['replied', 'sent', 'manual'].includes(r.status)).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8)
+      .map(({ at, mediaId, username }) => ({ at, mediaId, username })),
+    stories: (stories.value?.events || []).map(({ mid, status, sentAt, at }) => ({ id: mid, status, sentAt, at })),
+  });
+}));
+
+async function diskUsage(dir) {
+  let total = 0;
+  for (const item of await readdir(dir, { withFileTypes: true })) {
+    const file = path.join(dir, item.name);
+    if (item.isDirectory()) total += await diskUsage(file);
+    if (item.isFile()) total += await stat(file).then((s) => s.size).catch((e) => { if (e.code !== 'ENOENT') throw e; return 0; });
+  }
+  return total;
+}
+
+app.get('/api/storage', wrap(async (req, res) => {
+  const gates = await listGates();
+  const remote = new Map(gates.filter((g) => g.fileStore === 'r2').map((g) => [g.file, g.fileSize]));
+  res.json({ disk: existsSync(dataDir) ? await diskUsage(dataDir) : 0,
+    remote: [...remote.values()].reduce((sum, n) => sum + n, 0), soundcloud: soundcloudConfigured() });
+}));
 
 // La agenda requiere sesión, pero no depende de la conexión con Instagram.
 app.get('/api/calendar', wrap(async (req, res) => {
@@ -335,6 +379,8 @@ app.post('/api/reposts', wrap(async (req, res) => {
 }));
 
 app.get('/api/reposts/metrics', wrap(async (req, res) => res.json(await getRepostMetrics())));
+// Métricas de cada publicación reciente (pantalla «Publicaciones»). ?fresh=1 salta la caché de 10 min.
+app.get('/api/posts/metrics', wrap(async (req, res) => res.json(await getPostMetrics({ fresh: req.query.fresh === '1' }))));
 
 // ---------- TikTok (server/src/tiktok.js) ----------
 app.get('/api/tiktok', wrap(async (req, res) => res.json(await tiktok.getStatus())));
@@ -347,6 +393,7 @@ app.get('/api/publish', wrap(async (req, res) => res.json(await listPosts())));
 app.post('/api/publish/media', wrap(async (req, res) => res.json(await saveUpload(req))));
 app.delete('/api/publish/media/:name', wrap(async (req, res) => res.json(await deleteUpload(req.params.name))));
 app.post('/api/publish', wrap(async (req, res) => res.json(await createPost(req.body, { dryRun: req.body?.dryRun !== false }))));
+app.post('/api/publish/:id/plan', wrap(async (req, res) => res.json(await planPost(req.params.id, req.body))));
 app.post('/api/publish/:id/cancel', wrap(async (req, res) => res.json(await cancelPost(req.params.id))));
 app.post('/api/publish/:id/retry', wrap(async (req, res) => res.json(await retryPost(req.params.id))));
 app.post('/api/publish/:id/automation/retry', wrap(async (req, res) => res.json(await retryPostAutomation(req.params.id))));

@@ -32,6 +32,7 @@ export async function call(path, options) {
     window.dispatchEvent(new Event('auth-required')); // la sesión venció
   }
   if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+  if (options?.method && /^\/(contacts|calendar|publish|gates)(\/|$)/.test(path)) window.dispatchEvent(new Event('workspace-refresh'));
   return data;
 }
 
@@ -116,6 +117,7 @@ export const api = {
   reposts: () => call('/reposts'),
   startRepost: (body) => call('/reposts', { method: 'POST', body }),
   repostMetrics: () => call('/reposts/metrics'),
+  postMetrics: ({ fresh = false } = {}) => call(`/posts/metrics${fresh ? '?fresh=1' : ''}`),
   repostSchedule: () => call('/reposts/schedule'),
   saveRepostSchedule: (body) => call('/reposts/schedule', { method: 'PUT', body }),
   runRepostSchedule: () => call('/reposts/schedule/run', { method: 'POST' }),

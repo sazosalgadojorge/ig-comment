@@ -11,7 +11,7 @@ import { annotateComments, matchesKeywords, eligibleFor } from './comments.js';
 import { createJob, cancelJob, isFatal, isRateLimit } from './jobs.js';
 
 const MAX_RECENT = 50;
-export const MAX_AUTOMATIONS = 10;
+export const MAX_AUTOMATIONS = 30; // cada uno consulta a Meta en cada revisión: con muchos activos conviene un intervalo de 5–10 min
 const RATE_LIMIT_WAIT_MS = 15 * 60 * 1000; // si Meta limita las llamadas, se espera esto antes de volver a revisar
 const RESUME_RETRY_MS = 2 * 60 * 1000;
 const RESUME_ATTEMPTS = 15; // cada uno consulta a Meta en cada revisión: más sube el riesgo del límite de llamadas
@@ -23,6 +23,20 @@ export function pickNew(comments, log, { since, seen, keywords, includeMedia, mo
   const fresh = comments.filter((c) => new Date(c.timestamp).getTime() >= since && !seen.has(c.id));
   return annotateComments(fresh, log, now).filter((c) => eligibleFor(c, mode) && matchesKeywords(c, keywords, includeMedia));
 }
+
+// Intervalo según la última actividad (comentario más nuevo o activación): las publicaciones con
+// movimiento se revisan al ritmo elegido y las quietas más espaciado, para gastar menos llamadas a Meta.
+// Nunca baja del intervalo elegido; un comentario nuevo lo vuelve a acelerar en la revisión siguiente.
+const HOUR = 3600 * 1000;
+const ACTIVITY_STEPS = [[6 * HOUR, 0], [48 * HOUR, 5 * 60000], [7 * 24 * HOUR, 15 * 60000], [Infinity, 30 * 60000]];
+export function adaptiveInterval(baseMs, lastActivity, now = Date.now()) {
+  const idle = Math.max(0, now - lastActivity);
+  const [, floor] = ACTIVITY_STEPS.find(([limit]) => idle < limit);
+  return Math.max(baseMs, floor);
+}
+
+const newest = (comments, fallback) =>
+  comments.reduce((max, c) => Math.max(max, Date.parse(c.timestamp) || 0), fallback);
 
 const view = ({ timer, seen, ...rest }) => rest;
 
@@ -102,6 +116,8 @@ export function startAutomation({ igUserId, ownUsername, mediaId, mode = 'dm', k
     dryRun,
     intervalMs: Math.max(Number(intervalMin) * 60000 || 0, isMock() ? 10000 : 60000),
     since: Number.isFinite(since) ? since : now,
+    currentIntervalMs: null,
+    lastActivity: null,
     startedAt: new Date(now).toISOString(),
     checks: 0,
     lastCheck: null,
@@ -146,13 +162,16 @@ async function tick(a) {
   if (!isCurrent(a) || a.status !== 'running') return;
   let wait = a.intervalMs;
   const pause = (message) => {
-    wait = Math.max(a.intervalMs, RATE_LIMIT_WAIT_MS);
+    wait = Math.max(wait, RATE_LIMIT_WAIT_MS);
     a.lastError = `Meta limitó las llamadas (${message}). Sigue activo: vuelve a revisar en ${Math.round(wait / 60000)} min.`;
   };
   try {
     const [comments, log] = await Promise.all([listComments(a.mediaId), getLog()]);
     a.checks++;
     a.lastCheck = new Date().toISOString();
+    a.lastActivity = newest(comments, Math.max(a.since, Date.parse(a.lastActivity) || 0));
+    wait = adaptiveInterval(a.intervalMs, a.lastActivity);
+    a.lastActivity = new Date(a.lastActivity).toISOString();
     const items = pickNew(comments, log, a);
     a.lastError = null;
     items.forEach((c) => a.seen.add(c.id)); // no se reintenta: Meta permite un solo mensaje por comentario
@@ -194,6 +213,7 @@ async function tick(a) {
   }
   if (isCurrent(a) && a.status === 'error') persist(); // detenido por error: no se reactiva al reiniciar
   if (!isCurrent(a) || a.status !== 'running') return;
+  a.currentIntervalMs = wait;
   a.nextCheck = new Date(Date.now() + wait).toISOString();
   a.timer = setTimeout(() => tick(a), wait);
 }

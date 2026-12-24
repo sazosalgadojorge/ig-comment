@@ -7,13 +7,22 @@ App local para enviar **una respuesta privada (DM) con un enlace** a quienes com
 - `server/`: Node + Express. Guarda el token en `.env` y es el único que habla con Meta. Escucha solo en `127.0.0.1`.
 - `web/`: React + Vite. Elegir la publicación, revisar comentarios, escribir el mensaje y enviar con progreso.
 
+## Trabajo diario
+
+- El botón **+** abre las acciones rápidas desde cualquier vista. Puedes crear una publicación, un evento, un contacto, un sello o una página de descarga, o configurar un reel.
+- Usa **⌘ K** o **Ctrl K** para encontrar secciones, contactos, sellos, eventos, publicaciones y descargas. El buscador guarda las seis últimas búsquedas en este navegador. Elige **Borrar historial** para quitarlas. Al final de los resultados puedes consultar más publicaciones de Instagram.
+- **Mi día** usa la zona del calendario. La campana se actualiza dentro de la aplicación cada minuto y al volver a la ventana. Al abrirla se marcan como leídos los avisos presentes. Muestra hasta 20 avisos y prioriza los pendientes vigentes, incluidos seguimientos vencidos. Los avisos históricos dejan de aparecer tras 30 días. No se envían correos ni notificaciones externas.
+- Arrastra una cita individual a otro día en la cuadrícula. Las series se editan completas. Una serie mensual omite los meses sin ese día. Las publicaciones se mueven desde **Programadas**. Duplicar una de Instagram crea una copia sin activar respuestas. Para TikTok hay que confirmar la privacidad en un nuevo envío.
+- **Vista** permite elegir columnas y orden. En Networking y Fans también puedes guardar filtros con nombre. Las preferencias, lecturas y plantillas se guardan en el navegador. Los borradores y la biblioteca usan IndexedDB en ese mismo navegador. Cerrar sesión conserva esos datos locales. Borrar los datos del sitio los elimina.
+- Los contactos, las conversaciones y el calendario se guardan en el servidor. Las estadísticas diarias de las páginas de descarga se registran en UTC a partir de la actualización, hasta 366 días con actividad. El total histórico se conserva.
+
 ## Cómo está ordenada la app
 
-Una barra lateral (abajo en el celular) agrupa todo por objetivo. La pantalla va en la dirección (`#/publicar`), así recargar o el botón Atrás no te devuelven al inicio.
+Una barra lateral (abajo en el celular) agrupa todo por objetivo. La pantalla va en la dirección (`/publicar`), así puedes recargar, volver atrás o compartir un enlace directo. Los marcadores anteriores como `/#/publicar` se convierten a `/publicar` al abrirlos.
 
 - **Inicio**: arriba, seguidores nuevos, alcance y visitas al perfil de los últimos 7 días (de `GET /api/account-insights?days=7`; cada número lleva a Medir › Tu cuenta). Debajo, qué responder (automáticos activos y avisos de historias), qué se publica (programadas y resubida diaria) y un dato de métricas.
 - **Responder**: Comentarios y DMs (los reels y su envío), Historias (respuestas automáticas).
-- **Crear**: Publicar, Calendario, Networking, Programadas (con el historial), Resubir reels, Páginas de descarga.
+- **Crear** incluye Publicar, Calendario, Networking, Sellos discográficos, Programadas (con el historial), Resubir reels y Páginas de descarga.
 - **Medir**: Tu cuenta, Publicaciones (lo que sumaron las resubidas y las métricas de historias), Comparar cuentas, Fans.
 - **Ajustes**: conexión con Meta (avisos de mensajes), registro de envíos (exportar, respaldo, importar) y salir.
 
@@ -96,7 +105,9 @@ Crear › Páginas de descarga (y Medir › Fans). Reemplaza a Hypeddit con pág
      ```
   4. Agrega las cuatro variables en Railway. El formulario dirá «Se guarda en Cloudflare R2».
 - **Correo para descargar**: si la página lo pide (opción por página), el fan tiene que escribir su correo y marcar la casilla de aceptación para continuar; «Continuar» se activa recién entonces y el servidor también lo exige (se guarda el texto aceptado y la fecha). Sin esa opción, se descarga sin dejar datos. Máximo 10 registros por IP cada 10 min (la descarga sigue igual).
-- **Números por página**: visitas, toques en comentar, like, repost y seguir, descargas y cuántos dejaron datos. Cada persona cuenta una vez cada 30 min; las IP solo se usan en memoria. Son toques en los botones: SoundCloud no informa si la persona terminó comentando.
+- **Etapas en Fans**. Al aceptar y continuar se guarda el registro. Sin JavaScript se guarda al enviar el formulario. Una autorización correcta marca «Conectado», incluso si SoundCloud no devuelve el nombre. Una cancelación o fallo de autorización marca «Error de conexión». Si la persona cierra la ventana sin volver, queda «Registrado». El primer acceso autorizado a la descarga por intento marca «Descarga solicitada». La app no puede verificar si la transferencia terminó.
+- **Conversión en Fans**. Porcentaje de contactos con al menos una solicitud entre los registrados con seguimiento, para todos los temas o para el tema seleccionado. Se conservan los últimos 50 intentos por contacto. Los registros anteriores se muestran aparte y quedan fuera del cálculo. El CSV separa los temas solicitados de los registrados.
+- **Números por página**: visitas, toques en comentar, like, repost y seguir, descargas y cuántos dejaron datos. Las visitas, los clics y las solicitudes se cuentan una vez por IP cada 30 min. Las IP solo se usan en memoria. Son toques en los botones: SoundCloud no informa si la persona terminó comentando.
 - **Fans**: una fila por persona, uniendo a quienes dejaron datos con quienes comentaron tus reels y recibieron DM o respuesta desde FlashReply (sale del registro de envíos). Buscar, filtrar, exportar CSV y borrar los datos de alguien que lo pida. La app no lee tu bandeja de DMs, así que quien solo te escribió por mensaje no aparece. FlashReply no envía correos: la lista es para que la uses donde quieras.
 - «Traer título y carátula» usa el oEmbed público de SoundCloud (sin credenciales). En `MOCK_META=1` devuelve datos de ejemplo.
 - Queda en `data/gates.json` y `data/fans.json` (en Railway, dentro del volumen de `DATA_DIR`). Los enlaces usan un código estable de 12 caracteres que se conserva al editar el título. Las direcciones anteriores con `/d/<nombre>` siguen funcionando y comparten estadísticas. Para elegir el dominio de descarga, configura `GATE_PUBLIC_URL` con el origen HTTPS. Si está vacío, se usa `PUBLIC_URL` o el origen de la petición.
@@ -201,9 +212,9 @@ El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gi
 
 ## Networking
 
-En **Crear › Networking** (`#/networking`), usa **Nuevo contacto** para registrar a un productor, DJ, artista o sello. Solo necesitas un nombre o alias. La ficha permite indicar rol, géneros, empresa, país, ciudad, Instagram, correo, teléfono, enlace musical, estado, fechas y notas. Pulsa el nombre o el lápiz para editarla. El usuario de Instagram no se puede repetir.
+En **Crear › Networking** (`/networking`), usa **Nuevo contacto** para registrar a un productor, DJ, artista o sello. Solo necesitas un nombre o alias. La ficha permite indicar rol, géneros, empresa, país, ciudad, Instagram, correo, teléfono, enlace musical, estado, fechas y notas. Pulsa el nombre o el lápiz para editarla. El usuario de Instagram no se puede repetir.
 
-El directorio se ordena por próximo seguimiento y luego por nombre. Busca por texto, filtra por rol o estado y usa **Pendientes hasta hoy** para ver a quién escribir. **Exportar CSV** descarga los contactos filtrados. Los seguimientos aparecen en el calendario como eventos de día completo que abren la ficha. Al cambiar o quitar la fecha, el calendario se actualiza al volver a abrirlo. No se envían mensajes.
+El directorio se ordena por próximo seguimiento y luego por nombre. Busca por texto, filtra por rol o estado y usa **Pendientes** para ver a quién escribir. **Exportar CSV** descarga los contactos filtrados. Los seguimientos aparecen en el calendario como eventos de día completo que abren la ficha. Al cambiar o quitar la fecha, el calendario se actualiza al volver a abrirlo. No se envían mensajes.
 
 Elige un país y busca tu ciudad. Puedes escribir sin tildes y usar una localidad que falte en la lista. Cambiar de país limpia la ciudad anterior.
 
@@ -211,9 +222,15 @@ Las fichas se guardan en el servidor en `DATA_DIR/contacts.json` (en simulación
 
 Las localidades provienen de [GeoNames](https://www.geonames.org/) vía [cities.json](https://github.com/lutangar/cities.json), con licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Al iniciar Vite o compilar, `web/scripts/cities.js` agrupa los nombres por país, elimina duplicados y los ordena. Solo se descarga el listado del país elegido.
 
+## Sellos discográficos
+
+En **Crear › Sellos discográficos** (`/sellos`) puedes registrar un sello por nombre, añadir su contacto de A&R, indicar si acepta demos y anotar los requisitos y el portal de envío. El botón del portal abre la página del sello. FlashReply no envía música automáticamente.
+
+El directorio comparte las fichas con Networking. Los contactos con rol **Sello** aparecen en ambas vistas. Si cambias el rol en Networking, la ficha sale del directorio. Si la eliminas, también se elimina de Networking y del calendario. Puedes filtrar por recepción de demos, favoritos y pendientes, buscar por género o ubicación y exportar los resultados en CSV.
+
 ## Calendario del artista
 
-En **Crear › Calendario** (`#/calendario`), elige un día y pulsa **Nuevo evento**. Puedes organizar lanzamientos, shows, sesiones de estudio, entregas, promociones y reuniones. La vista Mes muestra el detalle del día seleccionado. Agenda lista los eventos del mes y permite filtrarlos por tipo. Abre un evento para editarlo o eliminarlo. Las publicaciones pendientes de Instagram y TikTok aparecen automáticamente y se gestionan en Programadas.
+En **Crear › Calendario** (`/calendario`), elige un día y pulsa **Nuevo evento**. Puedes organizar lanzamientos, shows, sesiones de estudio, entregas, promociones y reuniones. La vista Mes muestra el detalle del día seleccionado. Agenda lista los eventos del mes y permite filtrarlos por tipo. Abre un evento para editarlo o eliminarlo. Las publicaciones pendientes de Instagram y TikTok aparecen automáticamente y se gestionan en Programadas.
 
 La agenda usa la misma zona horaria que las publicaciones (`REPOST_TZ`, por defecto `America/Santiago`). Los eventos con hora se guardan en UTC y conservan la zona de creación o edición. En los eventos de día completo, la fecha final se incluye. Los datos se guardan en `DATA_DIR/calendar.json` o `calendar.mock.json` en simulación. Cada evento tiene un identificador estable, versión y fechas de creación y actualización. La sincronización con proveedores externos queda pendiente.
 
@@ -284,6 +301,7 @@ Crear › **Publicar › TikTok**. Conectas tu cuenta de TikTok una vez («Conec
 | DELETE | `/api/fans/:id` | Borra los datos que un fan dejó al descargar |
 | GET | `/:code` o `/d/:slug` | Página pública de descarga (sin contraseña) |
 | POST | `/:code/click/:action` | Cuenta un toque en `comment`, `like`, `repost` o `follow` |
+| POST | `/:code/signup` | Registra el correo con consentimiento y devuelve un identificador del intento |
 | POST | `/:code/soundcloud` | Guarda los datos (si aceptó) y lleva a autorizar SoundCloud con las acciones elegidas `do` y `comment` |
 | GET | `/soundcloud/callback` | Regreso desde SoundCloud: hace las acciones, descarta el token y vuelve a la página |
 | POST | `/api/gates/files?name=` | Sube el archivo de una página (el cuerpo es el archivo). Devuelve `{file, fileName, fileSize}` para guardarlo en la página |

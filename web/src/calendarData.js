@@ -1,3 +1,15 @@
+export const categories = {
+  release: { label: 'Lanzamiento', color: 'bg-violet-500' },
+  show: { label: 'Show', color: 'bg-orange-500' },
+  studio: { label: 'Estudio', color: 'bg-sky-500' },
+  delivery: { label: 'Entrega', color: 'bg-rose-500' },
+  promotion: { label: 'Promoción', color: 'bg-teal-500' },
+  meeting: { label: 'Reunión', color: 'bg-amber-500' },
+  other: { label: 'Otro', color: 'bg-slate-500' },
+  post: { label: 'Publicación', color: 'bg-indigo-500' },
+  followUp: { label: 'Seguimiento', color: 'bg-pink-500' },
+};
+
 // La cuadrícula opera sobre fechas civiles. UTC evita saltos de día por la zona del navegador.
 const dayMs = 86400000;
 const isoDate = (ms) => new Date(ms).toISOString().slice(0, 10);
@@ -14,15 +26,43 @@ export function shiftMonth(selected, delta) {
   return isoDate(first.setUTCMonth(first.getUTCMonth() + delta));
 }
 
+const formatters = new Map();
 export function localTime(instant, timeZone) {
-  const parts = new Intl.DateTimeFormat('en-CA', {
+  if (!formatters.has(timeZone)) formatters.set(timeZone, new Intl.DateTimeFormat('en-CA', {
     timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hourCycle: 'h23', hour: '2-digit', minute: '2-digit',
-  }).formatToParts(new Date(instant));
+  }));
+  const parts = formatters.get(timeZone).formatToParts(new Date(instant));
   const p = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
   return p.year + '-' + p.month + '-' + p.day + 'T' + p.hour + ':' + p.minute;
 }
 
-export function calendarItems(events, posts, zone) {
+export function shiftDay(value, delta) {
+  return isoDate(Date.parse(value.slice(0, 10)) + delta * dayMs) + value.slice(10);
+}
+
+export function weekDays(selected) {
+  const offset = (new Date(selected).getUTCDay() + 6) % 7;
+  return Array.from({ length: 7 }, (_, i) => shiftDay(selected, i - offset));
+}
+
+// Las repeticiones conservan la hora local, incluso al cambiar el horario de verano.
+export function occurrences(event, first, last) {
+  if (!event.repeat || !first) return [event];
+  const base = event.start.slice(0, 10);
+  const duration = (Date.parse(event.end.slice(0, 10)) - Date.parse(base)) / dayMs;
+  const begin = Math.max(0, (Date.parse(first) - Date.parse(base)) / dayMs - duration);
+  const stop = (Date.parse(event.until && event.until < last ? event.until : last) - Date.parse(base)) / dayMs;
+  const result = [];
+  for (let i = begin; i <= stop; i++) {
+    if (event.repeat === 'weekly' && i % 7) continue;
+    const start = shiftDay(event.start, i);
+    if (event.repeat === 'monthly' && start.slice(8, 10) !== base.slice(8)) continue;
+    result.push({ ...event, series: event, start, end: shiftDay(event.end, i) });
+  }
+  return result;
+}
+
+export function calendarItems(events, posts, zone, first, last) {
   const manual = events.map((e) => e.allDay ? e : { ...e, start: localTime(e.start, zone), end: localTime(e.end, zone) });
   const scheduled = posts.map((p) => {
     const start = localTime(p.scheduledAt, zone);
@@ -30,7 +70,7 @@ export function calendarItems(events, posts, zone) {
     const network = p.network === 'tiktok' ? 'TikTok' : 'Instagram';
     return { id: 'post-' + p.id, category: 'post', start, end: start, title: p.caption || type || network, location: network + ' · ' + (type || 'Publicación') };
   });
-  return [...manual, ...scheduled].sort((a, b) => a.start.localeCompare(b.start) || a.title.localeCompare(b.title));
+  return [...manual.flatMap((e) => occurrences(e, first, last)), ...scheduled].sort((a, b) => a.start.localeCompare(b.start) || a.title.localeCompare(b.title));
 }
 
 export function onDay(event, day) {

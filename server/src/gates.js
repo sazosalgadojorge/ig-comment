@@ -85,6 +85,8 @@ export function sanitizeGateInput(input) {
   const file = typeof input.file === 'string' && FILE_NAME.test(input.file) ? input.file : '';
   const out = {
     title,
+    accent: typeof input.accent === 'string' && /^#[0-9a-f]{6}$/i.test(input.accent) ? input.accent : '',
+    buttonLabel: text(input.buttonLabel, 40),
     artist: text(input.artist, 80),
     description: text(input.description, 500),
     soundcloudUrl: soundcloudTrackUrl(input.soundcloudUrl),
@@ -116,7 +118,7 @@ function sanitizeStored(g) {
     const clean = sanitizeGateInput(g);
     const stats = emptyStats();
     if (isObject(g.stats)) for (const k of STAT_KEYS) if (Number.isFinite(g.stats[k]) && g.stats[k] > 0) stats[k] = Math.floor(g.stats[k]);
-    return { id: g.id, code: gateCode(g.id), ...clean, slug: g.slug, createdAt: g.createdAt, updatedAt: g.updatedAt, stats };
+    return { id: g.id, code: gateCode(g.id), ...clean, slug: g.slug, createdAt: g.createdAt, updatedAt: g.updatedAt, stats, daily: isObject(g.daily) ? g.daily : {} };
   } catch {
     return null;
   }
@@ -187,7 +189,7 @@ export async function createGate(input) {
     id = randomBytes(12).toString('hex');
     code = gateCode(id);
   } while (gates.some((g) => g.code === code));
-  const gate = { id, code, ...clean, slug: clean.slug || uniqueSlug(slugify(clean.title), gates), createdAt: now, updatedAt: now, stats: emptyStats() };
+  const gate = { id, code, ...clean, slug: clean.slug || uniqueSlug(slugify(clean.title), gates), createdAt: now, updatedAt: now, stats: emptyStats(), daily: {} };
   gates.push(gate);
   await persist();
   return gate;
@@ -216,10 +218,26 @@ export async function deleteGate(id) {
   await dropFile(removed.file, removed.fileStore, gates);
 }
 
+// Fecha del último centenar de descargas, independiente de la edición de la página.
+export function downloadMilestone(gate) {
+  const total = gate.stats.downloads;
+  if (total < 100) return null;
+  let after = total % 100;
+  for (const day of Object.keys(gate.daily || {}).sort().reverse()) {
+    after -= gate.daily[day].downloads || 0;
+    if (after < 0) return day;
+  }
+  return gate.createdAt;
+}
+
 export async function countStat(id, key) {
   if (!STAT_KEYS.includes(key)) return;
   const g = (await load()).find((x) => x.id === id);
   if (!g) return;
+  const day = new Date().toISOString().slice(0, 10);
+  const daily = g.daily[day] ||= {};
+  daily[key] = (daily[key] || 0) + 1;
+  if (Object.keys(g.daily).length > 366) delete g.daily[Object.keys(g.daily).sort()[0]];
   g.stats[key] = (g.stats[key] || 0) + 1;
   await persist();
 }

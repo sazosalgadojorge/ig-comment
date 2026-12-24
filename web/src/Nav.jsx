@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   House, MessageCircle, MessagesSquare, Aperture, SquarePlus, Send, CalendarClock, CalendarDays, Repeat, Download,
-  ChartColumn, TrendingUp, LayoutList, Users, Heart, Settings, ChevronRight, ContactRound,
+  ChartColumn, TrendingUp, LayoutList, Users, Heart, Settings, ChevronRight, ContactRound, Disc3,
 } from 'lucide-react';
-import { SCREENS, GROUPS, groupOf, parseClosedGroups, toggleGroup, isGroupOpen } from './nav.js';
+import { SCREENS, GROUPS, groupOf, linkTo, parseClosedGroups, toggleGroup, isGroupOpen } from './nav.js';
 import { AUTHOR } from './Brand.jsx';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -16,6 +16,7 @@ import {
 export const ICONS = {
   calendario: CalendarDays,
   networking: ContactRound,
+  sellos: Disc3,
   inicio: House, responder: MessageCircle, crear: SquarePlus, medir: ChartColumn, ajustes: Settings,
   dms: MessagesSquare, historias: Aperture, publicar: Send, programadas: CalendarClock, resubir: Repeat, descargas: Download,
   cuenta: TrendingUp, publicaciones: LayoutList, comparar: Users, fans: Heart,
@@ -30,9 +31,11 @@ function Item({ id, screen, go, badge }) {
   const Icon = ICONS[id];
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton isActive={screen === id} onClick={() => go(id)} tooltip={SCREENS[id]} aria-current={screen === id ? 'page' : undefined}>
-        <Icon />
-        <span>{SCREENS[id]}</span>
+      <SidebarMenuButton asChild isActive={screen === id} tooltip={SCREENS[id]} aria-current={screen === id ? 'page' : undefined}>
+        <a {...linkTo(id, go)}>
+          <Icon />
+          <span>{SCREENS[id]}</span>
+        </a>
       </SidebarMenuButton>
       {badge ? <SidebarMenuBadge>{badge}</SidebarMenuBadge> : null}
     </SidebarMenuItem>
@@ -62,7 +65,7 @@ export function AppSidebar({ screen, go, badges = {} }) {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild tooltip="FlashReply">
-              <a href="#/" onClick={(e) => { e.preventDefault(); go('inicio'); }}>
+              <a {...linkTo('inicio', go)}>
                 <img src="/icon.svg" alt="" className="size-8 shrink-0" />
                 <span className="grid leading-tight">
                   <strong className="font-semibold">FlashReply</strong>
@@ -162,7 +165,7 @@ export function SubNav({ screen, go }) {
   const group = groupOf(screen);
   if (!group) return null;
   return (
-    <nav ref={nav} aria-label={group.label} className="-mx-4 mt-1 mb-2 flex gap-1.5 overflow-x-auto px-4 pb-1.5 [scrollbar-width:none] md:hidden">
+    <nav ref={nav} aria-label={group.label} className="workspace-subnav -mx-4 mt-1 mb-2 flex gap-1.5 overflow-x-auto px-4 pb-2 md:hidden">
       {group.screens.map((id) => (
         <Button
           key={id}

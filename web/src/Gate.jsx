@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api, apiServer } from './api.js';
 import App from './App.jsx';
+import { HomeSkeleton } from './HomeSkeletons';
+import { routeFromLocation } from './nav.js';
 import Brand from './Brand.jsx';
 import { Spinner } from './Flash.jsx';
 import { Input } from '@/components/ui/input';
@@ -44,6 +46,7 @@ export default function Gate() {
   }
 
   if (!session) {
+    if (!error && routeFromLocation(window.location).screen === 'inicio') return <HomeSkeleton />;
     return (
       <main data-slot="page" className="mx-auto grid min-h-svh max-w-md place-items-center p-6">
         {error ? <ErrorAlert title="No pude conectar con el servidor">{apiServer ? `${apiServer}: ` : ''}{error}</ErrorAlert> : <Spinner />}

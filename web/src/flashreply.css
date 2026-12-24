@@ -30,7 +30,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) {
     --ui-background: #141517;
     --ui-foreground: #eceef1;
     --ui-card: #1d1e21;
@@ -58,4 +58,33 @@
     --ui-sidebar-border: #2e3035;
     --ui-sidebar-ring: #ff9262;
   }
+}
+
+:root[data-theme="dark"] {
+  --ui-background: #141517;
+  --ui-foreground: #eceef1;
+  --ui-card: #1d1e21;
+  --ui-card-foreground: #eceef1;
+  --ui-popover: #1d1e21;
+  --ui-popover-foreground: #eceef1;
+  --ui-primary: #ff9262;
+  --ui-primary-foreground: #202124;
+  --ui-secondary: #26272b;
+  --ui-secondary-foreground: #eceef1;
+  --ui-muted: #26272b;
+  --ui-muted-foreground: #a5a8b0;
+  --ui-accent: #26272b;
+  --ui-accent-foreground: #eceef1;
+  --ui-destructive: #f2a49b;
+  --ui-border: #2e3035;
+  --ui-input: #40424a;
+  --ui-ring: #ff9262;
+  --ui-sidebar: #191a1d;
+  --ui-sidebar-foreground: #eceef1;
+  --ui-sidebar-primary: #ff9262;
+  --ui-sidebar-primary-foreground: #202124;
+  --ui-sidebar-accent: #3b271f;
+  --ui-sidebar-accent-foreground: #ffab83;
+  --ui-sidebar-border: #2e3035;
+  --ui-sidebar-ring: #ff9262;
 }

@@ -1,3 +1,6 @@
+import Templates from './Templates';
+import { usePreference } from './preferences';
+import { Views, useColumns, selectClass } from './Views';
 import { useEffect, useState } from 'react';
 import { FlowStep } from '@/components/workspace';
 import { MessagePreview } from '@/components/MessagePreview';
@@ -9,7 +12,6 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
@@ -66,7 +68,6 @@ export function Setup({ webhook, lastWebhookAt, onSubscribed }) {
     { ok: Boolean(lastWebhookAt), label: 'Avisos de Meta', detail: lastWebhookAt ? `Último: ${date(lastWebhookAt)}` : 'Todavía no llega ninguno desde que arrancó el servidor' },
   ];
   const ready = items.slice(0, 3).every((i) => i.ok);
-  const [open, setOpen] = useState(!ready && Boolean(onSubscribed));
 
   async function subscribe() {
     setBusy(true);
@@ -83,32 +84,27 @@ export function Setup({ webhook, lastWebhookAt, onSubscribed }) {
   }
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="grid gap-3 rounded-lg bg-muted/60 p-4 [overflow-wrap:anywhere]">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-sm font-medium">Avisos de historias <Badge variant={ready ? 'secondary' : 'outline'}>{ready ? 'Listos' : 'Falta configurar'}</Badge></span>
-        <CollapsibleTrigger asChild><Button variant="ghost" size="sm">{open ? 'Ocultar' : 'Ver detalle'}</Button></CollapsibleTrigger>
-      </div>
-      <CollapsibleContent className="grid gap-3">
-        <ul className="m-0 grid list-none gap-2 p-0">
-          {items.map((i) => (
-            <li key={i.label} className="flex items-start gap-2 text-sm">
-              {i.ok ? <CircleCheck className="mt-0.5 size-4 shrink-0" /> : <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
-              <div><div className="font-medium">{i.label}</div><div className="text-muted-foreground">{i.detail}</div></div>
-            </li>
-          ))}
-        </ul>
-        <p className="m-0 text-sm text-muted-foreground">
-          En tu app de Meta: Instagram → Webhooks, pega la URL y el token de verificación y suscribe el campo «messages».
-          La app tiene que estar en modo Live para que Meta mande avisos.
-        </p>
-        {webhook.canSubscribe && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={subscribe} disabled={busy || !ready}>{busy ? 'Activando…' : 'Activar avisos en mi cuenta'}</Button>
-            {msg && <span className="text-sm text-muted-foreground">{msg}</span>}
-          </div>
-        )}
-      </CollapsibleContent>
-    </Collapsible>
+    <section className="grid min-w-0 gap-3 rounded-lg bg-muted/60 p-4 wrap-anywhere">
+      <h3 className="flex flex-wrap items-center gap-2 text-sm font-medium">Avisos de historias <Badge variant={ready ? 'secondary' : 'outline'}>{ready ? 'Listos' : 'Falta configurar'}</Badge></h3>
+      <ul className="m-0 grid list-none gap-x-6 gap-y-3 p-0 md:grid-cols-2">
+        {items.map((i) => (
+          <li key={i.label} className="flex items-start gap-2 text-sm">
+            {i.ok ? <CircleCheck className="mt-0.5 size-4 shrink-0" /> : <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
+            <div><div className="font-medium">{i.label}</div><div className="text-muted-foreground">{i.detail}</div></div>
+          </li>
+        ))}
+      </ul>
+      <p className="m-0 text-sm text-muted-foreground">
+        En Instagram → Webhooks de tu app de Meta, pega la URL y el token de verificación y suscribe el campo «messages».
+        Activa el modo Live para recibir avisos.
+      </p>
+      {webhook.canSubscribe && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={subscribe} disabled={busy || !ready}>{busy ? 'Activando…' : 'Activar avisos en mi cuenta'}</Button>
+          {msg && <span className="text-sm text-muted-foreground">{msg}</span>}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -195,6 +191,7 @@ function Replies({ data, webhook, mock, onChange, onReload }) {
                         <Label htmlFor="reply-keywords">Palabras clave (opcional)</Label>
                         <Input id="reply-keywords" value={c.reply.keywords} placeholder="Ej. link, info" onChange={(e) => kind('reply', { keywords: e.target.value })} />
                       </div>}
+                      <Templates group="stories" value={c[k].templates} apply={(templates) => kind(k, { templates })} disabled={busy} />
                       <Variants list={c[k].templates.length ? c[k].templates : ['']} placeholder="Escribe tu mensaje…" onChange={(templates) => kind(k, { templates })} />
                     </div>
                   )}
@@ -295,6 +292,12 @@ function Replies({ data, webhook, mock, onChange, onReload }) {
 }
 
 function Insights({ data, onChange }) {
+  const cols = useColumns('stories', [null, 'Alcance', 'Vistas', 'Salieron', 'Siguiente', 'Volvieron', 'Respuestas', 'Compartida', 'Perfil', 'Seguidores', 'Conversión']);
+  const [sort, setSort] = usePreference('stories.sort', 'timestamp');
+  const conversion = (s) => s.metrics?.reach && s.metrics.follows != null ? s.metrics.follows * 100 / s.metrics.reach : null;
+  const value = (s) => sort === 'conversion' ? conversion(s) : s.metrics?.[sort];
+  const stories = [...data.stories];
+  if (sort !== 'timestamp') stories.sort((a, b) => (value(b) ?? -1) - (value(a) ?? -1));
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
 
@@ -331,10 +334,18 @@ function Insights({ data, onChange }) {
           {data.lastRun && <span className="text-sm text-muted-foreground">Última vez: {date(data.lastRun)}</span>}
         </div>
 
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          Conversión a seguidores · Seguidores atribuidos a la historia ÷ alcance
+          <Views name="stories" control={cols.control}>
+            <select className={selectClass} value={sort} aria-label="Ordenar historias" onChange={(e) => setSort(e.target.value)}>
+              <option value="timestamp">Fecha</option><option value="reach">Alcance</option><option value="conversion">Mayor conversión</option>
+            </select>
+          </Views>
+        </div>
         {data.stories.length === 0
           ? <p className="m-0 text-sm text-muted-foreground">{data.enabled ? 'No hay historias guardadas todavía. Sube una y vuelve en un rato.' : 'Enciende la captura para empezar a guardar las métricas de tus historias.'}</p>
           : (
-            <Table>
+            <Table className={cols.className}>
               <TableHeader>
                 <TableRow>
                   <TableHead>Historia</TableHead>
@@ -347,10 +358,11 @@ function Insights({ data, onChange }) {
                   <TableHead className="text-right">Compartida</TableHead>
                   <TableHead className="text-right" title="Visitas a tu perfil desde la historia">Perfil</TableHead>
                   <TableHead className="text-right" title="Te siguieron desde la historia">Seguidores</TableHead>
+                  <TableHead className="text-right">Conversión</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {data.stories.map((s) => (
+                {stories.map((s) => (
                   <TableRow key={s.id}>
                     <TableCell>
                       {s.permalink ? <a href={s.permalink} target="_blank" rel="noreferrer" className="font-medium hover:underline">{date(s.timestamp)}</a> : date(s.timestamp)}
@@ -366,6 +378,7 @@ function Insights({ data, onChange }) {
                     <TableCell className="text-right">{fmt(s.metrics?.shares)}</TableCell>
                     <TableCell className="text-right">{fmt(s.metrics?.profile_visits)}</TableCell>
                     <TableCell className="text-right">{fmt(s.metrics?.follows)}</TableCell>
+                    <TableCell className="text-right">{conversion(s) == null ? '—' : conversion(s).toFixed(2) + ' %'}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
