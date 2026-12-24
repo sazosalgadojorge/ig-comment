@@ -12,7 +12,7 @@ import { annotateComments, parseKeywords, isReplied } from './comments.js';
 import { parseMessages } from './messages.js';
 import { getAutomations, startAutomation, stopAutomation, stopAllAutomations, resumeAutomation } from './automation.js';
 import { getSettings, saveReel, removeReel, setLastMedia, saveSnapshots, sanitizeMedia, validMediaId } from './settings.js';
-import { getRules, getReposts, getCurrent, startRepost, getRepostMetrics, publicVideoPath } from './reposts.js';
+import { getRules, getReposts, getCurrent, startRepost, getRepostMetrics, getPostMetrics, publicVideoPath } from './reposts.js';
 import { planPost, listPosts, createPost, cancelPost, retryPost, retryPostAutomation, saveUpload, deleteUpload, mediaFilePath, startPublishScheduler } from './publish.js';
 import * as tiktok from './tiktok.js';
 import { getSchedule, saveSchedule, runScheduleNow, startScheduler, timeZone } from './repostSchedule.js';
@@ -379,6 +379,8 @@ app.post('/api/reposts', wrap(async (req, res) => {
 }));
 
 app.get('/api/reposts/metrics', wrap(async (req, res) => res.json(await getRepostMetrics())));
+// Métricas de cada publicación reciente (pantalla «Publicaciones»). ?fresh=1 salta la caché de 10 min.
+app.get('/api/posts/metrics', wrap(async (req, res) => res.json(await getPostMetrics({ fresh: req.query.fresh === '1' }))));
 
 // ---------- TikTok (server/src/tiktok.js) ----------
 app.get('/api/tiktok', wrap(async (req, res) => res.json(await tiktok.getStatus())));

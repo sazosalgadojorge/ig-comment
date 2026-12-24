@@ -9,7 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { dataDir } from './store.js';
 import {
-  isMock, getMedia, createReelContainer, getContainerStatus, publishContainer, getPublishingLimit, getInsights, clearMediaCache, METRICS,
+  isMock, getMedia, createReelContainer, getContainerStatus, publishContainer, getPublishingLimit, getInsights, clearMediaCache, METRICS, listMedia,
 } from './meta.js';
 
 const HOUR = 3600 * 1000;
@@ -254,9 +254,9 @@ async function run(igUserId, entry, original) {
 const insightsCache = new Map();
 const INSIGHTS_TTL = 10 * 60 * 1000;
 
-async function insightsOf(mediaId) {
+async function insightsOf(mediaId, fresh = false) {
   const hit = insightsCache.get(mediaId);
-  if (hit && Date.now() - hit.at < INSIGHTS_TTL) return hit.value;
+  if (!fresh && hit && Date.now() - hit.at < INSIGHTS_TTL) return hit.value;
   let value;
   try {
     value = { metrics: await getInsights(mediaId) };
@@ -287,4 +287,31 @@ export async function getRepostMetrics() {
     out.push({ ...g, original, reposts, gained: sum(reposts.map((r) => r.metrics)) });
   }
   return { metrics: METRICS, groups: out, total: sum(out.map((g) => g.gained)) };
+}
+
+// ---------- Métricas de cada publicación (pantalla «Publicaciones») ----------
+// Las últimas 50 publicaciones con sus métricas; `repost` marca las que salieron de una resubida.
+export async function getPostMetrics({ fresh = false } = {}) {
+  const [media, entries] = await Promise.all([listMedia(2), load()]);
+  const reposts = new Set(entries.filter((e) => e.id).map((e) => e.id));
+  const posts = new Array(media.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < media.length) {
+      const i = next++;
+      const m = media[i];
+      posts[i] = {
+        id: m.id,
+        caption: m.caption || '',
+        type: m.media_product_type === 'REELS' || m.media_type === 'VIDEO' ? 'reel' : m.media_type === 'CAROUSEL_ALBUM' ? 'carousel' : 'photo',
+        permalink: m.permalink,
+        timestamp: m.timestamp,
+        thumbnail: m.thumbnail_url || m.media_url || null,
+        repost: reposts.has(m.id),
+        ...(await insightsOf(m.id, fresh)),
+      };
+    }
+  };
+  await Promise.all(Array.from({ length: 5 }, worker));
+  return { metrics: METRICS, posts };
 }

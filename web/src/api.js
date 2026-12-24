@@ -117,6 +117,7 @@ export const api = {
   reposts: () => call('/reposts'),
   startRepost: (body) => call('/reposts', { method: 'POST', body }),
   repostMetrics: () => call('/reposts/metrics'),
+  postMetrics: ({ fresh = false } = {}) => call(`/posts/metrics${fresh ? '?fresh=1' : ''}`),
   repostSchedule: () => call('/reposts/schedule'),
   saveRepostSchedule: (body) => call('/reposts/schedule', { method: 'PUT', body }),
   runRepostSchedule: () => call('/reposts/schedule/run', { method: 'POST' }),

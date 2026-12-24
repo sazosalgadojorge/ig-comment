@@ -39,6 +39,7 @@ const Publish = lazy(() => import('./Publish.jsx'));
 const Compare = lazy(() => import('./Compare.jsx'));
 const Reposts = lazy(() => import('./Reposts.jsx'));
 const Stories = lazy(() => import('./Stories.jsx'));
+const PostMetrics = lazy(() => import('./PostMetrics.jsx'));
 const Settings = lazy(() => import('./Settings.jsx'));
 const Calendar = lazy(() => import('./Calendar.jsx'));
 const Networking = lazy(() => import('./Networking.jsx'));
@@ -1013,13 +1014,12 @@ export default function App({ onLogout }) {
       {screen === 'networking' && <Networking key={target?.key} target={target} go={go} />}
       {screen === 'sellos' && <Networking key={target?.key} target={target} go={go} labelsOnly />}
       {screen === 'programadas' && <Publish target={target} me={me} part="scheduled" go={go} />}
-      {screen === 'resubir' && <Reposts part="repost" />}
+      {screen === 'resubir' && <Reposts />}
       {screen === 'descargas' && <Downloads key={target?.key} target={target} part="pages" />}
       {screen === 'cuenta' && <AccountMetrics />}
       {screen === 'publicaciones' && (
         <>
-          <p className="mt-4 mb-0 text-sm text-muted-foreground">Lo que lograron tus resubidas y tus historias.</p>
-          <Reposts part="metrics" />
+          <PostMetrics />
           <Stories part="metrics" />
         </>
       )}
