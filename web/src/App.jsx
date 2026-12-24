@@ -40,6 +40,8 @@ const Compare = lazy(() => import('./Compare.jsx'));
 const Reposts = lazy(() => import('./Reposts.jsx'));
 const Stories = lazy(() => import('./Stories.jsx'));
 const PostMetrics = lazy(() => import('./PostMetrics.jsx'));
+const Promote = lazy(() => import('./Promote.jsx'));
+const Ads = lazy(() => import('./Ads.jsx'));
 const Settings = lazy(() => import('./Settings.jsx'));
 const Calendar = lazy(() => import('./Calendar.jsx'));
 const Networking = lazy(() => import('./Networking.jsx'));
@@ -1019,10 +1021,12 @@ export default function App({ onLogout }) {
       {screen === 'cuenta' && <AccountMetrics />}
       {screen === 'publicaciones' && (
         <>
-          <PostMetrics />
+          <PostMetrics go={go} />
           <Stories part="metrics" />
         </>
       )}
+      {screen === 'promocionar' && <Promote key={target?.key} target={target} go={go} />}
+      {screen === 'anuncios' && <Ads go={go} />}
       {screen === 'comparar' && <Compare />}
       {screen === 'fans' && <Downloads part="fans" go={go} />}
       {screen === 'ajustes' && (
