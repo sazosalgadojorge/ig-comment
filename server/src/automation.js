@@ -205,6 +205,8 @@ async function tick(a) {
     }
   } catch (e) {
     a.lastError = e.message;
+    // Red caída o Meta sin responder: no detiene nada, se vuelve a revisar en la próxima vuelta.
+    if (e.network) a.lastError = `Falló una revisión: ${e.message}. Sigue activo: vuelve a revisar en ${Math.round(wait / 60000)} min.`;
     if (isRateLimit(e)) pause(e.message);
     else if (isFatal(e)) {
       a.status = 'error';

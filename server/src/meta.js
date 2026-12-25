@@ -42,16 +42,71 @@ const VER = process.env.IG_API_VERSION || 'v23.0';
 
 export const isMock = () => process.env.MOCK_META === '1';
 
+// Cuando la llamada ni siquiera llega a Meta (red caída, DNS, tiempo agotado), fetch solo dice «fetch failed»
+// y el motivo real queda en `cause`. Se traduce a algo legible y se reintenta un par de veces.
+const TIMEOUT_MS = { GET: 30_000, POST: 120_000 }; // un POST (publicar, DM) puede tardar más; antes no había límite
+let retryDelaysMs = [1000, 3000]; // dos reintentos, solo para lecturas (GET)
+export function _setRetryDelays(ms) {
+  retryDelaysMs = ms;
+}
+
+const NETWORK_REASONS = {
+  UND_ERR_CONNECT_TIMEOUT: 'se agotó el tiempo para conectar',
+  UND_ERR_HEADERS_TIMEOUT: 'Meta no respondió a tiempo',
+  UND_ERR_BODY_TIMEOUT: 'Meta dejó de responder a mitad de la respuesta',
+  UND_ERR_SOCKET: 'se cortó la conexión',
+  ECONNRESET: 'se cortó la conexión',
+  ECONNREFUSED: 'la conexión fue rechazada',
+  ETIMEDOUT: 'se agotó el tiempo para conectar',
+  ENOTFOUND: 'no se encontró el servidor (DNS)',
+  EAI_AGAIN: 'falló la búsqueda del servidor (DNS)',
+  ENETUNREACH: 'no hay red',
+  EHOSTUNREACH: 'no hay ruta al servidor',
+};
+
+// Error de red (no de Meta): describe el motivo con el código de `cause` (o de la causa de la causa).
+export function networkError(e, url) {
+  const host = new URL(url).host;
+  const timedOut = e?.name === 'TimeoutError' || e?.name === 'AbortError';
+  const cause = e?.cause?.cause || e?.cause || {};
+  const code = timedOut ? 'TIMEOUT' : cause.code || e?.code || '';
+  const reason = timedOut
+    ? 'Meta no respondió a tiempo'
+    : NETWORK_REASONS[code] || cause.message || e?.message || 'error de red';
+  const detail = code && code !== 'TIMEOUT' && !reason.includes(code) ? ` (${code})` : '';
+  return Object.assign(new Error(`No se pudo conectar con Instagram (${host}): ${reason}${detail}`), { network: true, causeCode: code });
+}
+
+const isNetworkFailure = (e) => e instanceof TypeError || e?.name === 'TimeoutError' || e?.name === 'AbortError';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function send(url, { method, body }) {
+  const retries = method === 'GET' ? retryDelaysMs : []; // un POST (DM, publicar) no se repite: podría salir dos veces
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fetch(url, {
+        method,
+        headers: {
+          Authorization: `Bearer ${TOKEN()}`, // sin espacios ni saltos de línea pegados por error
+          ...(body ? { 'Content-Type': 'application/json' } : {}),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(TIMEOUT_MS[method] || TIMEOUT_MS.POST),
+      });
+    } catch (e) {
+      if (!isNetworkFailure(e)) throw e;
+      const err = networkError(e, url);
+      const last = attempt >= retries.length;
+      console.error(`[meta] ${method} ${new URL(url).pathname} sin respuesta: ${err.message}${last ? '' : ` (reintento ${attempt + 1} de ${retries.length})`}`);
+      if (last) throw err;
+      await sleep(retries[attempt]);
+    }
+  }
+}
+
 async function request(url, { method = 'GET', body } = {}) {
   const started = Date.now();
-  const res = await fetch(url, {
-    method,
-    headers: {
-      Authorization: `Bearer ${TOKEN()}`, // sin espacios ni saltos de línea pegados por error
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  const res = await send(url, { method, body });
   const data = await res.json().catch(() => ({}));
   // Registro de cada llamada (sin token ni parámetros) para diagnosticar límites de Meta.
   const ms = Date.now() - started;
