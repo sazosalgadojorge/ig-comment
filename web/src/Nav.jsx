@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   House, MessageCircle, MessagesSquare, Aperture, SquarePlus, Send, CalendarClock, CalendarDays, Repeat, Download,
-  ChartColumn, TrendingUp, LayoutList, Users, Heart, Settings, ChevronRight, ContactRound, Disc3,
+  ChartColumn, TrendingUp, LayoutList, Users, Heart, Settings, ChevronRight, ContactRound, Disc3, Megaphone, Rocket, ChartNoAxesCombined,
 } from 'lucide-react';
 import { SCREENS, GROUPS, groupOf, linkTo, parseClosedGroups, toggleGroup, isGroupOpen } from './nav.js';
 import { AUTHOR } from './Brand.jsx';
@@ -20,6 +20,7 @@ export const ICONS = {
   inicio: House, responder: MessageCircle, crear: SquarePlus, medir: ChartColumn, ajustes: Settings,
   dms: MessagesSquare, historias: Aperture, publicar: Send, programadas: CalendarClock, resubir: Repeat, descargas: Download,
   cuenta: TrendingUp, publicaciones: LayoutList, comparar: Users, fans: Heart,
+  promover: Megaphone, promocionar: Rocket, anuncios: ChartNoAxesCombined,
 };
 
 const CLOSED_KEY = 'nav-closed-groups';
@@ -129,7 +130,7 @@ export function BottomNav({ screen, go }) {
   return (
     <nav
       aria-label="Secciones"
-      className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t bg-card px-1 pt-1 pb-[calc(0.25rem+env(safe-area-inset-bottom))] md:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t bg-card px-1 pt-1 pb-[calc(0.25rem+env(safe-area-inset-bottom))] md:hidden"
     >
       {items.map((i) => {
         const Icon = ICONS[i.id];

@@ -16,12 +16,15 @@ export const SCREENS = {
   publicaciones: 'Publicaciones',
   comparar: 'Comparar cuentas',
   fans: 'Fans',
+  promocionar: 'Promocionar',
+  anuncios: 'Mis anuncios',
   ajustes: 'Ajustes',
 };
 
 export const GROUPS = [
   { id: 'responder', label: 'Responder', screens: ['dms', 'historias'] },
   { id: 'crear', label: 'Crear', screens: ['publicar', 'calendario', 'networking', 'sellos', 'programadas', 'resubir', 'descargas'] },
+  { id: 'promover', label: 'Anuncios', screens: ['promocionar', 'anuncios'] },
   { id: 'medir', label: 'Medir', screens: ['cuenta', 'publicaciones', 'comparar', 'fans'] },
 ];
 

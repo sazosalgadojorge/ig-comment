@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowDown } from 'lucide-react';
 import { api } from './api.js';
 import { usePreference } from './preferences';
+import { goodForNew } from './adsData.js';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -16,7 +17,7 @@ const fmt = (n) => (n == null ? '—' : Number(n).toLocaleString());
 const day = (iso) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
 // Métricas de cada publicación reciente, en una tabla que se ordena al tocar la columna.
-export default function PostMetrics() {
+export default function PostMetrics({ go }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -47,6 +48,7 @@ export default function PostMetrics() {
     if (sort === 'date') return list.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
     return list.sort((a, b) => (b.metrics?.[sort] ?? -1) - (a.metrics?.[sort] ?? -1));
   }, [data, type, sort]);
+  const good = useMemo(() => goodForNew(data?.posts || []), [data]);
   const stats = useMemo(() => Object.fromEntries(metrics.map((m) => {
     const vals = posts.map((p) => p.metrics?.[m]).filter((v) => v != null);
     return [m, { avg: vals.length ? Math.round(vals.reduce((t, v) => t + v, 0) / vals.length) : null, max: vals.length ? Math.max(...vals) : null }];
@@ -105,6 +107,7 @@ export default function PostMetrics() {
                     <TableRow>
                       {head('date', 'Publicación', false)}
                       {metrics.map((m) => head(m, METRIC_NAMES[m] || m))}
+                      {go && <TableHead><span className="sr-only">Acciones</span></TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -120,6 +123,7 @@ export default function PostMetrics() {
                               <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                                 {day(p.timestamp)} · {TYPE_LABEL[p.type]}
                                 {p.repost && <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">resubida</Badge>}
+                                {good.has(p.id) && <Badge variant="secondary" className="px-1.5 py-0 text-[10px] text-primary">buena para gente nueva</Badge>}
                               </div>
                             </div>
                           </a>
@@ -135,6 +139,11 @@ export default function PostMetrics() {
                             </TableCell>
                           );
                         })}
+                        {go && (
+                          <TableCell className="text-right">
+                            <Button variant="outline" size="sm" onClick={() => go('promocionar', { target: { mediaId: p.id } })}>Promocionar</Button>
+                          </TableCell>
+                        )}
                       </TableRow>
                     ))}
                   </TableBody>
