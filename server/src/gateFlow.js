@@ -80,7 +80,7 @@ export function initGateFlow() {
     if (needsEmail && panels[current].contains(needsEmail)) {
       if (needsEmail.disabled) return;
       const attempt = form.elements.attemptId;
-      const body = new URLSearchParams({ email: email.value, consent: consent.value, attemptId: attempt.value });
+      const body = new URLSearchParams({ email: email.value, consent: consent.value, attemptId: attempt.value, sourceMediaId: form.elements.sourceMediaId.value });
       saving = true;
       sync();
       email.readOnly = true;

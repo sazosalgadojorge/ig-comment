@@ -33,5 +33,5 @@ function putToUrl(url, file, onProgress) {
 
 export function gateLinks(base, gate) {
   const url = gate.code ? `${base}/${gate.code}` : `${base}/d/${gate.slug}`;
-  return { url, dmUrl: `${url}?ig={username}` };
+  return { url, dmUrl: `${url}?ref={mediaId}` };
 }

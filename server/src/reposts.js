@@ -9,7 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { dataDir } from './store.js';
 import {
-  isMock, getMedia, createReelContainer, getContainerStatus, publishContainer, getPublishingLimit, getInsights, clearMediaCache, METRICS, listMedia,
+  GRADUATIONS, isMock, getMedia, createReelContainer, getContainerStatus, publishContainer, getPublishingLimit, getInsights, clearMediaCache, METRICS, listMedia,
 } from './meta.js';
 
 const HOUR = 3600 * 1000;
@@ -26,7 +26,7 @@ export function getRules(env = process.env) {
   };
 }
 
-export const GRADUATIONS = ['MANUAL', 'SS_PERFORMANCE'];
+export { GRADUATIONS };
 const MAX_CAPTION = 2200;
 const MAX_HASHTAGS = 30;
 
@@ -254,7 +254,7 @@ async function run(igUserId, entry, original) {
 const insightsCache = new Map();
 const INSIGHTS_TTL = 10 * 60 * 1000;
 
-async function insightsOf(mediaId, fresh = false) {
+export async function insightsOf(mediaId, fresh = false) {
   const hit = insightsCache.get(mediaId);
   if (!fresh && hit && Date.now() - hit.at < INSIGHTS_TTL) return hit.value;
   let value;

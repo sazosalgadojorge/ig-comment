@@ -1,0 +1,50 @@
+.release-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(2rem, 6vw, 6rem);
+  min-height: 25rem;
+  padding: 3rem 1.5rem;
+  border: 1px solid var(--ui-border);
+  border-radius: 1rem;
+  background: linear-gradient(115deg, var(--ui-sidebar-accent), var(--ui-card) 55%);
+}
+.release-art {
+  position: relative;
+  width: 8.5rem;
+  aspect-ratio: 1.38;
+  flex-shrink: 0;
+  container-type: inline-size;
+}
+button .release-art { width: 5rem; }
+.release-empty .release-art { width: min(18rem, 62vw); transform: rotate(-7deg); }
+.release-sleeve, .release-vinyl {
+  position: absolute;
+  height: 100%;
+  aspect-ratio: 1;
+  box-shadow: 0 .25rem .6rem #24121922;
+}
+.release-vinyl {
+  right: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, #e69b74 2%, #c53d16 2% 28%, transparent 29%),
+    repeating-radial-gradient(circle, #140f1866 0 .7cqw, transparent .8cqw 1.4cqw),
+    conic-gradient(#100f15, #514c57, #15121b, #23222b, #100e12, #48434d, #161319, #100f15);
+}
+.release-sleeve {
+  overflow: hidden;
+  border-radius: 3%;
+  background: linear-gradient(150deg, #32142b 6%, #ba2f25 49%, #ff8140 85%);
+}
+.release-sleeve img { width: 100%; height: 100%; object-fit: cover; }
+.release-sleeve span { position: absolute; left: 10%; top: 6%; color: #fff0d9; font: 800 16cqw/1.25 system-ui; letter-spacing: -.065em; }
+.release-sleeve i {
+  position: absolute;
+  inset: 32% -26% -60% 5%;
+  border-radius: 50%;
+  background: repeating-radial-gradient(circle, transparent 0 2.2cqw, #ffdfab 2.4cqw 3.1cqw);
+}
+@media (max-width: 640px) {
+  .release-empty { flex-direction: column; }
+  .release-art { width: 6rem; }
+}

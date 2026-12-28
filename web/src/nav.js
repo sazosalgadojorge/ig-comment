@@ -6,6 +6,7 @@ export const SCREENS = {
   dms: 'Comentarios y DMs',
   historias: 'Historias',
   publicar: 'Publicar',
+  lanzamientos: 'Sala de lanzamiento',
   calendario: 'Calendario',
   networking: 'Networking',
   sellos: 'Sellos discográficos',
@@ -23,7 +24,7 @@ export const SCREENS = {
 
 export const GROUPS = [
   { id: 'responder', label: 'Responder', screens: ['dms', 'historias'] },
-  { id: 'crear', label: 'Crear', screens: ['publicar', 'calendario', 'networking', 'sellos', 'programadas', 'resubir', 'descargas'] },
+  { id: 'crear', label: 'Crear', screens: ['publicar', 'lanzamientos', 'calendario', 'networking', 'sellos', 'programadas', 'resubir', 'descargas'] },
   { id: 'promover', label: 'Anuncios', screens: ['promocionar', 'anuncios'] },
   { id: 'medir', label: 'Medir', screens: ['cuenta', 'publicaciones', 'comparar', 'fans'] },
 ];
@@ -33,11 +34,11 @@ export const DEFAULT_SCREEN = 'inicio';
 // Grupo al que pertenece una pantalla (null para Inicio y Ajustes).
 export const groupOf = (screen) => GROUPS.find((g) => g.screens.includes(screen)) || null;
 
-const isContact = (screen, id) => (screen === 'networking' || screen === 'sellos') && !!id && /^[a-zA-Z0-9_-]+$/.test(id);
+const hasDetail = (screen, id) => (screen === 'networking' || screen === 'sellos' || screen === 'lanzamientos') && !!id && /^[a-zA-Z0-9_-]+$/.test(id);
 
 export function pathFor(screen, id) {
   if (screen === DEFAULT_SCREEN || !Object.hasOwn(SCREENS, screen)) return '/';
-  return isContact(screen, id) ? `/${screen}/${id}` : `/${screen}`;
+  return hasDetail(screen, id) ? `/${screen}/${id}` : `/${screen}`;
 }
 
 // Los marcadores antiguos pueden incluir una ficha o el grupo, como #/crear/publicar.
@@ -49,7 +50,7 @@ export function routeFromLocation({ pathname = '/', search = '', hash = '' }) {
   const fromHash = hash.startsWith('#/') || Object.hasOwn(SCREENS, legacy[0]);
   const [name, id] = fromHash ? legacy : pathname.slice(1).split('/');
   const screen = Object.hasOwn(SCREENS, name) ? name : DEFAULT_SCREEN;
-  const target = isContact(screen, id) ? { id, key: id } : null;
+  const target = hasDetail(screen, id) ? { id, key: id } : null;
   const path = pathFor(screen, id);
   const params = fromHash && query ? search + (search ? '&' : '?') + query : search;
   return { screen, target, url: path + params + (fromHash ? '' : hash) };

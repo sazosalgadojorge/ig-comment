@@ -1,4 +1,4 @@
-import { calendarItems, categories, onDay, weekDays } from './calendarData.js';
+import { releaseEvents, calendarItems, categories, onDay, weekDays } from './calendarData.js';
 
 // Cálculos de la pantalla de Inicio, separados para poder probarlos sin React.
 
@@ -45,16 +45,16 @@ export function weekAgenda(data, selected) {
     id: 'contact-' + p.id, contactId: p.id, isLabel: p.role === 'Sello', category: 'followUp', title: p.name,
     start: p.followUp, end: p.followUp, allDay: true,
   }));
-  const items = calendarItems([...data.events, ...followUps], data.scheduled, data.timeZone, days[0], days.at(-1));
+  const items = calendarItems([...data.events, ...releaseEvents(data.releases), ...followUps], data.scheduled, data.timeZone, days[0], days.at(-1));
   return days.map((day) => ({
     day,
     items: items.filter((e) => onDay(e, day)).map((e) => {
       const post = e.category === 'post';
-      const id = e.contactId || (post ? e.id.slice(5) : e.id);
+      const id = e.releaseId || e.contactId || (post ? e.id.slice(5) : e.id);
       return {
         title: e.title, category: categories[e.category].label, color: categories[e.category].color,
         time: e.start.slice(0, 10) < day ? 'En curso' : e.allDay ? 'Todo el día' : e.start.slice(11),
-        location: e.location, screen: post ? 'programadas' : e.isLabel ? 'sellos' : e.contactId ? 'networking' : 'calendario',
+        location: e.location, screen: e.releaseId ? 'lanzamientos' : post ? 'programadas' : e.isLabel ? 'sellos' : e.contactId ? 'networking' : 'calendario',
         target: { id, day },
       };
     }),

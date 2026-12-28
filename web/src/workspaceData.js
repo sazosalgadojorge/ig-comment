@@ -24,6 +24,13 @@ export function workspaceData(data, autos, offline, now = Date.now()) {
     const local = localTime(now, data.timeZone);
     const today = local.slice(0, 10);
     const tomorrow = shiftDay(today, 1);
+    for (const r of data.releases || []) {
+      const target = { id: r.id };
+      const screen = 'lanzamientos';
+      search.push({ title: r.name, detail: ['Lanzamiento', r.date].filter(Boolean).join(' · '), screen, target });
+      if (r.date === today) day.push({ title: r.name, detail: 'Lanzamiento', screen, target });
+      if (r.date === tomorrow) notify('release' + r.id + r.date, 'Mañana · ' + r.name, screen, target, 'Lanzamiento');
+    }
     const minutes = (v) => Date.parse(v + ':00Z') / 60000;
     for (const e of calendarItems(data.events, [], data.timeZone)) {
       const target = { id: e.id, day: e.start.slice(0, 10) };
@@ -57,6 +64,14 @@ export function workspaceData(data, autos, offline, now = Date.now()) {
       const detail = p.network + ' · ' + localTime(p.scheduledAt, data.timeZone).replace('T', ' ');
       search.push({ title, detail, screen: 'programadas', target });
       recent(p.doneAt || p.createdAt, title, 'programadas', target, ({ published: 'Publicación realizada', failed: 'Publicación fallida', missed: 'Publicación atrasada', canceled: 'Publicación cancelada' }[p.status] || 'Publicación programada'));
+      if (p.status === 'published' && p.network === 'instagram' && p.campaignId && data.releases?.some((r) => r.id === p.campaignId)) {
+        const age = (now - Date.parse(p.doneAt)) / 3600000;
+        const hour = age >= 72 ? 72 : 24;
+        if (age >= hour && age < hour + 24) {
+          notify('review' + p.id + '-' + hour, 'Revisar resultados a las ' + hour + ' h', 'lanzamientos',
+            { id: p.campaignId, results: true }, title, new Date(Date.parse(p.doneAt) + hour * 3600000).toISOString());
+        }
+      }
       if (['failed', 'missed'].includes(p.status) || p.automation?.status === 'failed') {
         notify('post' + p.id + p.doneAt, p.automation?.status === 'failed' ? 'Falló la automatización al publicar' : 'Publicación sin completar', 'programadas', target, title, p.doneAt || p.scheduledAt);
       }

@@ -26,7 +26,7 @@ async function summary() {
     return {
       timeZone: calendar.value?.timeZone || posts.value?.timeZone || 'America/Santiago',
       scheduled: posts.value?.scheduled || [], history: posts.value?.history || [],
-      events: calendar.value?.events || [], people: contacts.value?.contacts || [], gates: pages.value?.gates || [],
+      releases: calendar.value?.releases || [], events: calendar.value?.events || [], people: contacts.value?.contacts || [], gates: pages.value?.gates || [],
       stories: (stories.value?.replies?.events || []).map(({ mid, status, sentAt, at }) => ({ id: mid, status, sentAt, at })),
       sends: Object.values(log.value || {}).filter((r) => typeof r?.at === 'string' && ['sent', 'replied', 'manual'].includes(r.status))
         .sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8).map(({ at, username, mediaId }) => ({ at, username, mediaId })),
@@ -63,7 +63,7 @@ export function useWorkspace(screen, autos, offline) {
 }
 
 const shortcuts = [
-  ['publicar', 'Nueva publicación'], ['calendario', 'Nuevo evento'], ['networking', 'Nuevo contacto'],
+  ['publicar', 'Nueva publicación'], ['lanzamientos', 'Nuevo lanzamiento'], ['calendario', 'Nuevo evento'], ['networking', 'Nuevo contacto'],
   ['sellos', 'Nuevo sello'], ['descargas', 'Nueva página de descarga'], ['dms', 'Configurar reel'],
 ];
 

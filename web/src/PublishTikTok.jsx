@@ -1,6 +1,7 @@
 import { Library } from './Library';
 import { useEffect, useRef, useState } from 'react';
-import { api, apiServer, uploadFile } from './api.js';
+import { prepareVideo } from './libraryApi';
+import { api, apiServer } from './api.js';
 import { Upload, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -75,11 +76,12 @@ function Setup({ status }) {
   );
 }
 
-export default function TikTokComposer({ info, onCreated }) {
+export default function TikTokComposer({ target, info, onCreated }) {
   const tz = info.timeZone;
   const [status, setStatus] = useState(null);
   const [statusError, setStatusError] = useState('');
   const [returned] = useState(takeReturn);
+  const [binding, bind] = useState({ campaignId: target?.campaignId, panel: target?.panel });
   const [video, setVideo] = useState(null);
   const [title, setTitle] = useState('');
   const [privacy, setPrivacy] = useState('');
@@ -154,20 +156,23 @@ export default function TikTokComposer({ info, onCreated }) {
       setVideo({ name: file.name, status: 'error', error: 'En TikTok se publica un video MP4 o MOV.' });
       return;
     }
+    if (file.size > 300 * 1024 * 1024) return setError('El video supera los 300 MB.');
+    setVideo({ original: file, name: file.name, status: 'uploading', progress: 0 });
     const meta = await readVideo(file);
-    setVideo({ original: file, name: file.name, status: 'uploading', progress: 0, preview: meta.url, duration: meta.duration });
-    try {
-      const r = await uploadFile('/publish/media', file, (progress) => setVideo((v) => v && { ...v, progress }));
-      if (r.type !== 'video') throw new Error('En TikTok se publica un video MP4 o MOV.');
-      setVideo((v) => v && { ...v, status: 'ready', file: r.file, progress: 1 });
-    } catch (e) {
-      setVideo((v) => v && { ...v, status: 'error', error: e.message });
-    }
+    setVideo((v) => v?.original === file ? { ...v, preview: meta.url, duration: meta.duration, status: 'ready' } : v);
   }
 
-  const body = () => ({
-    network: 'tiktok',
-    items: [{ file: video.file }],
+  async function videoFile() {
+    if (video.file) return video.file;
+    const upload = await prepareVideo(video.original);
+    if (upload.type !== 'video') throw new Error('En TikTok se publica un video MP4 o MOV.');
+    setVideo((v) => v?.original === video.original ? { ...v, file: upload.file } : v);
+    return upload.file;
+  }
+
+  const body = (file) => ({
+    network: 'tiktok', campaignId: binding.campaignId,
+    items: [{ file }],
     caption: title,
     thumbOffsetSec: thumbSec,
     tiktok: { privacy, allowComment, allowDuet, allowStitch, disclose, yourBrand, branded },
@@ -180,7 +185,7 @@ export default function TikTokComposer({ info, onCreated }) {
     setError('');
     setResult(null);
     try {
-      const r = await api.publishCheck(body());
+      const r = await api.publishCheck(body(await videoFile()));
       setResult({ kind: 'check', at: r.post.scheduledAt, now: r.post.now });
     } catch (e) {
       setError(e.message);
@@ -199,9 +204,10 @@ export default function TikTokComposer({ info, onCreated }) {
     setError('');
     setResult(null);
     try {
-      const r = await api.publishCreate(body());
+      const r = await api.publishCreate(body(await videoFile()));
       if (video?.preview) URL.revokeObjectURL(video.preview);
       setVideo(null); // el archivo ya es de la publicación: no se borra
+      bind({});
       setTitle('');
       setThumbSec('');
       setPrivacy('');
@@ -233,6 +239,18 @@ export default function TikTokComposer({ info, onCreated }) {
     );
   }
 
+  const library = <Library network="tiktok" items={video?.original ? [video] : []}
+    draft={{ kind: 'TikTok', caption: title, when, at, thumbSec, disclose, branded, yourBrand }}
+    binding={binding} bind={bind} lock={setBusy}
+    apply={({ caption }) => { if (caption) setTitle(caption); setResult(null); }}
+    busy={Boolean(busy) || video?.status === 'uploading'} pick={addFile}
+    restore={({ draft, files }) => {
+      setTitle(draft.caption); setThumbSec(draft.thumbSec); setWhen(draft.when); setAt(draft.at);
+      setDisclose(Boolean(draft.disclose)); setYourBrand(Boolean(draft.yourBrand)); setBranded(Boolean(draft.branded));
+      setPrivacy(''); setAllowComment(false); setAllowStitch(false); setAllowDuet(false); setResult(null);
+      if (files[0]) addFile(files[0]); else clearVideo();
+    }} />;
+
   if (!status.configured || !status.connected) {
     return (
       <Card className="page-section my-4">
@@ -243,14 +261,8 @@ export default function TikTokComposer({ info, onCreated }) {
         </CardHeader>
         <CardContent className="grid gap-4">
           {returnNotice}
-          <Library network="tiktok" items={video?.original ? [video] : []} draft={{ kind: 'TikTok', caption: title, when, at, thumbSec }}
-          busy={Boolean(busy) || video?.status === 'uploading'} pick={addFile}
-          restore={({ draft, files }) => {
-            setTitle(draft.caption); setThumbSec(draft.thumbSec); setWhen(draft.when); setAt(draft.at);
-            setPrivacy(''); setAllowComment(false); setAllowStitch(false); setAllowDuet(false); setResult(null);
-            if (files[0]) addFile(files[0]); else clearVideo();
-          }} />
-        {status.error && <ErrorAlert>{status.error}</ErrorAlert>}
+          {library}
+          {status.error && <ErrorAlert>{status.error}</ErrorAlert>}
           {!status.configured ? <Setup status={status} /> : (
             <Empty className="border border-dashed">
               <EmptyHeader>
@@ -287,6 +299,7 @@ export default function TikTokComposer({ info, onCreated }) {
       </CardHeader>
       <CardContent className="grid gap-6">
         {returnNotice}
+        {library}
         {status.error && <ErrorAlert title="TikTok no respondió">{status.error}</ErrorAlert>}
         {!status.audited && (
           <Notice title="Por ahora, solo tú los verás">

@@ -626,3 +626,19 @@ test('Fans: los antiguos registros conservan sus datos sin acreditar descargas',
   assert.equal(old.activity[0].status, 'legacy');
   assert.deepEqual(old.downloads, []);
 });
+
+test('el enlace del DM atribuye el registro y la solicitud solo al origen y página elegidos', async () => {
+  const g = await (await json('/api/gates', 'POST', { ...VALID, slug: 'origen' })).json();
+  const url = buttonFor({ url: 'https://x.app/d/origen?ref={mediaId}' }, 'ana', 'reel-12').url;
+  assert.equal(url, 'https://x.app/d/origen?ref=reel-12');
+  const html = await (await req('/d/origen?ref=reel-12')).text();
+  assert.match(html, /name="sourceMediaId" value="reel-12"/);
+  const fields = { sourceMediaId: 'reel-12', consent: '1', email: 'origen@example.org' };
+  const { attemptId } = await (await form('/d/origen/signup', fields, '10.9.1.11')).json();
+  assert.ok(attemptId);
+  await form('/d/origen/download', { ...fields, attemptId, sourceMediaId: 'otro' }, '10.9.1.11');
+  const ids = new Set(['reel-12', 'otro']);
+  assert.deepEqual([...(await fans.sourceCounts(g.id, ids))], [['reel-12', { registrations: 1, requests: 1 }]]);
+  assert.equal((await fans.sourceCounts('otra', ids)).size, 0);
+  assert.equal((await fans.sourceCounts(g.id, new Set(['otro']))).size, 0);
+});

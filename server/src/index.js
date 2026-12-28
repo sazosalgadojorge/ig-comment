@@ -6,7 +6,7 @@ import { getMe, listMedia, listMediaPage, listComments, isMock, tokenSetup, miss
 import { readdir, stat } from 'node:fs/promises';
 import { listGates, downloadMilestone } from './gates.js';
 import { isConfigured as soundcloudConfigured } from './soundcloud.js';
-import { dataDir, getLog, record, remove, isDone, importEntries } from './store.js';
+import { dataDir, flush, getLog, record, remove, isDone, importEntries } from './store.js';
 import { createJob, getJob, cancelJob } from './jobs.js';
 import { annotateComments, parseKeywords, isReplied } from './comments.js';
 import { parseMessages } from './messages.js';
@@ -19,6 +19,8 @@ import * as tiktok from './tiktok.js';
 import { getSchedule, saveSchedule, runScheduleNow, startScheduler, timeZone } from './repostSchedule.js';
 import { listEvents, saveEvent, deleteEvent } from './calendar.js';
 import { contacts, followUps } from './contacts.js';
+import { mountBatch } from './reelBatch.js';
+import { mountLibrary, campaignSnapshot, releaseDates } from './library.js';
 import { mountGates } from './gateRoutes.js';
 import { getCompare, addAccount, removeAccount } from './compare.js';
 import { getAccountInsights, friendlyMessage } from './accountInsights.js';
@@ -150,17 +152,20 @@ function checkToken() {
 const wrap = (fn) => (req, res) =>
   fn(req, res).catch((e) => res.status(e.status && e.status < 600 ? e.status : 500).json({ error: e.message }));
 
+mountLibrary(app, wrap);
+mountBatch(app, wrap);
+
 // Resumen de fuentes locales, sin pedir nuevas métricas a las redes.
 app.get('/api/workspace', wrap(async (req, res) => {
-  const [events, people, publish, gates, log, stories] = await Promise.allSettled([
-    listEvents(), contacts.list(), listPosts(), listGates(), getLog(), getStoryReplies(),
+  const [events, people, publish, gates, log, stories, releases] = await Promise.allSettled([
+    listEvents(), contacts.list(), listPosts(), listGates(), getLog(), getStoryReplies(), releaseDates(),
   ]);
-  const unavailable = [events, people, publish, gates, log, stories].map((r, i) =>
-    r.status === 'rejected' && ['Calendario', 'Networking', 'Programadas', 'Descargas', 'Envíos', 'Historias'][i]).filter(Boolean);
-  const post = ({ id, kind, caption, status, doneAt, scheduledAt, createdAt, network, automation }) =>
-    ({ id, kind, caption, status, doneAt, scheduledAt, createdAt, network, automation: { status: automation?.status } });
+  const unavailable = [events, people, publish, gates, log, stories, releases].map((r, i) =>
+    r.status === 'rejected' && ['Calendario', 'Networking', 'Programadas', 'Descargas', 'Envíos', 'Historias', 'Lanzamientos'][i]).filter(Boolean);
+  const post = ({ id, kind, caption, status, doneAt, scheduledAt, createdAt, network, automation, campaign }) =>
+    ({ id, kind, caption, status, doneAt, scheduledAt, createdAt, network, campaignId: campaign?.id, automation: { status: automation?.status } });
   res.json({
-    unavailable, timeZone: timeZone(), events: events.value || [],
+    unavailable, releases: releases.value || [], timeZone: timeZone(), events: events.value || [],
     people: (people.value || []).map(({ id, name, instagram, tags, role, stage, followUp, updatedAt, genre, arContact }) =>
       ({ id, name, instagram, tags, role, stage, followUp, updatedAt, genre, arContact })),
     scheduled: publish.value?.scheduled.map(post) || [], history: publish.value?.history.map(post) || [],
@@ -193,8 +198,8 @@ app.get('/api/storage', wrap(async (req, res) => {
 
 // La agenda requiere sesión, pero no depende de la conexión con Instagram.
 app.get('/api/calendar', wrap(async (req, res) => {
-  const [events, reminders] = await Promise.all([listEvents(), followUps().catch(() => null)]);
-  res.json({ events, followUps: reminders, timeZone: timeZone() });
+  const [events, reminders, releases] = await Promise.all([listEvents(), followUps().catch(() => null), releaseDates().catch(() => null)]);
+  res.json({ events, releases, followUps: reminders, timeZone: timeZone() });
 }));
 app.post('/api/calendar', wrap(async (req, res) => res.status(201).json(await saveEvent(req.body))));
 app.put('/api/calendar/:id', wrap(async (req, res) => res.json(await saveEvent(req.body, req.params.id))));
@@ -399,7 +404,7 @@ app.get('/api/publish', wrap(async (req, res) => res.json(await listPosts())));
 // El archivo llega tal cual en el cuerpo (sin formulario), para no cargarlo entero en memoria.
 app.post('/api/publish/media', wrap(async (req, res) => res.json(await saveUpload(req))));
 app.delete('/api/publish/media/:name', wrap(async (req, res) => res.json(await deleteUpload(req.params.name))));
-app.post('/api/publish', wrap(async (req, res) => res.json(await createPost(req.body, { dryRun: req.body?.dryRun !== false }))));
+app.post('/api/publish', wrap(async (req, res) => res.json(await createPost(req.body, { dryRun: req.body?.dryRun !== false, campaign: await campaignSnapshot(req.body?.campaignId) }))));
 app.post('/api/publish/:id/plan', wrap(async (req, res) => res.json(await planPost(req.params.id, req.body))));
 app.post('/api/publish/:id/cancel', wrap(async (req, res) => res.json(await cancelPost(req.params.id))));
 app.post('/api/publish/:id/retry', wrap(async (req, res) => res.json(await retryPost(req.params.id))));
@@ -479,7 +484,7 @@ if (!local && !authRequired()) {
 if (!local && !process.env.SESSION_SECRET) {
   console.warn('Sin SESSION_SECRET las sesiones se pierden en cada reinicio.');
 }
-app.listen(port, host, () => {
+const server = app.listen(port, host, () => {
   console.log(`Servidor en http://${host}:${port}${isMock() ? ' (datos simulados)' : ''}${authRequired() ? ' · con contraseña' : ''}`);
   if (hasToken() && !isMock()) checkToken();
   if (hasToken()) {
@@ -492,3 +497,18 @@ app.listen(port, host, () => {
     resumeAutomation().catch((e) => console.error(`No se pudo reactivar el envío automático: ${e.message}`));
   }
 });
+// Apagado limpio: Railway manda SIGTERM al reemplazar o reiniciar el servicio. Sin esto el proceso
+// muere por la señal (código 143) y Railway lo puede contar como caída. Se deja de aceptar
+// conexiones, se espera a que el registro de envíos termine de escribirse y se sale con código 0.
+// Los automáticos no se detienen aquí: su estado guardado queda intacto para RESUME_AUTOMATION.
+let stopping = false;
+function shutdown(signal) {
+  if (stopping) return;
+  stopping = true;
+  console.log(`${signal} recibido: cerrando el servidor`);
+  setTimeout(() => process.exit(0), 5000).unref(); // por si una conexión no se cierra a tiempo
+  server.close(() => flush().finally(() => process.exit(0)));
+  server.closeIdleConnections();
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));

@@ -19,20 +19,22 @@ const setToken = (t) => {
 
 export const apiServer = BASE || null;
 
-export async function call(path, options) {
+export async function call(path, options, responseType = 'json') {
   const token = getToken();
   const res = await fetch(`${BASE}/api${path}`, {
     ...options,
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: options?.body ? JSON.stringify(options.body) : undefined,
   });
+  if (res.ok && responseType === 'blob') return res.blob();
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && data.auth) {
     setToken('');
     window.dispatchEvent(new Event('auth-required')); // la sesión venció
   }
-  if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
-  if (options?.method && /^\/(contacts|calendar|publish|gates)(\/|$)/.test(path)) window.dispatchEvent(new Event('workspace-refresh'));
+  if (!res.ok) throw Object.assign(new Error(data.error || `Error ${res.status}`), { status: res.status });
+  if (options?.method && path.startsWith('/library') && (data.type === 'campaign' || options.method === 'DELETE')) window.dispatchEvent(new Event('workspace-refresh'));
+  if (options?.method && !/^\/publish\/(media|batch)\//.test(path) && /^\/(contacts|calendar|publish|gates)(\/|$)/.test(path)) window.dispatchEvent(new Event('workspace-refresh'));
   return data;
 }
 

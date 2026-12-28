@@ -13,7 +13,7 @@ App local para enviar **una respuesta privada (DM) con un enlace** a quienes com
 - Usa **⌘ K** o **Ctrl K** para encontrar secciones, contactos, sellos, eventos, publicaciones y descargas. El buscador guarda las seis últimas búsquedas en este navegador. Elige **Borrar historial** para quitarlas. Al final de los resultados puedes consultar más publicaciones de Instagram.
 - **Mi día** usa la zona del calendario. La campana se actualiza dentro de la aplicación cada minuto y al volver a la ventana. Al abrirla se marcan como leídos los avisos presentes. Muestra hasta 20 avisos y prioriza los pendientes vigentes, incluidos seguimientos vencidos. Los avisos históricos dejan de aparecer tras 30 días. No se envían correos ni notificaciones externas.
 - Arrastra una cita individual a otro día en la cuadrícula. Las series se editan completas. Una serie mensual omite los meses sin ese día. Las publicaciones se mueven desde **Programadas**. Duplicar una de Instagram crea una copia sin activar respuestas. Para TikTok hay que confirmar la privacidad en un nuevo envío.
-- **Vista** permite elegir columnas y orden. En Networking y Fans también puedes guardar filtros con nombre. Las preferencias, lecturas y plantillas se guardan en el navegador. Los borradores y la biblioteca usan IndexedDB en ese mismo navegador. Cerrar sesión conserva esos datos locales. Borrar los datos del sitio los elimina.
+- **Vista** permite elegir columnas y orden. En Networking y Fans también puedes guardar filtros con nombre. Las preferencias, lecturas y plantillas se guardan en el navegador. Los borradores nuevos, originales y campañas se guardan en la cuenta. Los borradores anteriores siguen en IndexedDB en el navegador de origen hasta que los elimines.
 - Los contactos, las conversaciones y el calendario se guardan en el servidor. Las estadísticas diarias de las páginas de descarga se registran en UTC a partir de la actualización, hasta 366 días con actividad. El total histórico se conserva.
 
 ## Cómo está ordenada la app
@@ -22,7 +22,7 @@ Una barra lateral (abajo en el celular) agrupa todo por objetivo. La pantalla va
 
 - **Inicio**: arriba, seguidores nuevos, alcance y visitas al perfil de los últimos 7 días (de `GET /api/account-insights?days=7`; cada número lleva a Medir › Tu cuenta). Debajo, qué responder (automáticos activos y avisos de historias), qué se publica (programadas y resubida diaria) y un dato de métricas.
 - **Responder**: Comentarios y DMs (los reels y su envío), Historias (respuestas automáticas).
-- **Crear** incluye Publicar, Calendario, Networking, Sellos discográficos, Programadas (con el historial), Resubir reels y Páginas de descarga.
+- **Crear** incluye Publicar, Sala de lanzamiento, Calendario, Networking, Sellos discográficos, Programadas (con el historial), Resubir reels y Páginas de descarga.
 - **Medir**: Tu cuenta, Publicaciones (lo que sumaron las resubidas y las métricas de historias), Comparar cuentas, Fans.
 - **Ajustes**: conexión con Meta (avisos de mensajes), registro de envíos (exportar, respaldo, importar) y salir.
 
@@ -94,7 +94,7 @@ Crear › Páginas de descarga (y Medir › Fans). Reemplaza a Hypeddit con pág
 - **Conectar con SoundCloud** (con `SOUNDCLOUD_CLIENT_ID` y `SOUNDCLOUD_CLIENT_SECRET`, como Droploud). El fan marca qué hacer (y escribe su comentario), autoriza la app en SoundCloud (OAuth 2.1 con PKCE) y FlashReply da like, repostea, sigue y comenta con su cuenta. El token se usa una sola vez: después se cierra su sesión y no se guarda. Si una acción falla, las demás siguen y la página dice cuál no resultó. Lo hecho se cuenta aparte como verificado. Si el fan dejó su correo con aceptación, al volver se agrega su usuario de SoundCloud (de `/me`) a su ficha en Fans; la página lo avisa junto al botón.
 - **Exigir SoundCloud para descargar** (opcional, por página). La descarga se desbloquea solo después de conectar la cuenta, y se hacen todos los pasos activos. El servidor lo exige con un permiso firmado de una hora (con `SESSION_SECRET`, o una clave que cambia al reiniciar). Sin credenciales de SoundCloud no se exige nada.
 - **Configurar la app de SoundCloud**: créala en https://soundcloud.com/you/apps y pon como «Redirect URI» `https://<GATE_PUBLIC_URL>/soundcloud/callback` (o la de `SOUNDCLOUD_REDIRECT_URI`; tiene que coincidir exacto). Con `MOCK_META=1` y sin credenciales, la conexión se simula sin salir de la página.
-- **Desde el DM**: en «DMs a comentarios», activa el botón y pega el «Enlace para el botón del DM» (`…/<código>?ig={username}`). FlashReply reemplaza `{username}` en el enlace del botón por el usuario de cada persona (la página ya no lo usa; queda por compatibilidad con los botones anteriores).
+- **Desde el DM**. Activa el botón y selecciona una página de descarga. El enlace nuevo usa `…/<código>?ref={mediaId}`. FlashReply sustituye la variable por el identificador de la publicación. Los botones anteriores con `?ig={username}` siguen funcionando sin atribución. Para comenzar a medir, vuelve a elegir la página y guarda la automatización.
 - **Archivo en tu servidor** (opcional, recomendado). En vez de un enlace de Drive o Dropbox, sube el WAV, MP3, AIFF, FLAC, M4A, OGG o ZIP desde el panel (máximo `GATE_MAX_FILE_MB`, 500 MB por defecto). El formato se comprueba por los bytes del archivo. Queda en `data/gate-files/` (en Railway, dentro del volumen de `DATA_DIR`: revisa que tenga espacio) y se descarga desde `/<código>/file` con un permiso firmado que vale una hora y que solo entrega la página, así no se puede compartir el archivo directo. Se descarga con su nombre original. Al cambiar el archivo o borrar la página se borra el anterior, y lo subido sin usar se borra al día siguiente.
 - **Archivos en Cloudflare R2** (recomendado si el volumen se queda corto). Con `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` y `R2_BUCKET`, los archivos nuevos van a R2: el navegador sube directo con un enlace prefirmado y el fan descarga directo de R2 (enlace de 15 min que solo entrega la página tras el permiso de una hora). No usan el disco ni el tráfico de Railway, y R2 no cobra por descargas. Los archivos ya subidos al disco siguen funcionando. Para configurarlo:
   1. En Cloudflare › R2, crea un bucket (privado, sin dominio público).
@@ -234,13 +234,50 @@ En **Crear › Calendario** (`/calendario`), elige un día y pulsa **Nuevo event
 
 La agenda usa la misma zona horaria que las publicaciones (`REPOST_TZ`, por defecto `America/Santiago`). Los eventos con hora se guardan en UTC y conservan la zona de creación o edición. En los eventos de día completo, la fecha final se incluye. Los datos se guardan en `DATA_DIR/calendar.json` o `calendar.mock.json` en simulación. Cada evento tiene un identificador estable, versión y fechas de creación y actualización. La sincronización con proveedores externos queda pendiente.
 
+## Sala de lanzamiento
+
+En **Crear › Sala de lanzamiento** (`/lanzamientos`) cada campaña de Publicar tiene una sala. También puedes usar **+ › Nuevo lanzamiento**. Abre la sala desde la lista, el buscador o el calendario. La fecha se modifica en **Editar lanzamiento** y no mueve las publicaciones programadas.
+
+- **Plan**. Añade, edita, marca o quita tareas. El avance corresponde a las tareas marcadas. Guarda las notas y el presupuesto previsto en CLP, USD o EUR con **Guardar cambios**. Es un dato de planificación y no genera gasto.
+- **Contenido**. Vincula una página de descarga, revisa los borradores y las publicaciones o prepara una publicación con la campaña seleccionada. Puedes subir archivos o elegirlos de la biblioteca. La primera imagen vinculada sirve de portada. Los audios WAV, MP3, FLAC, AIFF y OGG quedan privados. Para borrarlos desvincúlalos primero y abre **Publicar › Audios**. Desvincular conserva el original.
+- **Contactos**. Selecciona DJs, sellos y otros contactos de Networking. Marca los envíos manualmente. La sala no envía música ni mensajes.
+- **Resultados**. Las métricas se consultan para las piezas publicadas en Instagram, salvo historias. Se reutiliza la caché de 10 minutos. Los importes de las promociones que coinciden por publicación se separan por moneda. Los avisos a las 24 y 72 horas aparecen durante un día para publicaciones del historial reciente. Son recordatorios, no capturas históricas.
+- **Atribución**. Vincula la misma página que usaste en el botón del DM. La sala cuenta registros con consentimiento y solicitudes de esos registros a partir de los últimos 50 intentos conservados por contacto. La referencia identifica el enlace, incluso si se reenvía. Los totales de la página incluyen otras fuentes y aplican sus propias reglas de recuento. No se infieren orígenes para enlaces antiguos o sin referencia.
+
+## Anuncios y modo de desarrollo
+
+Si Meta responde con el subcódigo `1885183` al crear el anuncio, la campaña y el conjunto se conservan en pausa. Abre el Administrador de anuncios desde **Promocionar** o **Mis anuncios**. Busca el identificador del conjunto si Meta no lo selecciona, elige la publicación existente y revisa fechas y presupuesto. La activación de estas promociones se gestiona en Meta. El flujo habitual solo activa la campaña si se solicitó y se creó el anuncio.
+
 ## Publicar y programar
 
 En **Crear › Publicar › Instagram** puedes preparar la publicación y sus respuestas en el mismo flujo.
 
-1. **Publicación**. Sube un reel, una foto o un carrusel de 2 a 10 archivos. Añade la descripción y elige publicar ahora o programar en la zona horaria configurada con `REPOST_TZ`.
-2. **Automatización**. Puedes omitir este paso. Si lo activas, elige las palabras clave, la frecuencia y la respuesta. El botón del DM puede llevar a una página de descarga activa. El modo prueba simula solo las respuestas. La publicación sí saldrá en Instagram. Las historias pasan directo a la revisión.
-3. **Revisar**. Comprueba el contenido, la hora, el cupo y la vista previa. Puedes volver a editar antes de confirmar.
+1. **Publicación**. Sube un reel, una foto, una historia o un carrusel de 2 a 20 archivos. Añade la descripción y elige publicar ahora o programar en la zona horaria configurada con `REPOST_TZ`.
+2. **Automatización**. Puedes omitir este paso. Si lo activas, elige las palabras clave, la frecuencia y la respuesta. El botón del DM puede llevar a una página de descarga activa. «Simular respuestas» mantiene la publicación real en Instagram. Las historias y los reels de prueba pasan directo a la revisión.
+3. **Revisar**. Comprueba la cuenta, la audiencia, los archivos preparados, la hora y el cupo. Puedes volver a editar antes de confirmar.
+
+**Reels**. Elige un fotograma en segundos o sube una portada que se exportará a 1080 × 1920. En un reel normal puedes activar el feed. Un **reel de prueba es una publicación real** dirigida inicialmente a personas que no te siguen. Por defecto tú decides en Instagram si compartirlo con seguidores. También puedes dejar esa decisión a Instagram según el rendimiento. Si Meta rechaza la prueba, la app conserva la audiencia al reintentar.
+
+**Fotos y carruseles**. Las fotos locales se exportan a JPG con un marco común de 4:5, 1:1 o 1,91:1. Puedes ajustar sin cortar con fondo de color o rellenar con zoom y desplazamiento. Cambia el orden arrastrando las miniaturas o con las flechas. La primera lámina define la portada. Los videos y enlaces se envían sin adaptar y el recorte de Instagram puede variar.
+
+**Opciones**. Puedes etiquetar cuentas, añadir texto alternativo por foto, invitar hasta tres colaboradores, indicar el ID de un lugar de Facebook o nombrar el audio original de un reel. Meta valida la compatibilidad con la cuenta cuando se publica.
+
+### Biblioteca, borradores y campañas
+
+En **Crear › Publicar › Biblioteca**, usa **Subir archivos** para guardar originales en la cuenta. Desde Instagram también puedes guardar una publicación en preparación con **Guardar borrador**. En otro dispositivo inicia sesión en el mismo servidor y abre **Borradores** en la red correspondiente. Las respuestas vuelven a simulación y TikTok vuelve a pedir la privacidad. Puedes actualizar el borrador o guardar una copia. Si otro equipo lo modificó antes, guarda una copia para conservar tu versión.
+
+Usa **En este navegador › Importar** en el navegador donde preparaste el material anterior. La copia de IndexedDB se conserva. Los originales privados están bajo `DATA_DIR/library/` y el catálogo en `DATA_DIR/library.json`. En simulación se usan `library.mock/` y `library.mock.json`. Conserva ambas rutas en el volumen persistente y en las copias de seguridad. La biblioteca utiliza la sesión compartida de esta instalación. R2 sigue reservado para las páginas de descarga.
+
+Cada original admite hasta 300 MB. Las cargas se dividen en fragmentos de 4 MB y se reutiliza el archivo si coincide el contenido. Tras una interrupción elige de nuevo el archivo o pulsa **Reanudar carga**. La siguiente carga limpia los fragmentos sin actividad de más de siete días. Los originales se conservan al cancelar o terminar una publicación. Un archivo o campaña con borradores asociados queda protegido hasta quitar esas referencias.
+
+Con **Nueva campaña** guarda el nombre, la fecha de lanzamiento, hasta diez enlaces, la descripción, las palabras clave y las respuestas. Usa `{lanzamiento}` y `{enlace}` para insertar el nombre y el primer enlace. **Aplicar plantilla** copia el texto al editor. La fecha del lanzamiento es informativa. Al programar se guarda una copia de los ajustes y los cambios en la campaña no afectan lo aprobado.
+
+### Programar varios reels
+
+1. En Instagram selecciona la campaña opcional, abre la biblioteca, marca videos y elige **Preparar N reels**. Cada lote admite hasta 60 videos. Las propuestas iniciales son reels de prueba manuales los lunes, miércoles y viernes a las 19:00 en la zona de la cuenta.
+2. Ajusta los días, la hora y la plantilla. **Proponer horarios** omite eventos y horas ocupadas durante los próximos 60 días. Las horas editadas se conservan. **Aplicar a seleccionados** respeta las excepciones individuales. Usa un fotograma o una foto de la biblioteca como portada.
+3. **Guardar borradores** conserva los seleccionados para más tarde. **Guardar y revisar** comprueba cada pieza y muestra los errores por separado. Solo se pueden confirmar los reels revisados sin errores. Para respuestas reales elige esa opción en la fila y confirma el envío.
+4. La revisión caduca en 30 minutos o si se reinicia el servidor. Vuelve a revisar para continuar. Cada borrador de lote conserva una referencia en la cola para evitar repetir una programación si falla la conexión. En **Programadas** puedes comprobar el resultado.
 
 Al recibir el identificador de Instagram, el servidor activa la regla y la guarda en **Comentarios y DMs**. Si falla la activación, en **Crear › Programadas › Historial** puedes usar **Reintentar envío**. Esto revisa los comentarios desde la publicación original sin volver a publicarla. Las programadas se pueden cancelar y las publicaciones fallidas se pueden reintentar o descartar.
 
@@ -282,7 +319,7 @@ Crear › **Publicar › TikTok**. Conectas tu cuenta de TikTok una vez («Conec
 | POST | `/api/jobs` | Inicia un envío `{items, mediaId, templates, publicReplies, button, dryRun}` |
 | GET | `/api/jobs/:id` | Progreso |
 | POST | `/api/jobs/:id/cancel` | Cancela |
-| GET | `/api/automation` | Lista de automáticos (uno por reel, hasta 10 activos) |
+| GET | `/api/automation` | Lista de automáticos (uno por reel, hasta 30 activos) |
 | POST | `/api/automation` | Activa `{mediaId, keywords, includeMedia, intervalMin, templates, publicReplies, button, dryRun}` |
 | POST | `/api/automation/stop` | Detiene el de `{mediaId}`, o todos si no se indica |
 | GET | `/api/log` | Registro de envíos reales |
@@ -338,7 +375,7 @@ npm test   # node --test en server/, usa la simulación: no llama a Meta
 
 Así el envío automático sigue aunque apagues la Mac.
 
-1. En Railway: **New Project → Deploy from GitHub repo** y elige este repositorio. `railway.json` ya define build (`npm run build`), arranque (`npm start`) y el chequeo de salud (`/healthz`).
+1. En Railway: **New Project → Deploy from GitHub repo** y elige este repositorio. `railway.json` ya define build (`npm run build`), arranque (`node server/src/index.js`) y el chequeo de salud (`/healthz`).
 2. **Agrega un Volume** al servicio, montado en `/data` (ahí quedan el registro de envíos, la configuración y el estado del automático).
 3. **Variables** (Settings → Variables):
 

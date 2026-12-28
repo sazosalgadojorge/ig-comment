@@ -7,8 +7,8 @@ import { gateStyle } from './gateStyle.js';
 export const esc = (v) =>
   String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-export const consentText = (artist) =>
-  `Acepto que ${artist || 'el artista'} guarde estos datos para avisarme de nuevos lanzamientos. Puedo pedir que los borren cuando quiera.`;
+export const consentText = (artist, source) =>
+  `Acepto que ${artist || 'el artista'} guarde estos datos para avisarme de nuevos lanzamientos.${source ? ' También guardará la publicación de origen del enlace para medir su rendimiento.' : ''} Puedo pedir que los borren cuando quiera.`;
 
 const ACTION_LABELS = {
   comment: 'Comentar en SoundCloud',
@@ -165,10 +165,11 @@ ${gate.artworkUrl ? `<div class="backdrop" aria-hidden="true"><img src="${esc(ga
     ${result?.unlock ? `<input type="hidden" name="unlock" value="${esc(result.unlock)}">` : ''}
     ${askEmail ? `<section data-step>
       <h2 tabindex="-1">Descarga gratis</h2>
+      <input type="hidden" name="sourceMediaId" value="${esc(values.sourceMediaId)}">
       <input type="hidden" name="attemptId" value="${esc(values.attemptId)}">
       <p class="lead">Deja tu correo para descargar y recibir los próximos lanzamientos.</p>
       <label>Correo electrónico<input type="email" name="email" required autocomplete="email" inputmode="email" maxlength="254" placeholder="tu@correo.com" value="${esc(values.email)}"></label>
-      <label class="consent"><input type="checkbox" name="consent" value="1" required${values.consent ? ' checked' : ''}><span>${esc(consentText(artist))}</span></label>
+      <label class="consent"><input type="checkbox" name="consent" value="1" required${values.consent ? ' checked' : ''}><span>${esc(consentText(artist, values.sourceMediaId))}</span></label>
       <button type="button" class="primary js" data-next data-needs-email>Continuar ${icon('next')}</button>
     </section>` : ''}
     ${hasSteps ? `<section data-step>

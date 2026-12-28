@@ -46,6 +46,7 @@ export function publicBase(req) {
   return `${req.protocol}://${req.get('host')}`;
 }
 
+const sourceId = (v) => typeof v === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(v) ? v : '';
 const field = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 function sendPage(res, status, html, nonce) {
@@ -110,7 +111,7 @@ export function mountGates(app) {
     const status = ['ok', 'cancelado', 'error'].includes(req.query.sc) ? req.query.sc : '';
     const opts = pageOptions(req, gate);
     const result = status && { status, done: actionList(req.query.done), failed: actionList(req.query.failed), unlock: opts.emailDone ? unlockOf(req) : '' };
-    sendPage(res, 200, renderGatePage(gate, { nonce, ...opts, result }), nonce);
+    sendPage(res, 200, renderGatePage(gate, { nonce, ...opts, result, values: { sourceMediaId: sourceId(req.query.ref) } }), nonce);
   }));
 
   pub.post(paths('/click/:action'), wrap(async (req, res) => {
@@ -165,7 +166,7 @@ export function mountGates(app) {
     }
     if (filled && signupAllowed(req)) {
       try {
-        const attemptId = await addSignup({ ...values, consentText: consentText(gate.artist), gate });
+        const attemptId = await addSignup({ ...values, consentText: consentText(gate.artist, values.sourceMediaId), gate });
         if (attemptId) await countStat(gate.id, 'signups');
         return { attemptId };
       } catch (e) {
@@ -178,6 +179,7 @@ export function mountGates(app) {
 
   function formValues(req) {
     return {
+      sourceMediaId: sourceId(req.body?.sourceMediaId),
       attemptId: field(req.body?.attemptId, 24),
       email: field(req.body?.email, 254),
       instagram: field(req.body?.instagram, 60),

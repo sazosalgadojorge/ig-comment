@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  House, MessageCircle, MessagesSquare, Aperture, SquarePlus, Send, CalendarClock, CalendarDays, Repeat, Download,
+  House, AudioLines, MessageCircle, MessagesSquare, Aperture, SquarePlus, Send, CalendarClock, CalendarDays, Repeat, Download,
   ChartColumn, TrendingUp, LayoutList, Users, Heart, Settings, ChevronRight, ContactRound, Disc3, Megaphone, Rocket, ChartNoAxesCombined,
 } from 'lucide-react';
 import { SCREENS, GROUPS, groupOf, linkTo, parseClosedGroups, toggleGroup, isGroupOpen } from './nav.js';
@@ -14,7 +14,7 @@ import {
 } from '@/components/ui/sidebar';
 
 export const ICONS = {
-  calendario: CalendarDays,
+  lanzamientos: AudioLines, calendario: CalendarDays,
   networking: ContactRound,
   sellos: Disc3,
   inicio: House, responder: MessageCircle, crear: SquarePlus, medir: ChartColumn, ajustes: Settings,

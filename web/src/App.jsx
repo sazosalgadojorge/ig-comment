@@ -35,6 +35,7 @@ import { useIsMobile } from '@/hooks/use-mobile';
 // Las métricas llevan los gráficos (recharts): se cargan aparte, al abrir esa pantalla.
 const AccountMetrics = lazy(() => import('./AccountMetrics.jsx'));
 const Downloads = lazy(() => import('./Downloads.jsx'));
+const Releases = lazy(() => import('./Releases.jsx'));
 const Publish = lazy(() => import('./Publish.jsx'));
 const Compare = lazy(() => import('./Compare.jsx'));
 const Reposts = lazy(() => import('./Reposts.jsx'));
@@ -971,7 +972,7 @@ export default function App({ onLogout }) {
       <SidebarInset>
       <div data-slot="page" className={cn(
         'workspace mx-auto w-full px-4 pt-5 pb-36 md:px-8 md:pt-8 md:pb-12 2xl:px-[clamp(2rem,2.5vw,5rem)]',
-        ['publicar', 'resubir', 'ajustes'].includes(screen) ? 'max-w-[90rem]'
+        ['publicar', 'lanzamientos', 'resubir', 'ajustes'].includes(screen) ? 'max-w-[90rem]'
           : screen === 'historias' || (screen === 'dms' && view === 'reel') ? 'max-w-[108rem]'
           : 'max-w-[144rem]',
       )}>
@@ -1011,7 +1012,8 @@ export default function App({ onLogout }) {
       {screen === 'inicio' && <Home booting={booting} workspace={workspace} jump={jump} autos={autos} mediaById={mediaById} schedule={schedule} go={go} busy={busy} onOpen={(id) => { go('dms'); openReel(id); }} />}
       <Suspense fallback={<Spinner />}>
       {screen === 'historias' && <Stories part="replies" />}
-      {screen === 'publicar' && <Publish me={me} part="new" go={go} />}
+      {screen === 'lanzamientos' && <Releases key={target?.key} target={target} go={go} workspace={workspace} />}
+      {screen === 'publicar' && <Publish key={target?.key} target={target} me={me} part="new" go={go} />}
       {screen === 'calendario' && <Calendar key={target?.key} target={target} go={go} />}
       {screen === 'networking' && <Networking key={target?.key} target={target} go={go} />}
       {screen === 'sellos' && <Networking key={target?.key} target={target} go={go} labelsOnly />}
