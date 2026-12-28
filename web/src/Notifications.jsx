@@ -1,17 +1,19 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Popover } from 'radix-ui';
 import {
   Bell, CalendarDays, Check, Clapperboard, Disc3, Download,
-  MessageCircle, Settings2, Users, X, Zap,
+  MessageCircle, Settings2, Users, Wallet, X, Zap,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SCREENS } from './nav';
 import { usePreference } from './preferences';
 import { cn } from '@/lib/utils';
+import { api } from './api.js';
+import { ASK_AGAIN_DAYS, shiftDay } from './calendarData.js';
 
 const icons = {
-  lanzamientos: Disc3, calendario: CalendarDays, networking: Users, programadas: Clapperboard, dms: Zap,
+  lanzamientos: Disc3, calendario: CalendarDays, cobros: Wallet, networking: Users, programadas: Clapperboard, dms: Zap,
   historias: MessageCircle, descargas: Download, ajustes: Settings2, sellos: Disc3,
 };
 
@@ -20,10 +22,35 @@ function markRead(previous, notices) {
   return [...new Set([...keys, ...previous])].slice(0, Math.max(2000, keys.length));
 }
 
+// Responde la pregunta de cobro sin salir de la campana. Al guardar, el aviso se recalcula solo.
+function FeeAnswer({ fee: { event, today }, onDone }) {
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  async function answer(kind) {
+    setBusy(kind);
+    setError('');
+    try {
+      await api.saveEvent({ ...event, fee: { ...event.fee, ...(kind === 'paid' ? { paidAt: today } : { paidAt: '', remindAt: shiftDay(today, ASK_AGAIN_DAYS) }) } });
+      onDone();
+    } catch (e) {
+      setError(e.message);
+      setBusy('');
+    }
+  }
+  return <div className="grid gap-1.5 pb-3 pl-13">
+    <div className="flex flex-wrap gap-2">
+      <Button size="xs" disabled={Boolean(busy)} onClick={() => answer('paid')}><Check />{busy === 'paid' ? 'Guardando…' : 'Sí, pagado'}</Button>
+      <Button size="xs" variant="outline" disabled={Boolean(busy)} onClick={() => answer('later')}>{busy === 'later' ? 'Guardando…' : 'Aún no · preguntar en ' + ASK_AGAIN_DAYS + ' días'}</Button>
+    </div>
+    {error && <p role="alert" className="m-0 text-xs text-destructive">{error}</p>}
+  </div>;
+}
+
 function Notice({ item, read, onRead, onOpen }) {
   const Icon = icons[item.screen] || Bell;
   const label = read ? 'Marcar sin leer' : 'Marcar como leída';
-  return <li className="flex items-center gap-1 px-2 hover:bg-muted/60">
+  return <li className="px-2 hover:bg-muted/60">
+    <div className="flex items-center gap-1">
     <button className="flex min-w-0 flex-1 items-start gap-3 rounded-md px-2 py-3 text-left focus-visible:ring-2 focus-visible:ring-ring"
       onClick={onOpen}>
       <span className={cn('grid size-8 shrink-0 place-items-center rounded-full',
@@ -39,6 +66,8 @@ function Notice({ item, read, onRead, onOpen }) {
     <Button variant="ghost" size="icon-sm" aria-label={label} title={label} onClick={onRead}>
       {read ? <Check className="text-muted-foreground" /> : <span className="size-2 rounded-full bg-primary" />}
     </Button>
+    </div>
+    {item.fee && <FeeAnswer fee={item.fee} onDone={() => !read && onRead()} />}
   </li>;
 }
 

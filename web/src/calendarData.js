@@ -91,11 +91,23 @@ export function formatMoney(amount, currency = 'CLP') {
   return money.get(currency).format(amount);
 }
 
-// Un cobro queda pendiente cuando terminó el evento y aún no tiene fecha de pago.
+// Los cobros guardados antes de los abonos solo tienen paidAt: cuentan como un único pago completo.
+export function feePayments(fee) {
+  if (!fee) return [];
+  if (fee.payments?.length) return fee.payments;
+  return fee.paidAt ? [{ amount: fee.amount, date: fee.paidAt, note: '' }] : [];
+}
+
+const cents = (value) => Math.round(value * 100) / 100;
+export const feePaid = (fee) => cents(feePayments(fee).reduce((sum, p) => sum + p.amount, 0));
+export const feeBalance = (fee) => fee ? Math.max(0, cents(fee.amount - feePaid(fee))) : 0;
+export const feeExpenses = (fee) => cents((fee?.expenses || []).reduce((sum, x) => sum + x.amount, 0));
+
+// Un cobro queda pendiente cuando terminó el evento y aún falta parte del monto.
 // `local` es la hora local actual con formato AAAA-MM-DDTHH:MM.
 export function feeStatus(event, local) {
   if (!event.fee) return '';
-  if (event.fee.paidAt) return 'paid';
+  if (event.fee.paidAt || feeBalance(event.fee) === 0) return 'paid';
   const ended = event.allDay ? event.end < local.slice(0, 10) : event.end <= local;
   return ended ? 'due' : 'upcoming';
 }
@@ -105,12 +117,24 @@ export function pendingFees(items, local) {
   return items.filter((e) => feeStatus(e, local) === 'due').sort((a, b) => a.end.localeCompare(b.end));
 }
 
+// Suma lo que falta cobrar, por moneda.
 export function feeTotals(items) {
   const totals = {};
-  for (const { fee } of items) totals[fee.currency] = (totals[fee.currency] || 0) + fee.amount;
+  for (const { fee } of items) totals[fee.currency] = (totals[fee.currency] || 0) + feeBalance(fee);
   return ['CLP', 'USD', 'EUR'].filter((c) => totals[c]).map((c) => formatMoney(totals[c], c)).join(' + ');
 }
 
 export function daysSince(day, today) {
   return Math.round((Date.parse(today) - Date.parse(day.slice(0, 10))) / dayMs);
+}
+
+// Al día siguiente de terminar el evento, la campana pregunta si ya pagaron.
+// «Aún no» guarda remindAt y la pregunta vuelve ese día.
+export const ASK_AGAIN_DAYS = 3;
+export function feeAskDay(event) {
+  const next = shiftDay(event.end.slice(0, 10), 1);
+  return event.fee?.remindAt && event.fee.remindAt > next ? event.fee.remindAt : next;
+}
+export function feeQuestions(items, local) {
+  return pendingFees(items, local).filter((e) => feeAskDay(e) <= local.slice(0, 10));
 }

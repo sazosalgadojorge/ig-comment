@@ -1,4 +1,4 @@
-import { calendarItems, formatMoney, localTime, onDay, pendingFees, shiftDay } from './calendarData.js';
+import { calendarItems, feeAskDay, feeBalance, feePaid, feeQuestions, formatMoney, localTime, onDay, shiftDay } from './calendarData.js';
 import { SCREENS } from './nav.js';
 
 const ALERT_LIMIT = 20;
@@ -37,9 +37,12 @@ export function workspaceData(data, autos, offline, now = Date.now()) {
       search.push({ title: e.title, detail: [target.day, e.location].filter(Boolean).join(' · '), screen: 'calendario', target });
       recent(e.updatedAt, e.title, 'calendario', target, 'Evento actualizado');
     }
-    for (const e of pendingFees(calendarItems(data.events, [], data.timeZone), local)) {
-      notify('fee' + e.id, 'Cobrar a ' + (e.fee.client || e.title), 'calendario', { id: e.id, day: e.start.slice(0, 10) },
-        formatMoney(e.fee.amount, e.fee.currency) + (e.fee.client ? ' · ' + e.title : ''), e.end.slice(0, 10), true);
+    // La clave cambia con cada recordatorio para que la pregunta vuelva a contar como no leída.
+    for (const e of feeQuestions(calendarItems(data.events, [], data.timeZone), local)) {
+      const left = formatMoney(feeBalance(e.fee), e.fee.currency);
+      notify('fee' + e.id + (e.fee.remindAt || ''), '¿Te pagaron «' + e.title + '»?', 'cobros', null,
+        [feePaid(e.fee) ? 'Falta ' + left : left, e.fee.client].filter(Boolean).join(' · '), feeAskDay(e), true);
+      alerts.at(-1).fee = { event: e, today };
     }
     for (const e of calendarItems(data.events, [], data.timeZone, today, tomorrow)) {
       const date = e.start.slice(0, 10);

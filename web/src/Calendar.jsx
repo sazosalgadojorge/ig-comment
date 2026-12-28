@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { ErrorAlert, Loading } from '@/components/notice';
 import { cn } from '@/lib/utils';
 import { api } from './api.js';
-import { categories, releaseEvents, calendarItems, localTime, monthDays, onDay, shiftDay, weekDays, shiftMonth, daysSince, feeStatus, feeTotals, formatMoney, pendingFees } from './calendarData.js';
+import { categories, releaseEvents, calendarItems, localTime, monthDays, onDay, shiftDay, weekDays, shiftMonth, feeBalance, feeStatus, feeTotals, formatMoney, pendingFees } from './calendarData.js';
 import CalendarSync from './CalendarSync';
 import CalendarEditor from './CalendarEditor.jsx';
 
@@ -29,45 +29,22 @@ function Dot({ category }) {
 function FeeTag({ event, local }) {
   const status = feeStatus(event, local);
   if (!status) return null;
-  const amount = formatMoney(event.fee.amount, event.fee.currency);
+  const left = feeBalance(event.fee);
+  const amount = status !== 'paid' && left < event.fee.amount ? 'falta ' + formatMoney(left, event.fee.currency) : formatMoney(event.fee.amount, event.fee.currency);
   return <span className={cn('flex items-center gap-1 text-xs font-medium', status === 'paid' ? 'text-emerald-600 dark:text-emerald-400' : status === 'due' ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground')}>
     {status === 'paid' ? <Check aria-hidden className="size-3" /> : <Wallet aria-hidden className="size-3" />}
     {{ paid: 'Pagado', due: 'Por cobrar', upcoming: 'Cobro' }[status]} · {amount}{event.fee.client && <span className="truncate font-normal text-muted-foreground"> · {event.fee.client}</span>}
   </span>;
 }
 
-function ago(days) {
-  return days <= 0 ? 'Terminó hoy' : days === 1 ? 'Hace 1 día' : 'Hace ' + days + ' días';
-}
-
-function PendingFees({ due, today, open, markPaid, paying }) {
-  const [all, setAll] = useState(false);
+function PendingFees({ due, go }) {
   if (!due.length) return null;
-  const shown = all ? due : due.slice(0, 3);
-  return <section aria-label="Cobros pendientes" className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-3 sm:px-4">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="flex flex-wrap items-center gap-x-2 text-sm">
-        <Wallet aria-hidden className="size-4 text-amber-600 dark:text-amber-400" />
-        <span className="font-semibold">Por cobrar</span>
-        <span className="text-muted-foreground">{due.length === 1 ? '1 evento' : due.length + ' eventos'} · {feeTotals(due)}</span>
-      </h3>
-      {due.length > 3 && <Button size="xs" variant="ghost" onClick={() => setAll(!all)}>{all ? 'Ver menos' : 'Ver los ' + due.length}</Button>}
-    </div>
-    <ul className="mt-1 divide-y divide-amber-500/20">
-      {shown.map((e) => <li key={e.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2 text-sm">
-        <button className="grid min-w-0 flex-1 basis-48 gap-0.5 text-left hover:underline" onClick={() => open(e)}>
-          <span className="truncate font-medium">{e.fee.client || e.title}</span>
-          <span className="truncate text-xs text-muted-foreground">
-            {e.fee.client ? e.title + ' · ' : ''}{format(e.start.slice(0, 10), { day: 'numeric', month: 'short' })} · {ago(daysSince(e.end, today))}
-          </span>
-        </button>
-        <span className="font-semibold tabular-nums">{formatMoney(e.fee.amount, e.fee.currency)}</span>
-        <Button size="sm" variant="outline" disabled={Boolean(paying)} onClick={() => markPaid(e)}>
-          <Check />{paying === e.id ? 'Guardando…' : 'Marcar pagado'}
-        </Button>
-      </li>)}
-    </ul>
-  </section>;
+  return <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-sm sm:px-4">
+    <Wallet aria-hidden className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+    <span className="font-semibold">Por cobrar</span>
+    <span className="min-w-0 flex-1 text-muted-foreground">{due.length === 1 ? '1 evento' : due.length + ' eventos'} · {feeTotals(due)}</span>
+    <Button size="sm" variant="outline" onClick={() => go('cobros')}>Ver cobros <ArrowUpRight /></Button>
+  </div>;
 }
 
 function Entries({ items, open, local }) {
@@ -100,8 +77,6 @@ export default function Calendar({ go, target }) {
   const navigate = (n) => setSelected(weekly ? shiftDay(selected, n * 7) : shiftMonth(selected, n));
   const [editing, setEditing] = useState(null);
   const [refresh, setRefresh] = useState(0);
-  const [paying, setPaying] = useState('');
-  const [feeError, setFeeError] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -110,7 +85,8 @@ export default function Calendar({ go, target }) {
       if (active) {
         const event = result.events.find((e) => e.id === target?.id);
         const start = target?.day || localTime(Date.now(), result.timeZone).slice(0, 10);
-        if (target?.create) setEditing({ start, end: start, allDay: true, category: 'release' });
+        if (target?.create) setEditing({ start, end: start, allDay: true, category: target.fee ? 'show' : 'release',
+          ...(target.fee && { fee: { amount: '', currency: 'CLP', client: '', paidAt: '' } }) });
         else if (event) setEditing(calendarItems([event], [], result.timeZone)[0]);
         setSelected((day) => day || start);
         setData(result);
@@ -179,15 +155,6 @@ export default function Calendar({ go, target }) {
       setSelected(day);
     } catch (e) { setMoveError(e.message); }
   }
-  async function markPaid(item) {
-    setPaying(item.id);
-    setFeeError('');
-    try {
-      const saved = await api.saveEvent({ ...item, fee: { ...item.fee, paidAt: today } });
-      setData((d) => ({ ...d, events: d.events.map((e) => e.id === saved.id ? saved : e) }));
-    } catch (e) { setFeeError(e.message); }
-    setPaying('');
-  }
   function changed(saved) {
     const events = data.events.filter((event) => event.id !== editing.id);
     if (saved) {
@@ -218,8 +185,7 @@ export default function Calendar({ go, target }) {
         <Button onClick={() => create(selected)}><Plus />Nuevo evento</Button>
       </div>
     </div>
-    <PendingFees due={due} today={today} open={open} markPaid={markPaid} paying={paying} />
-    <ErrorAlert>{feeError}</ErrorAlert>
+    <PendingFees due={due} go={go} />
     <div className="sm:hidden">
       <Select value={filter || 'all'} onValueChange={(value) => setFilter(value === 'all' ? '' : value)}>
         <SelectTrigger size="sm" aria-label="Filtrar por tipo"><SelectValue /></SelectTrigger>

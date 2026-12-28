@@ -8,6 +8,7 @@ export const SCREENS = {
   publicar: 'Publicar',
   lanzamientos: 'Sala de lanzamiento',
   calendario: 'Calendario',
+  cobros: 'Cobros',
   networking: 'Networking',
   sellos: 'Sellos discográficos',
   programadas: 'Programadas',
@@ -24,7 +25,7 @@ export const SCREENS = {
 
 export const GROUPS = [
   { id: 'responder', label: 'Responder', screens: ['dms', 'historias'] },
-  { id: 'crear', label: 'Crear', screens: ['publicar', 'lanzamientos', 'calendario', 'networking', 'sellos', 'programadas', 'resubir', 'descargas'] },
+  { id: 'crear', label: 'Crear', screens: ['publicar', 'lanzamientos', 'calendario', 'cobros', 'networking', 'sellos', 'programadas', 'resubir', 'descargas'] },
   { id: 'promover', label: 'Anuncios', screens: ['promocionar', 'anuncios'] },
   { id: 'medir', label: 'Medir', screens: ['cuenta', 'publicaciones', 'comparar', 'fans'] },
 ];

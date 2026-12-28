@@ -156,7 +156,7 @@ export default function Networking({ target, labelsOnly = false, go }) {
     } catch (e) { setError(e.message); }
   }
 
-  const editor = editing && <ContactEditor labelsOnly={labelsOnly} today={today} contact={editing} onClose={closeEditor} onChange={changed} />;
+  const editor = editing && <ContactEditor labelsOnly={labelsOnly} today={today} contact={editing} onClose={closeEditor} onChange={changed} go={go} />;
   if (labelsOnly) return <>
     <ErrorAlert>{error}</ErrorAlert>
     <Labels labels={contacts.filter((c) => c.role === 'Sello')} today={today} edit={setEditing} download={(rows) => exportContacts(rows, true)} />
