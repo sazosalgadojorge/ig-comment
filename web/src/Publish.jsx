@@ -20,6 +20,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import VideoEditor from './VideoEditor';
 import { ExtraOptions, MediaAdjustments, MediaEditor, MediaPreview, ReelSettings } from './MediaEditor';
 import { frames, renderPhoto } from './lib/framing';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -144,7 +145,7 @@ function discard(files) {
 
 function Composer({ target, me, info, onCreated, onAction, actionBusy, navigate }) {
   const [step, setStep] = useState(0);
-  const [binding, bind] = useState({ campaignId: target?.campaignId, panel: target?.panel });
+  const [binding, bind] = useState({ campaignId: target?.campaignId, panel: target?.panel, draftId: target?.draftId });
   const [rule, setRule] = useState(newRule);
   const top = useRef(null);
   const messages = draftMessages(rule.prefs);
@@ -524,6 +525,8 @@ function Composer({ target, me, info, onCreated, onAction, actionBusy, navigate 
                 )}
                 <div className="flex flex-wrap items-center gap-2">
                   {items.length > 0 && fileButton}
+                  {kind === 'reel' && items[0]?.original && Number.isFinite(duration) && duration >= 3 &&
+                    <VideoEditor key={items[0].key} item={items[0]} apply={(file) => { setThumbSec(''); addFiles([file]); }} />}
                   <Button variant="ghost" onClick={() => setLinkOpen((o) => !o)}>{linkOpen ? 'Cerrar enlace' : 'Usar un enlace'}</Button>
                 </div>
                 {linkOpen && (
@@ -738,7 +741,7 @@ export default function Publish({ me, part, onCreated, target, go }) {
   // Mientras algo se publica o está por salir, se actualiza seguido; si no, cada 30 s.
   const soon = info?.history.some((p) => p.automation?.status === 'starting') || info?.scheduled.some((p) => p.status === 'publishing' || Date.parse(p.scheduledAt) - Date.now() < 2 * 60 * 1000);
   useEffect(() => {
-    const t = setInterval(load, soon ? 3000 : 30000);
+    const t = setInterval(() => { if (!document.hidden) load(); }, soon ? 3000 : 30000);
     return () => clearInterval(t);
   }, [soon]);
 

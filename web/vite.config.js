@@ -13,6 +13,9 @@ export default defineConfig({
     port: 5180,
     strictPort: true,
     proxy: {
+      '/agenda/': 'http://127.0.0.1:3001',
+      '/privacidad': 'http://127.0.0.1:3001',
+      '/eliminar-datos': 'http://127.0.0.1:3001',
       '/api': 'http://127.0.0.1:3001',
       '/d/': 'http://127.0.0.1:3001',
       '^/[a-fA-F0-9]{12}([/?]|$)': 'http://127.0.0.1:3001',

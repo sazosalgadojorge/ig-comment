@@ -7,14 +7,20 @@ import { isMock } from './meta.js';
 const error = (message, status) => Object.assign(new Error(message), { status });
 
 // Cada colección conserva su propio archivo y cola de escritura.
-export function recordStore(name, validate) {
+export function recordStore(name, validate, { cacheReads = false } = {}) {
   const file = path.join(dataDir, name + (isMock() ? '.mock.json' : '.json'));
   let queue = Promise.resolve();
 
+  let cached;
   async function list() {
     try {
+      // Los archivos cambian con rename. También detectamos si se restauró una copia externa.
+      const stat = cacheReads && await fs.stat(file);
+      const key = stat && [stat.ino, stat.size, stat.mtimeMs].join(':');
+      if (key && cached?.key === key) return cached.records.slice();
       const records = JSON.parse(await fs.readFile(file, 'utf8'));
       if (!Array.isArray(records)) throw error('No se pudo leer la lista.', 500);
+      if (key) cached = { key, records: records.slice() };
       return records;
     } catch (e) {
       if (e.code === 'ENOENT') return [];
@@ -33,6 +39,7 @@ export function recordStore(name, validate) {
       await fs.mkdir(dataDir, { recursive: true });
       await fs.writeFile(file + '.tmp', JSON.stringify(records, null, 2));
       await fs.rename(file + '.tmp', file);
+      cached = null;
       return result;
     });
     queue = operation.catch(() => {});

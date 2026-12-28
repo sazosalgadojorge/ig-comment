@@ -1,9 +1,14 @@
 import express from 'express';
+import { privacyPage } from './privacy.js';
+import { mountCalendarFeed } from './calendarFeed.js';
+import { releasePosts, startSnapshotScheduler } from './publish.js';
+import { insightsOf } from './reposts.js';
+import compression from 'compression';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { getMe, listMedia, listMediaPage, listComments, isMock, tokenSetup, missingPermissions, NEEDED_PERMISSIONS } from './meta.js';
-import { readdir, stat } from 'node:fs/promises';
+import { readdir, stat, statfs } from 'node:fs/promises';
 import { listGates, downloadMilestone } from './gates.js';
 import { isConfigured as soundcloudConfigured } from './soundcloud.js';
 import { dataDir, flush, getLog, record, remove, isDone, importEntries } from './store.js';
@@ -32,6 +37,12 @@ import { authRequired, isAuthenticated, checkPassword, createSessionToken, creat
 const app = express();
 app.set('trust proxy', 1); // detrás del proxy de Railway: req.secure y req.ip correctos
 // Los avisos de Meta se verifican con la firma del cuerpo tal cual llegó: se guarda una copia.
+// No comprimir archivos multimedia ni respuestas que entregan credenciales.
+app.use(compression({ level: 4, filter: (req, res) => {
+  const route = req.originalUrl.split('?')[0];
+  return !['/api/login', '/api/session', '/api/calendar/feed'].includes(route) &&
+    (route.startsWith('/assets/') || route.startsWith('/api/')) && compression.filter(req, res);
+} }));
 app.use(express.json({ limit: '1mb', verify: (req, res, buf) => { if (req.url.startsWith('/webhooks/')) req.rawBody = buf; } }));
 app.use((req, res, next) => {
   res.set({ 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' });
@@ -59,6 +70,8 @@ app.use((req, res, next) => {
 app.get('/healthz', (req, res) => res.json({ ok: true }));
 
 // Páginas de descarga públicas (/:code y /d/:slug) y su administración (/api/gates, /api/fans; con sesión).
+app.get('/privacidad', (req, res) => res.send(privacyPage(false)));
+app.get('/eliminar-datos', (req, res) => res.send(privacyPage(true)));
 mountGates(app);
 
 // ---------- Avisos de Meta (webhook): menciones y respuestas a tus historias ----------
@@ -152,6 +165,7 @@ function checkToken() {
 const wrap = (fn) => (req, res) =>
   fn(req, res).catch((e) => res.status(e.status && e.status < 600 ? e.status : 500).json({ error: e.message }));
 
+mountCalendarFeed(app, wrap);
 mountLibrary(app, wrap);
 mountBatch(app, wrap);
 
@@ -181,10 +195,20 @@ app.get('/api/workspace', wrap(async (req, res) => {
 
 async function diskUsage(dir) {
   let total = 0;
-  for (const item of await readdir(dir, { withFileTypes: true })) {
-    const file = path.join(dir, item.name);
-    if (item.isDirectory()) total += await diskUsage(file);
-    if (item.isFile()) total += await stat(file).then((s) => s.size).catch((e) => { if (e.code !== 'ENOENT') throw e; return 0; });
+  const entries = await readdir(dir, { withFileTypes: true });
+  const files = entries.filter((item) => item.isFile());
+  const worker = async () => {
+    while (files.length) {
+      const file = path.join(dir, files.pop().name);
+      try {
+        const info = await stat(file);
+        total += info.size;
+      } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, files.length) }, worker));
+  for (const item of entries) {
+    if (item.isDirectory()) total += await diskUsage(path.join(dir, item.name));
   }
   return total;
 }
@@ -192,7 +216,11 @@ async function diskUsage(dir) {
 app.get('/api/storage', wrap(async (req, res) => {
   const gates = await listGates();
   const remote = new Map(gates.filter((g) => g.fileStore === 'r2').map((g) => [g.file, g.fileSize]));
-  res.json({ disk: existsSync(dataDir) ? await diskUsage(dataDir) : 0,
+  const [disk, space] = await Promise.all([
+    existsSync(dataDir) ? diskUsage(dataDir) : 0,
+    statfs(dataDir).catch(() => null),
+  ]);
+  res.json({ disk, available: space ? space.bavail * space.bsize : null, capacity: space ? space.blocks * space.bsize : null,
     remote: [...remote.values()].reduce((sum, n) => sum + n, 0), soundcloud: soundcloudConfigured() });
 }));
 
@@ -389,7 +417,11 @@ app.get('/api/reposts/metrics', wrap(async (req, res) => res.json(await getRepos
 app.get('/api/posts/metrics', wrap(async (req, res) => res.json(await getPostMetrics({ fresh: req.query.fresh === '1' }))));
 // ---------- Anuncios (server/src/ads.js) ----------
 app.get('/api/ads/status', wrap(async (req, res) => res.json(await getAdsStatus())));
-app.get('/api/ads', wrap(async (req, res) => res.json(await listPromotions({ fresh: req.query.fresh === '1' }))));
+app.get('/api/ads', wrap(async (req, res) => {
+  const mediaIds = req.query.release && new Set((await releasePosts(req.query.release))
+    .filter((p) => p.network === 'instagram' && p.status === 'published').map((p) => p.mediaId));
+  res.json(await listPromotions({ fresh: req.query.fresh === '1', mediaIds }));
+}));
 app.post('/api/ads', wrap(async (req, res) => res.json(await createPromotion(req.body))));
 app.post('/api/ads/:id/status', wrap(async (req, res) => res.json(await setPromotionStatus(req.params.id, req.body?.active === true))));
 app.get('/api/ads/interests', wrap(async (req, res) => res.json({ interests: await searchInterests(req.query.q) })));
@@ -462,6 +494,7 @@ app.post('/api/stories/insights/run', wrap(async (req, res) => res.json(await ca
 // En producción local, sirve el frontend compilado.
 const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
 if (existsSync(dist)) {
+  app.use('/assets', express.static(path.join(dist, 'assets'), { maxAge: '1y', immutable: true }));
   app.use(express.static(dist));
   app.all('/api/*', (req, res) => res.status(404).json({ error: 'Ruta no encontrada' })); // no devolver la página por error
   app.get('*', (req, res) => res.sendFile(path.join(dist, 'index.html')));
@@ -490,6 +523,7 @@ const server = app.listen(port, host, () => {
   if (hasToken()) {
     startScheduler();
     startPublishScheduler();
+    startSnapshotScheduler((id) => insightsOf(id, true));
     startStoryReplies().catch((e) => console.error(`Historias: ${e.message}`));
     startStoryInsights().catch((e) => console.error(`Métricas de historias: ${e.message}`));
   }

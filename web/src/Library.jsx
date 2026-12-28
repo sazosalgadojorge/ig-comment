@@ -52,6 +52,8 @@ const dateOf = (r) => new Date(r.updatedAt || r.date).toLocaleDateString('es-CL'
 
 export function Library({ network, draft, items, busy, restore, pick, feedPreview, binding, bind, apply, lock, reviewing, onCreated }) {
   const [records, setRecords] = useState([]);
+  const [hasAudio, setHasAudio] = useState(false);
+  const opened = useRef(false);
   const [local, setLocal] = useState([]);
   const [panel, setPanel] = useState(binding.panel || '');
   const [query, setQuery] = useState('');
@@ -81,19 +83,34 @@ export function Library({ network, draft, items, busy, restore, pick, feedPrevie
   const entry = { network, draft: { ...draft, campaignId: campaignId || '' }, date: Date.now(),
     files: items.map((it) => it.original || { url: it.url, type: it.type, name: it.name }) };
 
-  async function refresh() {
+  async function refresh(full = true) {
     const seq = ++request.current;
-    const list = await libraryApi.list();
-    if (request.current === seq) setRecords(list);
+    const { records: list, hasAudio } = full ? { records: await libraryApi.list() } : await libraryApi.campaigns();
+    if (request.current === seq) {
+      setRecords(list);
+      setHasAudio(hasAudio ?? list.some((r) => r.mime?.startsWith('audio/')));
+    }
   }
 
   useEffect(() => {
-    refresh().catch((e) => setError(e.message));
-    library('getAll').then((r) => setLocal(r.reverse())).catch(() => {});
-    const focus = () => refresh().catch(() => {});
+    const load = () => refresh(Boolean(panel)).catch((e) => setError(e.message));
+    load();
+    const focus = () => { if (!document.hidden) load(); };
     window.addEventListener('focus', focus);
-    return () => window.removeEventListener('focus', focus);
+    return () => { request.current++; window.removeEventListener('focus', focus); };
+  }, [panel]);
+
+  useEffect(() => {
+    library('getAll').then((r) => setLocal(r.reverse())).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!binding.draftId || opened.current || panel !== 'draft' || !records.length) return;
+    opened.current = true;
+    const match = drafts.find((r) => r.id === binding.draftId);
+    if (match) resume(match);
+    else setError('Este borrador ya no está disponible.');
+  }, [records, panel, binding.draftId]);
 
   function show(name) {
     setQuery('');
@@ -107,8 +124,9 @@ export function Library({ network, draft, items, busy, restore, pick, feedPrevie
     lock('Biblioteca…');
     setError(''); setNotice(''); setRetry(null);
     try {
-      if (work) await work();
-      await refresh().catch((e) => setError(e.message));
+      if (work && await work() === false) return;
+      if (!resumable) await refresh(Boolean(panel)).catch((e) => setError(e.message));
+      else if (panel) await refresh().catch((e) => setError(e.message));
     } catch (e) {
       setError(e.message);
       setNotice('');
@@ -162,6 +180,7 @@ export function Library({ network, draft, items, busy, restore, pick, feedPrevie
         await pick(r.file || await downloadAsset(r));
       }
       setPanel(''); setNotice('');
+      return false; // Al cerrar el panel ya se recarga el resumen.
     });
   }
 
@@ -197,7 +216,7 @@ export function Library({ network, draft, items, busy, restore, pick, feedPrevie
     setNotice('Plantilla aplicada. Puedes editar esta publicación por separado.');
   }
 
-  const buttons = [['asset', 'Biblioteca'], ['draft', 'Borradores'], ...(audio.length ? [['audio', 'Audios']] : []), ...(local.some(compatible) ? [['local', 'En este navegador']] : [])];
+  const buttons = [['asset', 'Biblioteca'], ['draft', 'Borradores'], ...(hasAudio ? [['audio', 'Audios']] : []), ...(local.some(compatible) ? [['local', 'En este navegador']] : [])];
   return <div className="grid min-w-0 gap-2 border-b pb-4 text-sm">
     {dialog}
     {batch && <ReelBatch {...batch} photos={assets.filter((asset) => !isVideo(asset))} close={() => { setBatch(null); setPicked([]); }} refresh={refresh} onCreated={onCreated} />}
@@ -273,7 +292,7 @@ export function Library({ network, draft, items, busy, restore, pick, feedPrevie
       const saved = await libraryApi.save(fields, form.id ? form : null);
       bind({ current, campaignId: saved.id });
       setForm(null);
-      await refresh().catch((e) => setError(e.message));
+      await refresh(Boolean(panel)).catch((e) => setError(e.message));
     }} />}
     {feed && canPreview && <Feed item={items[0]} preview={feedPreview} />}
   </div>;

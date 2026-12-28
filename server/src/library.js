@@ -16,7 +16,7 @@ const dir = path.resolve(dataDir, isMock() ? 'library.mock' : 'library');
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const hex = (v) => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
-const catalog = recordStore('library', (v) => v);
+const catalog = recordStore('library', (v) => v, { cacheReads: true });
 const filePath = (asset) => path.join(dir, asset.hash);
 const ref = (rows, id, type) => rows.find((r) => r.id === id && r.type === type) || fail('Este elemento ya no existe en la biblioteca.', 404);
 const clean = (v, max) => {
@@ -246,10 +246,35 @@ export async function prepareVideo(id) {
   return saveUpload(createReadStream(filePath(asset)));
 }
 
+// La lista solo necesita nombre, fecha, portada y avance. Los originales se cargan a demanda.
+export function releaseRecords(rows, id) {
+  const assets = new Map(rows.filter((r) => r.type === 'asset').map((a) => [a.id, a]));
+  if (!id) {
+    return rows.filter((r) => r.type === 'campaign').map(({ id, name, date, room }) => {
+      const cover = room?.assets.map((key) => assets.get(key)).find((a) => a?.mime.startsWith('image/'));
+      return { type: 'campaign', id, name, date, thumbnail: cover?.thumbnail,
+        room: room && { tasks: room.tasks.map(({ done }) => ({ done })) } };
+    }).reverse();
+  }
+  const campaign = ref(rows, id, 'campaign');
+  const linked = new Set(campaign.room?.assets);
+  const drafts = rows.filter((r) => r.type === 'draft' && r.draft.campaignId === id)
+    .map(({ id, type, network, draft: { campaignId, caption, kind, graduation } }) => ({ id, type, network, draft: { campaignId, caption, kind, graduation } }));
+  return [campaign, ...drafts.reverse(), ...Array.from(assets.values(), ({ id, type, name, size, mime, thumbnail }) =>
+    ({ id, type, name, size, mime, thumbnail: linked.has(id) ? thumbnail : undefined }))];
+}
+
 export function mountLibrary(app, wrap) {
   const router = express.Router();
   router.use((req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); });
   router.get('/', wrap(async (req, res) => res.json({ records: (await catalog.list()).reverse() })));
+  router.get('/releases', wrap(async (req, res) => res.json({ records: releaseRecords(await catalog.list()) })));
+  router.get('/:id/room', wrap(async (req, res) => res.json({ records: releaseRecords(await catalog.list(), req.params.id) })));
+  router.get('/campaigns', wrap(async (req, res) => {
+    const rows = await catalog.list();
+    res.json({ records: rows.filter((r) => r.type === 'campaign').map(({ room, ...template }) => template).reverse(),
+      hasAudio: rows.some((r) => r.mime?.startsWith('audio/')) });
+  }));
   router.post('/uploads', wrap(async (req, res) => res.json(await beginUpload(req.body))));
   router.post('/uploads/:hash/:offset', express.raw({ type: 'application/octet-stream', limit: PART }),
     wrap(async (req, res) => res.json(await uploadPart(req.params.hash, Number(req.params.offset), req.body))));

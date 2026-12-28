@@ -34,7 +34,7 @@ export async function call(path, options, responseType = 'json') {
   }
   if (!res.ok) throw Object.assign(new Error(data.error || `Error ${res.status}`), { status: res.status });
   if (options?.method && path.startsWith('/library') && (data.type === 'campaign' || options.method === 'DELETE')) window.dispatchEvent(new Event('workspace-refresh'));
-  if (options?.method && !/^\/publish\/(media|batch)\//.test(path) && /^\/(contacts|calendar|publish|gates)(\/|$)/.test(path)) window.dispatchEvent(new Event('workspace-refresh'));
+  if (options?.method && path !== '/calendar/feed' && !/^\/publish\/(media|batch)\//.test(path) && /^\/(contacts|calendar|publish|gates)(\/|$)/.test(path)) window.dispatchEvent(new Event('workspace-refresh'));
   return data;
 }
 

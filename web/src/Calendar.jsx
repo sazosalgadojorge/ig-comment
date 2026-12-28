@@ -7,6 +7,7 @@ import { ErrorAlert, Loading } from '@/components/notice';
 import { cn } from '@/lib/utils';
 import { api } from './api.js';
 import { categories, releaseEvents, calendarItems, localTime, monthDays, onDay, shiftDay, weekDays, shiftMonth } from './calendarData.js';
+import CalendarSync from './CalendarSync';
 import CalendarEditor from './CalendarEditor.jsx';
 
 function format(day, options = { weekday: 'long', day: 'numeric', month: 'long' }) {
@@ -155,6 +156,7 @@ export default function Calendar({ go, target }) {
             {i === 2 ? <List /> : <CalendarDays />}{label}
           </Button>)}
         </div>
+        <CalendarSync />
         <Button onClick={() => create(selected)}><Plus />Nuevo evento</Button>
       </div>
     </div>

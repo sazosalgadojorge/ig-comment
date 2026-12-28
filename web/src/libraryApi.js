@@ -5,6 +5,8 @@ const originals = new WeakMap();
 const idPath = (id) => '/library/' + encodeURIComponent(id);
 
 export const libraryApi = {
+  releases: async (id) => (await call(id ? idPath(id) + '/room' : '/library/releases')).records,
+  campaigns: () => call('/library/campaigns'),
   posts: async (id, metrics = false) => (await call(idPath(id) + '/posts' + (metrics ? '?metrics=1' : ''))).posts,
   list: async () => (await call('/library')).records,
   save: (body, current) => current

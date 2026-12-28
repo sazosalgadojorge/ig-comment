@@ -577,7 +577,8 @@ export default function App({ onLogout }) {
   }, []);
 
   // La barra de estado y el Inicio muestran la próxima resubida; se relee al cambiar de pantalla (se edita en Resubir reels).
-  useEffect(() => { api.repostSchedule().then(setSchedule).catch(() => {}); }, [screen]);
+  const inReposts = screen === 'resubir';
+  useEffect(() => { if (!inReposts) api.repostSchedule().then(setSchedule).catch(() => {}); }, [inReposts]);
 
   // Guarda la configuración del reel abierto poco después de cada cambio tuyo.
   useEffect(() => {
@@ -626,26 +627,29 @@ export default function App({ onLogout }) {
     return () => { alive = false; };
   }, [autoMedia, screen]);
 
-  // Estado del envío automático: cada 3 s mientras corre, cada 15 s si no.
+  // El arranque ya trae el estado. Actualizar más seguido solo en las vistas que lo muestran.
   useEffect(() => {
     let alive = true;
     let t;
+    if (booting) return;
+    const interval = ['inicio', 'dms'].includes(screen) ? 3000 : 30000;
     const poll = async () => {
+      if (document.hidden) { t = setTimeout(poll, 15000); return; }
       try {
         const list = asList(await api.automation());
         if (!alive) return;
         setAutos(list);
-        t = setTimeout(poll, list.some((a) => a.status === 'running') ? 3000 : 15000);
+        t = setTimeout(poll, list.some((a) => a.status === 'running') ? interval : Math.max(15000, interval));
       } catch {
         if (alive) t = setTimeout(poll, 15000);
       }
     };
-    poll();
+    t = setTimeout(poll, interval);
     return () => {
       alive = false;
       clearTimeout(t);
     };
-  }, [screen]);
+  }, [screen, booting]);
 
   // Solo el envío puntual necesita descargar y seleccionar los comentarios existentes.
   async function loadComments(id, { fresh = false } = {}) {

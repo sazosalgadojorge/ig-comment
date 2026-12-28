@@ -194,6 +194,7 @@ ${gate.artworkUrl ? `<div class="backdrop" aria-hidden="true"><img src="${esc(ga
     </section>`}
     <button class="plain js" id="back" type="button">← Volver</button>
   </form>
+  <p class="note"><a href="/privacidad" target="_blank" rel="noreferrer">Privacidad</a> · <a href="/eliminar-datos" target="_blank" rel="noreferrer">Eliminar mis datos</a></p>
 </div>
 </main>
 <script nonce="${nonce}">(${initGateFlow.toString()})();</script>

@@ -234,6 +234,10 @@ En **Crear › Calendario** (`/calendario`), elige un día y pulsa **Nuevo event
 
 La agenda usa la misma zona horaria que las publicaciones (`REPOST_TZ`, por defecto `America/Santiago`). Los eventos con hora se guardan en UTC y conservan la zona de creación o edición. En los eventos de día completo, la fecha final se incluye. Los datos se guardan en `DATA_DIR/calendar.json` o `calendar.mock.json` en simulación. Cada evento tiene un identificador estable, versión y fechas de creación y actualización. La sincronización con proveedores externos queda pendiente.
 
+**Sincronizar** permite descargar una copia .ics o crear un enlace de lectura para [añadirlo a Google Calendar desde una URL](https://support.google.com/calendar/answer/37100?hl=es). Usa la instalación pública con HTTPS. Se incluyen las fechas y los títulos de citas y lanzamientos, y la red y hora de las publicaciones programadas. Los cambios se hacen en FlashReply. La frecuencia de actualización depende del lector.
+
+El enlace está desactivado inicialmente. Quien lo tenga puede leer esa agenda. No lo incluyas en capturas ni en registros de tráfico. **Desactivar enlace** impide nuevas consultas, aunque un lector puede conservar su copia. La clave se guarda en `DATA_DIR/agenda.key` o `agenda.mock.key`. Si restauras una copia antigua del volumen, revisa y desactiva los enlaces que ya no deberían funcionar.
+
 ## Sala de lanzamiento
 
 En **Crear › Sala de lanzamiento** (`/lanzamientos`) cada campaña de Publicar tiene una sala. También puedes usar **+ › Nuevo lanzamiento**. Abre la sala desde la lista, el buscador o el calendario. La fecha se modifica en **Editar lanzamiento** y no mueve las publicaciones programadas.
@@ -241,8 +245,14 @@ En **Crear › Sala de lanzamiento** (`/lanzamientos`) cada campaña de Publicar
 - **Plan**. Añade, edita, marca o quita tareas. El avance corresponde a las tareas marcadas. Guarda las notas y el presupuesto previsto en CLP, USD o EUR con **Guardar cambios**. Es un dato de planificación y no genera gasto.
 - **Contenido**. Vincula una página de descarga, revisa los borradores y las publicaciones o prepara una publicación con la campaña seleccionada. Puedes subir archivos o elegirlos de la biblioteca. La primera imagen vinculada sirve de portada. Los audios WAV, MP3, FLAC, AIFF y OGG quedan privados. Para borrarlos desvincúlalos primero y abre **Publicar › Audios**. Desvincular conserva el original.
 - **Contactos**. Selecciona DJs, sellos y otros contactos de Networking. Marca los envíos manualmente. La sala no envía música ni mensajes.
-- **Resultados**. Las métricas se consultan para las piezas publicadas en Instagram, salvo historias. Se reutiliza la caché de 10 minutos. Los importes de las promociones que coinciden por publicación se separan por moneda. Los avisos a las 24 y 72 horas aparecen durante un día para publicaciones del historial reciente. Son recordatorios, no capturas históricas.
+- **Resultados**. Las métricas se consultan para las piezas publicadas en Instagram, salvo historias. Se reutiliza la caché de 10 minutos. Los importes de las promociones que coinciden por publicación se separan por moneda. Los avisos a las 24 y 72 horas aparecen durante un día para publicaciones del historial reciente. El selector **Ahora / 24 horas / 72 horas** permite comparar las métricas de Instagram a la misma edad de cada publicación. Las capturas se guardan en el historial de publicaciones, únicamente para las asociadas a campañas. El servidor consulta hasta seis publicaciones por minuto. Si falla, vuelve a intentar cada diez minutos durante dos horas. Si se pierde ese plazo, se indica la falta de datos. La atribución de descargas y el gasto siempre muestran acumulados actuales.
 - **Atribución**. Vincula la misma página que usaste en el botón del DM. La sala cuenta registros con consentimiento y solicitudes de esos registros a partir de los últimos 50 intentos conservados por contacto. La referencia identifica el enlace, incluso si se reenvía. Los totales de la página incluyen otras fuentes y aplican sus propias reglas de recuento. No se infieren orígenes para enlaces antiguos o sin referencia.
+
+## Privacidad y almacenamiento
+
+Las rutas públicas `/privacidad` y `/eliminar-datos` están enlazadas desde el acceso y las páginas de descarga. Dirigen las solicitudes al equipo por Instagram en @doblesmusic o al correo configurado en `PRIVACY_EMAIL`. Las solicitudes se atienden manualmente. Antes de publicar, revisa el contacto, los textos y los procesos de conservación y eliminación con el responsable del servicio.
+
+En **Ajustes** se muestra el espacio que el sistema de archivos informa para el volumen de datos, con una advertencia por debajo de 600 MB. El proveedor puede aplicar cuotas adicionales. Los archivos de descarga en R2 se contabilizan aparte.
 
 ## Anuncios y modo de desarrollo
 
@@ -255,6 +265,8 @@ En **Crear › Publicar › Instagram** puedes preparar la publicación y sus re
 1. **Publicación**. Sube un reel, una foto, una historia o un carrusel de 2 a 20 archivos. Añade la descripción y elige publicar ahora o programar en la zona horaria configurada con `REPOST_TZ`.
 2. **Automatización**. Puedes omitir este paso. Si lo activas, elige las palabras clave, la frecuencia y la respuesta. El botón del DM puede llevar a una página de descarga activa. «Simular respuestas» mantiene la publicación real en Instagram. Las historias y los reels de prueba pasan directo a la revisión.
 3. **Revisar**. Comprueba la cuenta, la audiencia, los archivos preparados, la hora y el cupo. Puedes volver a editar antes de confirmar.
+
+**Editar reel** aparece al elegir un archivo de video local de al menos tres segundos. Permite recortar entre 3 y 90 segundos, añadir hasta tres líneas de texto y conservar, silenciar o reemplazar el audio por una pista propia. Prepara una copia vertical MP4 de 720 × 1280, centrada, y revisa el resultado antes de usarla. La conversión se carga bajo demanda y usa WebCodecs del navegador. La disponibilidad de H.264 y AAC depende del dispositivo. Los cambios se incorporan al video al preparar la copia.
 
 **Reels**. Elige un fotograma en segundos o sube una portada que se exportará a 1080 × 1920. En un reel normal puedes activar el feed. Un **reel de prueba es una publicación real** dirigida inicialmente a personas que no te siguen. Por defecto tú decides en Instagram si compartirlo con seguidores. También puedes dejar esa decisión a Instagram según el rendimiento. Si Meta rechaza la prueba, la app conserva la audiencia al reintentar.
 

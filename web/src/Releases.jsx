@@ -210,24 +210,37 @@ function Downloads({ gates, plan, change, go }) {
 function Results({ id, posts, go, plan }) {
   const [data, setData] = useState(null);
   const [refresh, reload] = useState(0);
-  const hasMedia = posts.some((p) => p.status === 'published' && p.network === 'instagram' && p.mediaId);
+  const [period, setPeriod] = useState('current');
+  const hasMedia = posts.some((p) => p.status === 'published' && p.network === 'instagram' && p.kind !== 'story' && p.mediaId);
   useEffect(() => {
     let active = true;
-    if (!hasMedia) return;
     setData(null);
-    Promise.allSettled([libraryApi.posts(id, true), adsApi.list()]).then(([metrics, ads]) => {
-      if (active) setData({ posts: metrics.value, ads: ads.value?.promotions || [],
-        error: [metrics.reason?.message, ads.reason?.message].filter(Boolean).join(' · ') });
-    });
+    if (!hasMedia) return;
+    function update(patch) {
+      if (active) setData((previous) => ({ ...previous, ...patch }));
+    }
+    libraryApi.posts(id, true).then((posts) => update({ posts }), (e) => update({ metricsError: e.message }));
+    adsApi.forRelease(id).then((result) => update({ ads: result.promotions }), (e) => update({ adsError: e.message }));
     return () => { active = false; };
-  }, [id, hasMedia, refresh]);
-  if (hasMedia && !data) return <Loading>Consultando métricas y anuncios…</Loading>;
-  const pieces = data?.posts || posts;
+  }, [id, plan.gateId, hasMedia, refresh]);
+  const loading = hasMedia && period === 'current' && !data?.posts && !data?.metricsError;
+  const loadingAds = hasMedia && !data?.ads && !data?.adsError;
+  const pieces = (data?.posts || posts).filter((p) => p.kind !== 'story').map((p) => {
+    if (period === 'current') return p;
+    const snapshot = p.snapshots?.[period];
+    return { ...p, metrics: snapshot?.metrics, metricsError: '', measuredAt: snapshot?.at };
+  });
   const metrics = pieces.filter((p) => p.metrics).map((p) => ({ id: p.mediaId, metrics: p.metrics }));
   const { published, ads, spend, totals, rows } = releaseResults(pieces, metrics, data?.ads || []);
   return <div className="grid min-w-0 gap-4">
-    <ErrorAlert>{data?.error}</ErrorAlert>
+    <ErrorAlert>{data?.metricsError}</ErrorAlert>
     <Panel title="Rendimiento en Instagram" action={hasMedia && <Button variant="outline" size="sm" onClick={() => reload(refresh + 1)}>Volver a consultar</Button>}>
+      {hasMedia && <div className="mb-4 flex flex-wrap gap-1" role="group" aria-label="Momento de medición">
+        {[['current', 'Ahora'], ['24', '24 horas'], ['72', '72 horas']].map(([value, label]) =>
+          <Button key={value} size="sm" variant={period === value ? 'secondary' : 'ghost'} aria-pressed={period === value} onClick={() => setPeriod(value)}>{label}</Button>)}
+      </div>}
+      {hasMedia && period !== 'current' && <p className="mb-3 text-xs text-muted-foreground">Capturas por publicación, hasta dos horas después del plazo. Los registros, las solicitudes y el gasto muestran sus acumulados actuales.</p>}
+      {loading ? <Loading>Consultando métricas de Instagram…</Loading> : <>
       <Figures values={[['Vistas', number(totals.views)], ['Compartidos', number(totals.shares)], ['Guardados', number(totals.saved)], ['Comentarios', number(totals.comments)]]} />
       <p className="my-3 text-xs text-muted-foreground">{hasMedia ? 'Publicaciones con métricas · ' + rows.length + ' de ' + published.length + '. Los totales incluyen solo los datos disponibles.' : 'Los resultados aparecerán al publicar en Instagram con esta campaña.'}</p>
       {hasMedia && plan.gateId && <p className="mb-3 text-xs text-muted-foreground">Se cuentan los registros y solicitudes que llegan a la página vinculada desde el botón del DM. Un enlace reenviado conserva el origen.</p>}
@@ -236,17 +249,21 @@ function Results({ id, posts, go, plan }) {
         return <div className="flex flex-wrap items-center gap-3 border-t py-3" key={p.id}>
           <div className="min-w-0 flex-1 basis-44"><div className="truncate font-medium">{p.caption || kinds[p.kind]}</div>
             <div className="text-xs text-muted-foreground">{p.graduation ? 'Reel de prueba' : kinds[p.kind]} · {count(row?.metrics?.views, 'vista')} · {count(row?.metrics?.shares, 'compartido')}</div>
+            {period !== 'current' && <p className="text-xs text-muted-foreground">{p.measuredAt ? 'Medido el ' + new Date(p.measuredAt).toLocaleString('es-CL') :
+              Date.now() < Date.parse(p.doneAt) + (Number(period) + 2) * 3600000 ? 'Captura pendiente' : 'Sin captura para este plazo'}</p>}
             {p.metricsError && <p className="text-xs text-destructive wrap-anywhere">{p.metricsError}</p>}
             {plan.gateId && <p className="text-xs text-muted-foreground">{p.attribution ? count(p.attribution.registrations, 'registro') + ' · ' + count(p.attribution.requests, 'solicitud', 'solicitudes') : 'Sin registros atribuidos'}</p>}
           </div>
           {row && <Button variant="outline" size="sm" onClick={() => go('promocionar', { target: { mediaId: p.mediaId, post: { ...row, caption: p.caption, permalink: p.permalink } } })}>Promocionar</Button>}
         </div>;
       })}
+      </>}
     </Panel>
     <Panel title="Inversión publicitaria" action={<Button variant="ghost" size="sm" onClick={() => go('anuncios')}>Mis anuncios<ArrowUpRight /></Button>}>
       <p>Presupuesto previsto · {plan.budget == null ? 'Sin definir' : money(plan.budget, plan.currency)}</p>
       {Object.entries(spend).map(([currency, amount]) => <p key={currency} className="mt-2 font-semibold">Gasto registrado · {money(amount, currency)}</p>)}
-      <p className="mt-2 text-xs text-muted-foreground">Promociones vinculadas en FlashReply · {ads.length}. {ads.some((a) => a.error) && 'Faltan datos de algunas promociones.'}</p>
+      <ErrorAlert>{data?.adsError}</ErrorAlert>
+      {loadingAds ? <Loading>Consultando promociones…</Loading> : !data?.adsError && <p className="mt-2 text-xs text-muted-foreground">Promociones vinculadas en FlashReply · {ads.length}. {ads.some((a) => a.error) && 'Faltan datos de algunas promociones.'}</p>}
     </Panel>
   </div>;
 }
@@ -260,7 +277,7 @@ function Content({ posts, drafts, compose, go, zone }) {
         const date = p.doneAt || p.scheduledAt;
         const label = piece.graduation ? 'Reel de prueba' : kinds[piece.kind];
         return <li key={p.id}><button className="flex w-full items-center gap-3 py-3 text-left hover:text-primary"
-          onClick={() => p.draft ? compose(p.network, 'draft') : go('programadas', { target: { id: p.id } })}>
+          onClick={() => p.draft ? compose(p.network, 'draft', p.id) : go('programadas', { target: { id: p.id } })}>
           <div className="min-w-0 flex-1"><p className="truncate font-medium">{piece.caption || label}</p>
             <p className="text-xs text-muted-foreground">{networkLabel(p)} · {label}{date && ' · ' + localTime(date, zone).replace('T', ' ')}</p>
           </div>
@@ -285,7 +302,7 @@ export default function Releases({ target, go, workspace }) {
   useEffect(() => {
     let active = true;
     setError('');
-    Promise.all([libraryApi.list(), id ? libraryApi.posts(id) : []]).then(([list, items]) => {
+    Promise.all([libraryApi.releases(id), id ? libraryApi.posts(id) : []]).then(([list, items]) => {
       if (active) { setRecords(list); setPosts(items); }
     }).catch((e) => { if (active) setError(e.message); });
     return () => { active = false; };
@@ -295,15 +312,16 @@ export default function Releases({ target, go, workspace }) {
   const release = campaigns.find((c) => c.id === id);
   const assets = records?.filter((r) => r.type === 'asset') || [];
   const drafts = records?.filter((r) => r.type === 'draft' && r.draft.campaignId === id) || [];
-  const cover = (c) => planFor(c).assets.map((key) => assets.find((a) => a.id === key)).find((a) => a?.mime.startsWith('image/'))?.thumbnail;
+  const cover = (c) => !id ? c.thumbnail : planFor(c).assets.map((key) => assets.find((a) => a.id === key)).find((a) => a?.mime.startsWith('image/'))?.thumbnail;
   const open = (key) => go('lanzamientos', { target: { id: key } });
-  const compose = (network = 'instagram', panel = '') => go('publicar', { target: { campaignId: id, network, panel } });
+  const compose = (network = 'instagram', panel = '', draftId) => go('publicar', { target: { campaignId: id, network, panel, draftId } });
   async function save(data) {
     const saved = await libraryApi.save(data, release);
     setForm(null);
     if (!release) open(saved.id);
     else {
       setRecords((list) => list.map((r) => r.id === id ? saved : r));
+      if (saved.room?.assets.some((key) => !release.room?.assets.includes(key) && !assets.find((a) => a.id === key)?.thumbnail)) setReload((n) => n + 1);
       if ((saved.room?.gateId || '') !== (release.room?.gateId || '')) {
         setPosts((items) => items.map(({ attribution, ...p }) => p));
         setReload((n) => n + 1);

@@ -37,7 +37,7 @@ async function request(path, { method = 'GET', query = {}, body } = {}) {
   const url = new URL(`${BASE}/${VER}/${path}`);
   for (const [k, v] of Object.entries(query)) url.searchParams.set(k, typeof v === 'string' ? v : JSON.stringify(v));
   const res = await fetch(url, {
-    method,
+    method, signal: AbortSignal.timeout(method === 'GET' ? 15000 : 90000),
     headers: { Authorization: `Bearer ${TOKEN()}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -326,8 +326,8 @@ function mockInsights(r) {
 }
 
 const insightsCache = new Map();
-export async function listPromotions({ fresh = false } = {}) {
-  const records = (await store.list()).filter((r) => r.kind === 'promotion').reverse();
+export async function listPromotions({ fresh = false, mediaIds } = {}) {
+  const records = (await store.list()).filter((r) => r.kind === 'promotion' && (!mediaIds || mediaIds.has(r.mediaId))).reverse();
   const out = [];
   for (const r of records) {
     let insights = {};

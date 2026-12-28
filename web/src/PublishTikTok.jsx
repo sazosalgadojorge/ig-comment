@@ -81,7 +81,7 @@ export default function TikTokComposer({ target, info, onCreated }) {
   const [status, setStatus] = useState(null);
   const [statusError, setStatusError] = useState('');
   const [returned] = useState(takeReturn);
-  const [binding, bind] = useState({ campaignId: target?.campaignId, panel: target?.panel });
+  const [binding, bind] = useState({ campaignId: target?.campaignId, panel: target?.panel, draftId: target?.draftId });
   const [video, setVideo] = useState(null);
   const [title, setTitle] = useState('');
   const [privacy, setPrivacy] = useState('');

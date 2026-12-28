@@ -1,3 +1,4 @@
+import { snapshotWorker } from './releaseMetrics.js';
 // Publicar y programar desde la app: reels, fotos, carruseles e historias (pestaña «Publicar»),
 // y videos en TikTok (network: 'tiktok', ver tiktok.js).
 // Instagram no tiene agenda por API: el servidor guarda cada publicación con su hora y la publica él mismo.
@@ -345,9 +346,15 @@ async function statUpload(name) {
 const KEEP_FILES = new Set(['scheduled', 'publishing', 'failed', 'missed']);
 const fileName = () => path.join(dataDir, isMock() ? 'publish.mock.json' : 'publish.json');
 let cache = null;
+let loading;
 
-async function load() {
-  if (cache) return cache;
+function load() {
+  if (loading) return loading;
+  if (cache) return Promise.resolve(cache);
+  return loading = readPosts().finally(() => { loading = null; });
+}
+
+async function readPosts() {
   try {
     cache = JSON.parse(await fs.readFile(fileName(), 'utf8'));
     if (!Array.isArray(cache)) cache = [];
@@ -395,8 +402,8 @@ const view = (p) => ({ network: 'instagram', ...p });
 // La sala necesita el historial del tema incluso si ya salió de las 50 entradas recientes.
 export async function releasePosts(campaignId) {
   return (await load()).filter((p) => p.campaign?.id === campaignId)
-    .map(({ id, kind, network = 'instagram', graduation, caption, status, scheduledAt, doneAt, mediaId, permalink }) =>
-      ({ id, kind, network, graduation, caption, status, scheduledAt, doneAt, mediaId, permalink }))
+    .map(({ id, kind, network = 'instagram', graduation, caption, status, scheduledAt, doneAt, mediaId, permalink, snapshots }) =>
+      ({ id, kind, network, graduation, caption, status, scheduledAt, doneAt, mediaId, permalink, snapshots }))
     .sort((a, b) => Date.parse(b.doneAt || b.scheduledAt) - Date.parse(a.doneAt || a.scheduledAt));
 }
 
@@ -404,7 +411,7 @@ export async function listPosts() {
   const posts = await load();
   const scheduled = posts.filter((p) => p.status === 'scheduled' || p.status === 'publishing')
     .sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt));
-  const history = posts.filter((p) => !scheduled.includes(p))
+  const history = posts.filter((p) => p.status !== 'scheduled' && p.status !== 'publishing')
     .sort((a, b) => Date.parse(b.doneAt || b.scheduledAt) - Date.parse(a.doneAt || a.scheduledAt))
     .slice(0, 50);
   return { scheduled: scheduled.map(view), history: history.map(view), timeZone: timeZone(), publicUrl: Boolean(publicBase()), mock: isMock() };
@@ -741,6 +748,13 @@ async function pass(now) {
     await publishOne(p);
   }
   await cleanOrphans(posts, now);
+}
+
+export function startSnapshotScheduler(read) {
+  const capture = snapshotWorker({ posts: load, read, save: persist });
+  const run = () => capture().catch((e) => console.error('Capturas de lanzamientos', e.message));
+  run();
+  return setInterval(run, 60000);
 }
 
 export function startPublishScheduler() {

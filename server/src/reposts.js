@@ -252,9 +252,17 @@ async function run(igUserId, entry, original) {
 
 // ---------- Métricas: cuánto suman las resubidas ----------
 const insightsCache = new Map();
+const pendingInsights = new Map();
 const INSIGHTS_TTL = 10 * 60 * 1000;
 
-export async function insightsOf(mediaId, fresh = false) {
+export function insightsOf(mediaId, fresh = false) {
+  if (!pendingInsights.has(mediaId)) {
+    pendingInsights.set(mediaId, readInsights(mediaId, fresh).finally(() => pendingInsights.delete(mediaId)));
+  }
+  return pendingInsights.get(mediaId);
+}
+
+async function readInsights(mediaId, fresh) {
   const hit = insightsCache.get(mediaId);
   if (!fresh && hit && Date.now() - hit.at < INSIGHTS_TTL) return hit.value;
   let value;
@@ -263,6 +271,7 @@ export async function insightsOf(mediaId, fresh = false) {
   } catch (e) {
     value = { error: e.message };
   }
+  if (insightsCache.size >= 500) insightsCache.delete(insightsCache.keys().next().value);
   insightsCache.set(mediaId, { at: Date.now(), value });
   return value;
 }
