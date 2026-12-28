@@ -45,7 +45,7 @@ async function request(path, { method = 'GET', query = {}, body } = {}) {
   console.log(`[ads] ${method} ${url.pathname} ${res.status}${data?.error ? ` error ${data.error.code}: ${data.error.message}` : ''}`);
   if (!res.ok) {
     const e = data?.error || {};
-    throw Object.assign(new Error(e.error_user_msg || e.message || `HTTP ${res.status}`), { status: res.status >= 500 ? 502 : 400, code: e.code });
+    throw Object.assign(new Error(e.error_user_msg || e.message || `HTTP ${res.status}`), { status: res.status >= 500 ? 502 : 400, code: e.code, subcode: e.error_subcode, raw: e.message || '' });
   }
   return data;
 }
@@ -96,7 +96,7 @@ export function buildTargeting(p, knownAudienceId) {
   const t = {
     geo_locations: { countries: p.countries },
     publisher_platforms: ['instagram'],
-    instagram_positions: ['stream', 'reels', 'explore'],
+    instagram_positions: ['stream', 'reels', 'explore_home'],
   };
   if (p.audience === 'fans') {
     // A quien ya te conoce: público cerrado, sin que Meta lo amplíe.
@@ -124,7 +124,7 @@ export function buildAdSet(p, { campaignId, currency, knownAudienceId, now = Dat
     billing_event: 'IMPRESSIONS',
     bid_strategy: 'LOWEST_COST_WITHOUT_CAP',
     targeting: buildTargeting(p, knownAudienceId),
-    status: 'ACTIVE', // la campaña decide si corre: así pausar y activar es un solo cambio
+    status: 'PAUSED', // se habilita solo después de crear el anuncio
   };
   if (p.goal === 'reach') {
     return { ...base, optimization_goal: 'REACH', frequency_control_specs: [{ event: 'IMPRESSIONS', interval_days: 7, max_frequency: 2 }] };
@@ -146,6 +146,25 @@ export function resultOf(goal, insights = {}) {
   if (goal === 'reach') return { label: 'alcanzados', value: Number(insights.reach) || 0 };
   if (goal === 'follow') return { label: 'visitas al perfil', value: sum(/profile_visit|instagram_profile/) };
   return { label: 'clics al enlace', value: sum(/^link_click$/) };
+}
+
+// Meta retira intereses y avisa con su reemplazo en el mensaje del error (subcódigo 1870247).
+// Devuelve los intereses con los reemplazos aplicados, o null si el error no es ese.
+export function replaceDeprecatedInterests(interests, error) {
+  if (error?.subcode !== 1870247) return null;
+  const text = `${error.message} ${error.raw || ''}`;
+  const match = text.match(/\[\s*\{.*?\}\s*\]/s);
+  if (!match) return null;
+  let alternatives;
+  try { alternatives = JSON.parse(match[0]); } catch { return null; }
+  const map = new Map(alternatives.map((a) => [String(a.deprecated_interest_id), a]));
+  return interests
+    .map((i) => {
+      const alt = map.get(i.id);
+      if (!alt) return i;
+      return alt.alternative_interest_id ? { id: String(alt.alternative_interest_id), name: alt.alternative_interest_name || i.name } : null;
+    })
+    .filter(Boolean);
 }
 
 // ---------- Estado guardado ----------
@@ -213,7 +232,6 @@ async function knownAudience() {
     method: 'POST',
     body: {
       name: 'FlashReply · Ya me conocen (Instagram, 365 días)',
-      subtype: 'ENGAGEMENT',
       prefill: true,
       rule: {
         inclusions: {
@@ -261,16 +279,38 @@ export async function createPromotion(input) {
     body: {
       name: `FlashReply · ${p.caption.slice(0, 40) || p.mediaId}`,
       objective: OBJECTIVE[p.goal],
-      status: p.activate ? 'ACTIVE' : 'PAUSED',
+      status: 'PAUSED',
       special_ad_categories: [],
       is_adset_budget_sharing_enabled: false,
     },
   });
   try {
-    const adset = await request(`${env.accountId}/adsets`, { method: 'POST', body: buildAdSet(p, { campaignId: campaign.id, currency: status.currency, knownAudienceId: audienceId }) });
-    const creative = await request(`${env.accountId}/adcreatives`, { method: 'POST', body: buildCreative(p, env) });
+    const adsetBody = (promo) => buildAdSet(promo, { campaignId: campaign.id, currency: status.currency, knownAudienceId: audienceId });
+    let adset;
+    try {
+      adset = await request(`${env.accountId}/adsets`, { method: 'POST', body: adsetBody(p) });
+    } catch (e) {
+      const interests = replaceDeprecatedInterests(p.interests, e);
+      if (!interests) throw e;
+      p.interests = interests; // se reintenta una vez con los intereses vigentes que propone Meta
+      adset = await request(`${env.accountId}/adsets`, { method: 'POST', body: adsetBody(p) });
+    }
+    let creative;
+    const base = { ...record, interests: p.interests, campaignId: campaign.id, adsetId: adset.id, accountId: env.accountId };
+    try {
+      creative = await request(`${env.accountId}/adcreatives`, { method: 'POST', body: buildCreative(p, env) });
+    } catch (e) {
+      if (e.subcode !== 1885183) throw e;
+      // En modo desarrollo el usuario completa el conjunto desde Meta. Ambos niveles quedan en pausa.
+      return await store.save({ ...base, activate: false, needsAd: true, status: 'PAUSED' });
+    }
     const ad = await request(`${env.accountId}/ads`, { method: 'POST', body: { name: `FlashReply · ${p.mediaId}`, adset_id: adset.id, creative: { creative_id: creative.id }, status: 'ACTIVE' } });
-    return store.save({ ...record, campaignId: campaign.id, adsetId: adset.id, adId: ad.id, creativeId: creative.id, status: p.activate ? 'ACTIVE' : 'PAUSED' });
+    await request(adset.id, { method: 'POST', body: { status: 'ACTIVE' } });
+    const saved = await store.save({ ...base, adId: ad.id, creativeId: creative.id, status: 'PAUSED' });
+    if (!p.activate) return saved;
+    // No eliminar ni repetir una promoción completa si se pierde la respuesta a la activación.
+    try { return await setPromotionStatus(saved.id, true); }
+    catch { return { ...saved, activationUnknown: true }; }
   } catch (e) {
     // Sin la campaña a medias: se borra lo creado y se muestra el motivo.
     await request(campaign.id, { method: 'DELETE' }).catch(() => {});
@@ -313,6 +353,7 @@ export async function listPromotions({ fresh = false } = {}) {
     }
     const ended = Date.now() > new Date(r.createdAt).getTime() + r.days * 86400000;
     out.push({
+      ...(r.needsAd && { needsAd: true, adsetId: r.adsetId, accountId: r.accountId }),
       id: r.id, version: r.version, campaignId: r.campaignId, mediaId: r.mediaId, caption: r.caption, permalink: r.permalink,
       audience: r.audience, goal: r.goal, daily: r.daily, days: r.days, currency: r.currency, createdAt: r.createdAt,
       status: ended && status === 'ACTIVE' ? 'ENDED' : status, error,
@@ -327,6 +368,7 @@ export async function setPromotionStatus(id, active) {
   const records = await store.list();
   const r = records.find((x) => x.id === id && x.kind === 'promotion');
   if (!r) throw bad('La promoción ya no existe. Recarga la página.', 404);
+  if (r.needsAd && active) throw bad('Completa y activa esta promoción desde el Administrador de anuncios.', 409);
   const status = active ? 'ACTIVE' : 'PAUSED';
   if (!isMock()) {
     await request(r.campaignId, { method: 'POST', body: { status } });

@@ -77,3 +77,11 @@ test('simulado: crear en pausa, listar y activar', async () => {
   const active = await setPromotionStatus(created.id, true);
   assert.equal(active.status, 'ACTIVE');
 });
+
+test('intereses retirados: usa el reemplazo que propone Meta', async () => {
+  const { replaceDeprecatedInterests } = await import('../src/ads.js');
+  const err = { subcode: 1870247, message: 'Please update the targeting spec... Relevant alternative options: [{"deprecated_interest_id":"600315","deprecated_interest_name":"El Reggaeton","alternative_interest_id":"600343","alternative_interest_name":"Reggaeton"},{"deprecated_interest_id":"700","deprecated_interest_name":"Viejo"}]' };
+  assert.deepEqual(replaceDeprecatedInterests([{ id: '600315', name: 'El Reggaeton' }, { id: '700', name: 'Viejo' }, { id: '1', name: 'DJ' }], err),
+    [{ id: '600343', name: 'Reggaeton' }, { id: '1', name: 'DJ' }]);
+  assert.equal(replaceDeprecatedInterests([], { subcode: 1 }), null);
+});
