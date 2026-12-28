@@ -26,6 +26,23 @@ function eventTime(value, allDay, zone) {
   return new Date(timestamp).toISOString();
 }
 
+export const currencies = ['CLP', 'USD', 'EUR'];
+
+// El cobro es opcional y pertenece a una fecha concreta, por eso no se admite en series.
+function validateFee(fee, repeat) {
+  if (fee == null || fee === '') return null;
+  if (typeof fee !== 'object' || Array.isArray(fee)) throw error('Revisa el cobro del evento.');
+  if (repeat) throw error('Los eventos que se repiten no pueden llevar cobro. Crea una fecha por cada cobro.');
+  const amount = Number(fee.amount);
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1e9) throw error('Escribe un monto mayor que cero.');
+  const currency = fee.currency || 'CLP';
+  if (!currencies.includes(currency)) throw error('Revisa la moneda del cobro.');
+  const client = fee.client ?? '';
+  if (typeof client !== 'string' || client.length > 160) throw error('Revisa quién paga.');
+  const paidAt = fee.paidAt ? eventTime(fee.paidAt, true) : '';
+  return { amount: currency === 'CLP' ? Math.round(amount) : Math.round(amount * 100) / 100, currency, client: client.trim(), paidAt };
+}
+
 export function validateEvent(input, zone = timeZone()) {
   if (typeof input?.allDay !== 'boolean' || !categories.includes(input.category)) throw error('Revisa el tipo de evento y el horario.');
   const { category, allDay } = input;
@@ -46,7 +63,8 @@ export function validateEvent(input, zone = timeZone()) {
   const until = repeat && input.until ? eventTime(input.until, true, zone) : '';
   if (until && until < input.start.slice(0, 10)) throw error('La repetición termina antes del inicio.');
   if (repeat && Date.parse(input.end) - Date.parse(input.start) > 31 * 86400000) throw error('Una cita recurrente puede durar hasta 31 días.');
-  return { repeat, until, reminder, title, category, allDay, start, end, timeZone: zone, location: field('location', 250), notes: field('notes', 4000) };
+  const fee = validateFee(input.fee, repeat);
+  return { repeat, until, reminder, title, category, allDay, start, end, timeZone: zone, location: field('location', 250), notes: field('notes', 4000), fee };
 }
 
 export const { list: listEvents, save: saveEvent, remove: deleteEvent } = recordStore('calendar', (input) => validateEvent(input));

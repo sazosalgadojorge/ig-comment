@@ -28,3 +28,20 @@ test('la agenda identifica la audiencia de los reels de prueba', () => {
   const [post] = calendarItems([], [{ id: '2', scheduledAt: '2027-01-01T01:00:00Z', kind: 'reel', graduation: 'MANUAL' }], 'America/Santiago');
   assert.equal(post.location, 'Instagram · Reel de prueba');
 });
+
+test('detecta los cobros pendientes cuando termina el evento', async () => {
+  const { feeStatus, pendingFees, feeTotals, formatMoney, daysSince } = await import('../src/calendarData.js');
+  const fee = { amount: 300000, currency: 'CLP', client: 'Club', paidAt: '' };
+  const show = { id: 'a', allDay: false, start: '2027-01-10T23:00', end: '2027-01-11T02:00', fee };
+  const day = { id: 'b', allDay: true, start: '2027-01-10', end: '2027-01-10', fee: { ...fee, amount: 100, currency: 'USD' } };
+  assert.equal(feeStatus({ ...show, fee: null }, '2027-02-01T00:00'), '');
+  assert.equal(feeStatus(show, '2027-01-11T01:59'), 'upcoming');
+  assert.equal(feeStatus(show, '2027-01-11T02:00'), 'due');
+  assert.equal(feeStatus(day, '2027-01-10T23:59'), 'upcoming');
+  assert.equal(feeStatus(day, '2027-01-11T00:00'), 'due');
+  assert.equal(feeStatus({ ...show, fee: { ...fee, paidAt: '2027-01-09' } }, '2027-01-12T00:00'), 'paid');
+  const due = pendingFees([show, day], '2027-01-12T10:00');
+  assert.deepEqual(due.map((e) => e.id), ['b', 'a']);
+  assert.equal(feeTotals(due), formatMoney(300000, 'CLP') + ' + ' + formatMoney(100, 'USD'));
+  assert.equal(daysSince(show.end, '2027-01-12'), 1);
+});

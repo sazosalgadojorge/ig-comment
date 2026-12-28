@@ -39,3 +39,21 @@ test('valida frecuencia, fin de la serie y avisos', () => {
     assert.throws(() => validateEvent({ ...recurring, ...part }), { status: 400 });
   }
 });
+
+test('guarda el cobro de una fecha, lo marca pagado y lo quita', async () => {
+  const fee = { amount: '350000.4', currency: 'CLP', client: '  Club Matta ' };
+  assert.deepEqual(validateEvent({ ...show, fee }).fee, { amount: 350000, currency: 'CLP', client: 'Club Matta', paidAt: '' });
+  assert.equal(validateEvent({ ...show, fee: { amount: 120.456, currency: 'USD' } }).fee.amount, 120.46);
+  assert.equal(validateEvent(show).fee, null);
+  for (const bad of [{ amount: 0 }, { amount: 'x' }, { amount: 10, currency: 'ARS' }, { amount: 10, paidAt: '2027-02-30' }, { amount: 10, client: 5 }]) {
+    assert.throws(() => validateEvent({ ...show, fee: bad }), { status: 400 });
+  }
+  assert.throws(() => validateEvent({ ...show, repeat: 'weekly', fee }), { status: 400 });
+
+  const saved = await saveEvent({ ...show, fee });
+  const paid = await saveEvent({ ...show, version: saved.version, fee: { ...saved.fee, paidAt: '2027-01-03' } }, saved.id);
+  assert.equal(paid.fee.paidAt, '2027-01-03');
+  const cleared = await saveEvent({ ...show, version: paid.version }, saved.id);
+  assert.equal(cleared.fee, null);
+  await deleteEvent(saved.id, cleared.version);
+});

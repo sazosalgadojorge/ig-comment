@@ -84,3 +84,33 @@ export function onDay(event, day) {
   if (event.allDay) return event.start <= day && event.end >= day;
   return event.start.slice(0, 10) <= day && event.end > day + 'T00:00';
 }
+
+const money = new Map();
+export function formatMoney(amount, currency = 'CLP') {
+  if (!money.has(currency)) money.set(currency, new Intl.NumberFormat('es-CL', { style: 'currency', currency, maximumFractionDigits: currency === 'CLP' ? 0 : 2 }));
+  return money.get(currency).format(amount);
+}
+
+// Un cobro queda pendiente cuando terminó el evento y aún no tiene fecha de pago.
+// `local` es la hora local actual con formato AAAA-MM-DDTHH:MM.
+export function feeStatus(event, local) {
+  if (!event.fee) return '';
+  if (event.fee.paidAt) return 'paid';
+  const ended = event.allDay ? event.end < local.slice(0, 10) : event.end <= local;
+  return ended ? 'due' : 'upcoming';
+}
+
+// Recibe eventos ya convertidos a hora local (calendarItems). Los más antiguos primero.
+export function pendingFees(items, local) {
+  return items.filter((e) => feeStatus(e, local) === 'due').sort((a, b) => a.end.localeCompare(b.end));
+}
+
+export function feeTotals(items) {
+  const totals = {};
+  for (const { fee } of items) totals[fee.currency] = (totals[fee.currency] || 0) + fee.amount;
+  return ['CLP', 'USD', 'EUR'].filter((c) => totals[c]).map((c) => formatMoney(totals[c], c)).join(' + ');
+}
+
+export function daysSince(day, today) {
+  return Math.round((Date.parse(today) - Date.parse(day.slice(0, 10))) / dayMs);
+}

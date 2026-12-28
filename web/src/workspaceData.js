@@ -1,4 +1,4 @@
-import { calendarItems, localTime, onDay, shiftDay } from './calendarData.js';
+import { calendarItems, formatMoney, localTime, onDay, pendingFees, shiftDay } from './calendarData.js';
 import { SCREENS } from './nav.js';
 
 const ALERT_LIMIT = 20;
@@ -36,6 +36,10 @@ export function workspaceData(data, autos, offline, now = Date.now()) {
       const target = { id: e.id, day: e.start.slice(0, 10) };
       search.push({ title: e.title, detail: [target.day, e.location].filter(Boolean).join(' · '), screen: 'calendario', target });
       recent(e.updatedAt, e.title, 'calendario', target, 'Evento actualizado');
+    }
+    for (const e of pendingFees(calendarItems(data.events, [], data.timeZone), local)) {
+      notify('fee' + e.id, 'Cobrar a ' + (e.fee.client || e.title), 'calendario', { id: e.id, day: e.start.slice(0, 10) },
+        formatMoney(e.fee.amount, e.fee.currency) + (e.fee.client ? ' · ' + e.title : ''), e.end.slice(0, 10), true);
     }
     for (const e of calendarItems(data.events, [], data.timeZone, today, tomorrow)) {
       const date = e.start.slice(0, 10);

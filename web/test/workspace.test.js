@@ -53,3 +53,17 @@ test('la campana prioriza pendientes, limita a 20 y descarta actividad de más d
   assert.equal(alerts[1].key, 'story24failed');
   assert.equal(alerts.at(-1).key, 'story6failed');
 });
+
+test('avisa cobrar cuando terminó el evento y deja de avisar al marcarlo pagado', () => {
+  const fee = { amount: 250000, currency: 'CLP', client: 'Club Matta', paidAt: '' };
+  const show = { id: 's', category: 'show', allDay: false, start: '2026-12-20T02:00:00Z', end: '2026-12-20T05:00:00Z', title: 'Show', fee };
+  const base = { timeZone: 'America/Santiago', people: [], scheduled: [], history: [], gates: [], stories: [], sends: [] };
+  const before = workspaceData({ ...base, events: [show] }, [], false, Date.parse('2026-12-20T04:00:00Z'));
+  assert.ok(!before.alerts.some((a) => a.key === 'fee' + show.id));
+  const alert = workspaceData({ ...base, events: [show] }, [], false, Date.parse('2026-12-27T12:00:00Z')).alerts.find((a) => a.key === 'fee' + show.id);
+  assert.equal(alert.title, 'Cobrar a Club Matta');
+  assert.equal(alert.pending, true);
+  assert.deepEqual(alert.target, { id: 's', day: '2026-12-19' });
+  const paid = workspaceData({ ...base, events: [{ ...show, fee: { ...fee, paidAt: '2026-12-21' } }] }, [], false, Date.parse('2026-12-27T12:00:00Z'));
+  assert.ok(!paid.alerts.some((a) => a.key.startsWith('fee')));
+});

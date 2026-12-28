@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useConfirm } from '@/components/confirm';
 import { ErrorAlert } from '@/components/notice';
 import { api } from './api.js';
+import { localTime } from './calendarData.js';
 
 export default function CalendarEditor({ event, categories, zone, onClose, onChange }) {
   const [draft, setDraft] = useState({
@@ -20,6 +21,9 @@ export default function CalendarEditor({ event, categories, zone, onClose, onCha
   const [confirm, dialog] = useConfirm();
   const update = (patch) => setDraft((d) => ({ ...d, ...patch }));
   const field = (name) => ({ value: draft[name] || '', onChange: (e) => update({ [name]: e.target.value }) });
+  const fee = draft.fee;
+  const setFee = (patch) => update({ fee: { ...fee, ...patch } });
+  const today = localTime(Date.now(), zone).slice(0, 10);
 
   async function submit(remove) {
     if (busy) return;
@@ -36,6 +40,7 @@ export default function CalendarEditor({ event, categories, zone, onClose, onCha
         const { id, version, title, category, location, notes, from, to, fromTime, toTime, allDay } = draft;
         const saved = await api.saveEvent({
           id, version, title, category, location, notes, allDay, repeat: draft.repeat, until: draft.until, reminder: draft.reminder,
+          fee: fee ? { ...fee, amount: Number(fee.amount) } : null,
           start: allDay ? from : from + 'T' + fromTime, end: allDay ? to : to + 'T' + toTime,
         });
         onChange(saved);
@@ -83,10 +88,11 @@ export default function CalendarEditor({ event, categories, zone, onClose, onCha
             </label>
             {!draft.allDay && <Input type="time" aria-label="Hora de fin" className="-mt-3" required {...field('toTime')} />}
             <label className="grid gap-2">Repetición
-              <select className="rounded-md border bg-card p-2" {...field('repeat')}>
+              <select className="rounded-md border bg-card p-2 disabled:opacity-60" disabled={Boolean(fee)} {...field('repeat')}>
                 <option value="">Una vez</option><option value="daily">Cada día</option><option value="weekly">Cada semana</option><option value="monthly">Cada mes, si existe ese día</option>
               </select>
             </label>
+            {fee && <span className="-mt-3 text-xs font-normal text-muted-foreground">Un evento con cobro no se repite. Crea una fecha por cada cobro.</span>}
             {draft.repeat && <label className="grid gap-2">Repetir hasta (opcional)
               <Input type="date" min={draft.from} {...field('until')} />
               <span className="text-xs text-muted-foreground">Los cambios y el borrado afectan a toda la serie.</span>
@@ -100,6 +106,38 @@ export default function CalendarEditor({ event, categories, zone, onClose, onCha
             <label className="grid gap-2">Lugar
               <Input maxLength={250} placeholder="Recinto, ciudad o enlace" {...field('location')} />
             </label>
+            <div className="grid gap-4 rounded-lg border p-4">
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="event-fee" className="grid gap-0.5">Cobro
+                  <span className="text-xs font-normal text-muted-foreground">{draft.repeat ? 'No disponible en eventos que se repiten.' : 'Cuando pase la fecha te avisa si falta cobrar.'}</span>
+                </label>
+                <Switch id="event-fee" checked={Boolean(fee)} disabled={Boolean(draft.repeat)}
+                  onCheckedChange={(on) => update({ fee: on ? { amount: '', currency: 'CLP', client: '', paidAt: '' } : null })} />
+              </div>
+              {fee && <>
+                <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-2">
+                  <label className="grid gap-2">Monto
+                    <Input type="number" inputMode="decimal" required min={fee.currency === 'CLP' ? 1 : 0.01} max={1e9} step={fee.currency === 'CLP' ? 1 : 0.01}
+                      placeholder={fee.currency === 'CLP' ? '300000' : '500'} value={fee.amount} onChange={(e) => setFee({ amount: e.target.value })} />
+                  </label>
+                  <label className="grid gap-2">Moneda
+                    <select className="h-9 rounded-md border bg-card px-2" value={fee.currency} onChange={(e) => setFee({ currency: e.target.value })}>
+                      <option value="CLP">CLP</option><option value="USD">USD</option><option value="EUR">EUR</option>
+                    </select>
+                  </label>
+                </div>
+                <label className="grid gap-2">Quién paga
+                  <Input maxLength={160} placeholder="Productora, local o persona" value={fee.client} onChange={(e) => setFee({ client: e.target.value })} />
+                </label>
+                <div className="flex items-center justify-between gap-3">
+                  <label htmlFor="event-paid">Pagado</label>
+                  <Switch id="event-paid" checked={Boolean(fee.paidAt)} onCheckedChange={(on) => setFee({ paidAt: on ? today : '' })} />
+                </div>
+                {fee.paidAt && <label className="-mt-2 grid gap-2">Fecha de pago
+                  <Input type="date" required max={today} value={fee.paidAt} onChange={(e) => setFee({ paidAt: e.target.value })} />
+                </label>}
+              </>}
+            </div>
             <label className="grid gap-2">Notas
               <Textarea maxLength={4000} placeholder="Detalles, contactos o pendientes" {...field('notes')} />
             </label>

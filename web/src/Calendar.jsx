@@ -1,12 +1,12 @@
 import { usePreference } from './preferences';
 import { useEffect, useState } from 'react';
-import { ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, List, Plus } from 'lucide-react';
+import { ArrowUpRight, CalendarDays, Check, ChevronLeft, ChevronRight, List, Plus, Wallet } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ErrorAlert, Loading } from '@/components/notice';
 import { cn } from '@/lib/utils';
 import { api } from './api.js';
-import { categories, releaseEvents, calendarItems, localTime, monthDays, onDay, shiftDay, weekDays, shiftMonth } from './calendarData.js';
+import { categories, releaseEvents, calendarItems, localTime, monthDays, onDay, shiftDay, weekDays, shiftMonth, daysSince, feeStatus, feeTotals, formatMoney, pendingFees } from './calendarData.js';
 import CalendarSync from './CalendarSync';
 import CalendarEditor from './CalendarEditor.jsx';
 
@@ -26,7 +26,51 @@ function Dot({ category }) {
   return <span aria-hidden className={cn('inline-block size-2 shrink-0 rounded-full', categories[category].color)} />;
 }
 
-function Entries({ items, open }) {
+function FeeTag({ event, local }) {
+  const status = feeStatus(event, local);
+  if (!status) return null;
+  const amount = formatMoney(event.fee.amount, event.fee.currency);
+  return <span className={cn('flex items-center gap-1 text-xs font-medium', status === 'paid' ? 'text-emerald-600 dark:text-emerald-400' : status === 'due' ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground')}>
+    {status === 'paid' ? <Check aria-hidden className="size-3" /> : <Wallet aria-hidden className="size-3" />}
+    {{ paid: 'Pagado', due: 'Por cobrar', upcoming: 'Cobro' }[status]} · {amount}{event.fee.client && <span className="truncate font-normal text-muted-foreground"> · {event.fee.client}</span>}
+  </span>;
+}
+
+function ago(days) {
+  return days <= 0 ? 'Terminó hoy' : days === 1 ? 'Hace 1 día' : 'Hace ' + days + ' días';
+}
+
+function PendingFees({ due, today, open, markPaid, paying }) {
+  const [all, setAll] = useState(false);
+  if (!due.length) return null;
+  const shown = all ? due : due.slice(0, 3);
+  return <section aria-label="Cobros pendientes" className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-3 sm:px-4">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="flex flex-wrap items-center gap-x-2 text-sm">
+        <Wallet aria-hidden className="size-4 text-amber-600 dark:text-amber-400" />
+        <span className="font-semibold">Por cobrar</span>
+        <span className="text-muted-foreground">{due.length === 1 ? '1 evento' : due.length + ' eventos'} · {feeTotals(due)}</span>
+      </h3>
+      {due.length > 3 && <Button size="xs" variant="ghost" onClick={() => setAll(!all)}>{all ? 'Ver menos' : 'Ver los ' + due.length}</Button>}
+    </div>
+    <ul className="mt-1 divide-y divide-amber-500/20">
+      {shown.map((e) => <li key={e.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2 text-sm">
+        <button className="grid min-w-0 flex-1 basis-48 gap-0.5 text-left hover:underline" onClick={() => open(e)}>
+          <span className="truncate font-medium">{e.fee.client || e.title}</span>
+          <span className="truncate text-xs text-muted-foreground">
+            {e.fee.client ? e.title + ' · ' : ''}{format(e.start.slice(0, 10), { day: 'numeric', month: 'short' })} · {ago(daysSince(e.end, today))}
+          </span>
+        </button>
+        <span className="font-semibold tabular-nums">{formatMoney(e.fee.amount, e.fee.currency)}</span>
+        <Button size="sm" variant="outline" disabled={Boolean(paying)} onClick={() => markPaid(e)}>
+          <Check />{paying === e.id ? 'Guardando…' : 'Marcar pagado'}
+        </Button>
+      </li>)}
+    </ul>
+  </section>;
+}
+
+function Entries({ items, open, local }) {
   return <div className="divide-y">
     {items.map((event) => (
       <button key={event.id + event.start} className="flex w-full items-start gap-2.5 rounded-md p-3 text-left text-sm hover:bg-muted" onClick={() => open(event)}>
@@ -35,6 +79,7 @@ function Entries({ items, open }) {
           <span className="text-xs text-muted-foreground">{categories[event.category].label} · {interval(event)}</span>
           <span className="line-clamp-2 font-medium wrap-anywhere">{event.title}</span>
           {event.location && <span className="truncate text-xs text-muted-foreground">{event.location}</span>}
+          <FeeTag event={event} local={local} />
         </span>
         {event.category === 'post' || event.contactId || event.releaseId ? <ArrowUpRight className="size-4" /> : <ChevronRight className="size-4 text-muted-foreground" />}
       </button>
@@ -55,6 +100,8 @@ export default function Calendar({ go, target }) {
   const navigate = (n) => setSelected(weekly ? shiftDay(selected, n * 7) : shiftMonth(selected, n));
   const [editing, setEditing] = useState(null);
   const [refresh, setRefresh] = useState(0);
+  const [paying, setPaying] = useState('');
+  const [feeError, setFeeError] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -93,7 +140,9 @@ export default function Calendar({ go, target }) {
   if (error) return <div className="grid justify-items-start gap-2"><ErrorAlert>{error}</ErrorAlert><Button onClick={() => setRefresh(refresh + 1)}>Reintentar</Button></div>;
   if (!data) return <Loading>Cargando calendario…</Loading>;
 
-  const today = localTime(Date.now(), data.timeZone).slice(0, 10);
+  const local = localTime(Date.now(), data.timeZone);
+  const today = local.slice(0, 10);
+  const due = pendingFees(calendarItems(data.events, [], data.timeZone), local);
   const month = selected.slice(0, 7);
   const range = weekly ? weekDays(selected) : monthDays(selected);
   const launches = releaseEvents(data.releases);
@@ -130,6 +179,15 @@ export default function Calendar({ go, target }) {
       setSelected(day);
     } catch (e) { setMoveError(e.message); }
   }
+  async function markPaid(item) {
+    setPaying(item.id);
+    setFeeError('');
+    try {
+      const saved = await api.saveEvent({ ...item, fee: { ...item.fee, paidAt: today } });
+      setData((d) => ({ ...d, events: d.events.map((e) => e.id === saved.id ? saved : e) }));
+    } catch (e) { setFeeError(e.message); }
+    setPaying('');
+  }
   function changed(saved) {
     const events = data.events.filter((event) => event.id !== editing.id);
     if (saved) {
@@ -160,6 +218,8 @@ export default function Calendar({ go, target }) {
         <Button onClick={() => create(selected)}><Plus />Nuevo evento</Button>
       </div>
     </div>
+    <PendingFees due={due} today={today} open={open} markPaid={markPaid} paying={paying} />
+    <ErrorAlert>{feeError}</ErrorAlert>
     <div className="sm:hidden">
       <Select value={filter || 'all'} onValueChange={(value) => setFilter(value === 'all' ? '' : value)}>
         <SelectTrigger size="sm" aria-label="Filtrar por tipo"><SelectValue /></SelectTrigger>
@@ -185,7 +245,7 @@ export default function Calendar({ go, target }) {
       </div>}
       {groups.map(({ day, events }) => <section key={day}>
         <h3 className="rounded-md bg-muted px-3 py-2 text-sm font-medium first-letter:uppercase">{format(day)}</h3>
-        <Entries items={events} open={open} />
+        <Entries items={events} open={open} local={local} />
       </section>)}
     </div> : <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_clamp(17rem,22%,26rem)] 2xl:gap-7">
       <div className="grid grid-cols-7 gap-px overflow-hidden rounded-xl border bg-border xl:min-h-[min(68rem,calc(100svh-17rem))] xl:auto-rows-[minmax(max-content,1fr)] xl:grid-rows-[auto]">
@@ -204,6 +264,7 @@ export default function Calendar({ go, target }) {
               title={e.title} onClick={(ev) => { ev.stopPropagation(); open(e); }}
               className={cn('hidden w-full items-center gap-1 text-xs 2xl:gap-1.5 2xl:text-sm', index < 2 ? 'lg:flex' : 'calendar-extra')}>
               <Dot category={e.category} /><span className="truncate">{e.series && '↻ '}{e.title}</span>
+              {feeStatus(e, local) === 'due' && <Wallet aria-label="Por cobrar" className="size-3 shrink-0 text-amber-500" />}
             </span>)}
             {events.length > 2 && <span className="calendar-more hidden text-xs text-muted-foreground lg:block">+{events.length - 2} más</span>}
             {events.length > 4 && <span className="calendar-extra hidden text-xs text-muted-foreground">+{events.length - 4} más</span>}
@@ -215,7 +276,7 @@ export default function Calendar({ go, target }) {
           <h3 className="text-sm font-semibold first-letter:uppercase">{format(selected)}</h3>
           <Button size="icon-sm" variant="ghost" aria-label="Agregar evento este día" onClick={() => create(selected)}><Plus /></Button>
         </div>
-        {daily.length ? <Entries items={daily} open={open} /> : <div className="grid justify-items-center gap-2 py-7 text-center text-sm text-muted-foreground">
+        {daily.length ? <Entries items={daily} open={open} local={local} /> : <div className="grid justify-items-center gap-2 py-7 text-center text-sm text-muted-foreground">
           <CalendarDays className="size-6" />
           {filter ? 'Sin eventos de este tipo' : 'Sin eventos este día'}
           <Button variant="link" size="sm" onClick={() => create(selected)}>Agregar evento</Button>
