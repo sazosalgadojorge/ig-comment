@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, RotateCcw, Upload, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Clapperboard, FlaskConical, RotateCcw, Upload, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -196,23 +196,46 @@ export function MediaAdjustments({ items, index, kind, frame, cover, setCover, p
   </div>;
 }
 
-export function ReelSettings({ graduation, changeAudience, shareToFeed, setShareToFeed, thumbSec, setThumbSec, duration, cover, readCover }) {
-  return <div className="grid gap-3 text-sm">
-    <Label>Audiencia del reel</Label>
-    <Choices label="Audiencia del reel" options={[[false, 'Normal'], [true, 'De prueba']]} value={Boolean(graduation)} change={(trial) => changeAudience(trial ? graduation || 'MANUAL' : '')} />
-    {graduation ? <>
-      <p className="text-muted-foreground">Es una publicación real. Instagram la muestra primero a quienes no te siguen. Las respuestas automáticas quedan desactivadas.</p>
-      <label className="grid gap-2">¿Quién decide si se comparte con tus seguidores?
-        <select className={selectClass} value={graduation} onChange={(e) => changeAudience(e.target.value)}>
-          <option value="MANUAL">Decido yo en Instagram</option>
+export function ReelAudience({ graduation, shareToFeed, change, disabled }) {
+  const trial = Boolean(graduation);
+  return <fieldset disabled={disabled} className="grid min-w-0 gap-3 text-sm">
+    <legend className="mb-2 font-medium">¿Cómo quieres publicar este reel?</legend>
+    <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+      {[
+        [false, Clapperboard, 'Reel normal', 'Disponible para tus seguidores desde el inicio.'],
+        [true, FlaskConical, 'Reel de prueba', 'Primero para quienes no te siguen, sin ir directo al feed.'],
+      ].map(([isTrial, Icon, title, detail]) => (
+        <label key={title} className="flex min-w-0 cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors hover:bg-muted/50 has-checked:border-primary has-checked:bg-primary/5 has-focus-visible:ring-2 has-focus-visible:ring-ring">
+          <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-primary" />
+          <span className="grid flex-1 gap-1">
+            <span className="font-semibold">{title}</span>
+            <span className="text-xs leading-relaxed text-muted-foreground">{detail}</span>
+          </span>
+          <input type="radio" className="mt-0.5 size-4 shrink-0 accent-primary" name="reel-audience" aria-label={title}
+            checked={trial === isTrial} onChange={() => change(isTrial ? 'MANUAL' : '', shareToFeed)} />
+        </label>
+      ))}
+    </div>
+    {trial ? <div className="grid min-w-0 items-center gap-2 sm:grid-cols-2 sm:gap-4">
+      <label className="grid min-w-0 gap-1.5 font-medium">¿Quién decide si pasa a tus seguidores?
+        <select className={selectClass + ' w-full font-normal'} value={graduation} onChange={(e) => change(e.target.value, shareToFeed)}>
+          <option value="MANUAL">Yo decido en Instagram</option>
           <option value="SS_PERFORMANCE">Instagram según el rendimiento</option>
         </select>
       </label>
-    </> : <div className="flex items-center gap-3">
-      <Switch id="pub-feed" checked={shareToFeed} onCheckedChange={setShareToFeed} />
-      <Label htmlFor="pub-feed">Mostrar también en tu feed</Label>
+      <p className="text-xs leading-relaxed text-muted-foreground">Es una publicación real, sin respuestas automáticas. {graduation === 'MANUAL'
+        ? 'El paso a tus seguidores queda en tus manos.'
+        : 'Instagram podrá compartirlo automáticamente si tiene buen rendimiento.'}</p>
+    </div> : <div className="flex items-center gap-3">
+      <Switch id="pub-feed" disabled={disabled} checked={shareToFeed} onCheckedChange={(checked) => change('', checked)} />
+      <Label htmlFor="pub-feed">Mostrar también en el feed</Label>
     </div>}
-    <div className="mt-1 flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+  </fieldset>;
+}
+
+export function ReelSettings({ thumbSec, setThumbSec, duration, cover, readCover }) {
+  return <div className="grid gap-3 text-sm">
+    <div className="flex flex-wrap items-center justify-between gap-2">
       <Label>Portada del reel</Label>
       <Button size="sm" variant="outline" asChild>
         <label className="cursor-pointer"><Upload />{cover ? 'Cambiar portada' : 'Subir portada'}

@@ -21,7 +21,8 @@ import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import VideoEditor from './VideoEditor';
-import { ExtraOptions, MediaAdjustments, MediaEditor, MediaPreview, ReelSettings } from './MediaEditor';
+import { matchesReelAudience, withReelAudience } from './reelAudience.js';
+import { ExtraOptions, MediaAdjustments, MediaEditor, MediaPreview, ReelAudience, ReelSettings } from './MediaEditor';
 import { frames, renderPhoto } from './lib/framing';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ErrorAlert, Loading, Notice } from '@/components/notice';
@@ -129,6 +130,7 @@ function Outcome({ post, tz, onAction, busy, navigate }) {
   }
   return (
     <Notice title={published ? 'Publicada' : `Programada para el ${fmtWhen(post.scheduledAt, tz)}`}>
+      {post.graduation && <p>Reel de prueba · {post.graduation === 'MANUAL' ? 'Tú decides en Instagram si lo compartes con tus seguidores.' : 'Instagram decide según el rendimiento.'}</p>}
       <AutomationResult post={post} onAction={onAction} busy={busy} />
       <div className="flex flex-wrap gap-3">
         {post.permalink && <a href={post.permalink} target="_blank" rel="noreferrer" className="underline">Ver en Instagram</a>}
@@ -206,9 +208,16 @@ function Composer({ target, me, info, onCreated, onAction, actionBusy, navigate 
     } finally { setBusy(''); }
   }
 
-  function changeAudience(strategy) {
+  function changeAudience(strategy, feed) {
+    if (busy) return;
     setGraduation(strategy);
+    setShareToFeed(feed);
     if (strategy) setRule((r) => ({ ...r, enabled: false, dryRun: true }));
+    if (step === 2) {
+      const body = withReelAudience(result.body, strategy, feed);
+      setResult({ ...result, body, warning: null, checkingAudience: true });
+      check({ body, previews: result.previews });
+    }
   }
 
   const k = KINDS[kind];
@@ -355,8 +364,6 @@ function Composer({ target, me, info, onCreated, onAction, actionBusy, navigate 
       body.items.push(part);
     }
     if (kind === 'reel') {
-      if (trial) body.graduation = graduation;
-      else body.shareToFeed = shareToFeed;
       if (options.audioName) body.audioName = options.audioName.trim();
       if (cover) {
         setBusy('Preparando portada…');
@@ -368,7 +375,7 @@ function Composer({ target, me, info, onCreated, onAction, actionBusy, navigate 
         if (Number.isFinite(duration)) body.duration = duration;
       }
     }
-    return { body, previews };
+    return { body: kind === 'reel' ? withReelAudience(body, graduation, shareToFeed) : body, previews };
   }
 
   function reset() {
@@ -386,34 +393,42 @@ function Composer({ target, me, info, onCreated, onAction, actionBusy, navigate 
     go(0);
   }
 
-  async function check() {
+  async function check(prepared) {
     setBusy('Revisando…');
     setError('');
-    setResult(null);
+    if (!prepared) setResult(null);
     try {
-      const { body, previews } = await prepare();
+      const { body, previews } = prepared || await prepare();
       setBusy('Revisando…');
       const r = await api.publishCheck(body);
-      if (trial && r.post.graduation !== graduation) throw new Error('El servidor no confirmó la audiencia de prueba. No se publicará.');
+      if (body.kind === 'reel' && !matchesReelAudience(body, r.post)) throw new Error('El servidor no confirmó la audiencia elegida. Revisa el reel antes de publicar.');
       if (body.coverFile && r.post.coverFile !== body.coverFile) throw new Error('El servidor no confirmó la portada.');
       if (body.automation && !r.post.automation) throw new Error('El servidor todavía no admite el envío al publicar. Actualízalo o desactiva la automatización.');
-      go(2);
+      if (!prepared) go(2);
       setResult({ kind: 'check', body, campaign: r.post.campaign, previews, warning: r.automationWarning, limit: r.limit, at: r.post.scheduledAt, now: r.post.now });
     } catch (e) {
-      discard(generated.current);
+      if (prepared) go(0);
+      else discard(generated.current);
       setError(e.message);
     } finally {
       setBusy('');
     }
   }
 
+  const trialAction = when === 'now' ? 'Publicar reel de prueba' : 'Programar reel de prueba';
+
   async function submit() {
+    if (busy || submitting.current || result.checkingAudience) return;
     const target = me?.username ? `@${me.username}` : 'tu cuenta';
     const live = result.body.automation && !rule.dryRun;
     if ((when === 'now' || live || trial) && !(await confirm({
       title: trial ? '¿Confirmar reel de prueba?' : when === 'now' ? '¿Publicar ahora?' : '¿Programar con envío real?',
-      description: `${trial ? 'Es una publicación real para no seguidores. ' : ''}Se publicará en ${target} ${when === 'now' ? 'ahora' : fmtWhen(result.at, tz)}.${live ? ' Se responderá automáticamente a los comentarios que coincidan.' : result.body.automation ? ' Las respuestas solo se simularán.' : ''}`,
-      confirmLabel: when === 'now' ? 'Publicar' : 'Programar',
+      description: `Se publicará en ${target} ${when === 'now' ? 'ahora' : fmtWhen(result.at, tz)}. ${trial
+        ? 'Es una publicación real que no va directamente al feed. ' + (graduation === 'MANUAL'
+          ? 'Tú decides en Instagram si la compartes con tus seguidores.'
+          : 'Instagram podrá compartirla con tus seguidores según su rendimiento.')
+        : kind === 'reel' ? (shareToFeed ? 'Se compartirá también en el feed.' : 'Se publicará solo en Reels.') : ''}${live ? ' Se responderá automáticamente a los comentarios que coincidan.' : result.body.automation ? ' Las respuestas solo se simularán.' : ''}`,
+      confirmLabel: trial ? trialAction : when === 'now' ? 'Publicar' : 'Programar',
     }))) return;
     setBusy('submit');
     setError('');
@@ -440,6 +455,8 @@ function Composer({ target, me, info, onCreated, onAction, actionBusy, navigate 
     setError('');
   };
 
+  const reelAudience = kind === 'reel' && <ReelAudience graduation={graduation} shareToFeed={shareToFeed}
+    change={changeAudience} disabled={Boolean(busy)} />;
   const pick = items.length && !k.multiple ? 'Cambiar archivo' : items.length ? 'Agregar más' : 'Elegir archivo';
   const fileButton = (
     <Button variant="outline" asChild>
@@ -473,7 +490,7 @@ function Composer({ target, me, info, onCreated, onAction, actionBusy, navigate 
           busy={Boolean(busy) || uploading} pick={(file) => { go(0); addFiles([file]); }}
           restore={({ draft, files }) => {
             items.forEach((item) => removeItem(item, { silent: true }));
-            setKind(draft.kind); setCaption(draft.caption); setThumbSec(draft.thumbSec); setShareToFeed(draft.shareToFeed);
+            setKind(draft.kind); setCaption(draft.caption); setThumbSec(draft.thumbSec); setShareToFeed(draft.shareToFeed !== false);
             setWhen(draft.when); setAt(draft.at);
             setRule({ ...newRule(), ...draft.rule, dryRun: true });
             setGraduation(draft.graduation || ''); setFrame(draft.frame || '4:5'); setOptions(draft.options || {});
@@ -491,6 +508,7 @@ function Composer({ target, me, info, onCreated, onAction, actionBusy, navigate 
               </Tabs>
               <p className="m-0 text-sm text-muted-foreground">{k.hint}</p>
             </div>
+            {reelAudience}
             {kind === 'story' && (
               <Notice title="Historias sin texto">Por la API de Instagram las historias salen sin texto, stickers, música ni enlaces. Si quieres texto, ponlo en la imagen o el video antes de subirlo.</Notice>
             )}
@@ -547,7 +565,7 @@ function Composer({ target, me, info, onCreated, onAction, actionBusy, navigate 
               </div>
 
               <div className="grid min-w-0 gap-5">
-                {kind === 'reel' && <ReelSettings {...{ graduation, changeAudience, shareToFeed, setShareToFeed, thumbSec, setThumbSec, duration, cover, readCover }} />}
+                {kind === 'reel' && <ReelSettings {...{ thumbSec, setThumbSec, duration, cover, readCover }} />}
                 {items.length > 0 && kind !== 'story' && (
                   <MediaAdjustments items={items} index={index} kind={kind} patch={patch} cover={cover} setCover={setCover} frame={frame}
                     applyAll={(crop) => setItems((list) => list.map((it) => it.original && it.type === 'image' ? { ...it, crop } : it))} />
@@ -597,12 +615,13 @@ function Composer({ target, me, info, onCreated, onAction, actionBusy, navigate 
         {step === 2 && (
           <>
             {result.campaign && <p className="text-sm font-medium">Campaña · {result.campaign.name}</p>}
+            {reelAudience}
             <PublishReview account={me?.username} kind={kind} label={k.label} items={result.previews} body={result.body} caption={caption}
               shareToFeed={shareToFeed} thumbSec={thumbSec} rule={rule} messages={messages} go={go} busy={Boolean(busy)}
               timing={result.now ? 'Ahora' : `${fmtWhen(result.at, tz)} · ${tz === 'America/Santiago' ? 'Chile' : tz}`} />
             {result.warning && <Notice title="Sin cupo para el envío automático">{result.warning} Si sigue sin cupo al publicar, podrás reintentar el envío en Programadas.</Notice>}
             <p className="text-xs text-muted-foreground" role="status">
-              Revisión completa. Aún no se ha publicado nada.
+              {result.checkingAudience ? 'Verificando la audiencia elegida…' : 'Revisión completa. Aún no se ha publicado nada.'}
               {result.limit?.total ? ` Llevas ${result.limit.used} de ${result.limit.total} publicaciones por API en las últimas 24 h.` : ''}
             </p>
           </>
@@ -615,12 +634,12 @@ function Composer({ target, me, info, onCreated, onAction, actionBusy, navigate 
         {step === 0 && !skipAutomation ? (
           <Button onClick={() => go(1)} disabled={!ready || Boolean(busy) || (when === 'later' && !at)}>Continuar <ArrowRight /></Button>
         ) : step < 2 ? (
-          <Button onClick={check} disabled={!ready || Boolean(busy) || (when === 'later' && !at) || (!skipAutomation && rule.enabled && Boolean(messages.error))}>
+          <Button onClick={() => check()} disabled={!ready || Boolean(busy) || (when === 'later' && !at) || (!skipAutomation && rule.enabled && Boolean(messages.error))}>
             {busy ? busy : step === 1 && !rule.enabled ? 'Omitir y revisar' : 'Revisar sin publicar'} <ArrowRight />
           </Button>
         ) : (
-          <Button onClick={submit} disabled={Boolean(busy)}>
-            {busy === 'submit' ? 'Guardando…' : when === 'now' ? 'Publicar ahora' : 'Programar'}
+          <Button onClick={submit} disabled={Boolean(busy || result.checkingAudience)}>
+            {busy === 'submit' ? 'Guardando…' : busy || (trial ? trialAction : when === 'now' ? 'Publicar ahora' : 'Programar')}
           </Button>
         )}
       </CardFooter>

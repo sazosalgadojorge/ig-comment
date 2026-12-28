@@ -85,13 +85,8 @@ export function PublishReview({ account, kind, label, items, body, caption, shar
             <Button variant="ghost" size="sm" disabled={busy} onClick={() => go(0)}><Pencil />Editar</Button>
           </div>
           <p>{account ? '@' + account : 'Tu cuenta'} · Instagram</p>
-          {body.graduation && <div className="grid gap-1 rounded-lg border p-3">
-            <strong>Reel de prueba · Publicación real</strong>
-            <p>Primero para no seguidores. {body.graduation === 'MANUAL' ? 'Tú decides en Instagram si se comparte con tus seguidores.' : 'Instagram decide según el rendimiento.'}</p>
-            <p>Sin respuestas automáticas.</p>
-          </div>}
           {kind === 'reel' && <p className="text-muted-foreground">
-            {!body.graduation && (shareToFeed ? 'También en el feed · ' : 'Solo en Reels · ')}
+            {body.graduation ? 'Reel de prueba · ' : shareToFeed ? 'También en el feed · ' : 'Solo en Reels · '}
             {body.coverFile ? 'Portada personalizada' : thumbSec !== '' ? 'Portada en ' + thumbSec + ' s' : 'Portada automática'}
           </p>}
           <div className="flex min-w-0 flex-wrap gap-4">
