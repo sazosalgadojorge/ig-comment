@@ -1,5 +1,10 @@
 // Cálculos de la pantalla «Promocionar», sin React para probarlos con node --test.
 
+export function adsManagerUrl({ accountId, adsetId }) {
+  const params = new URLSearchParams({ act: String(accountId).replace(/^act_/, ''), selected_adset_ids: adsetId });
+  return 'https://adsmanager.facebook.com/adsmanager/manage/adsets?' + params;
+}
+
 const NO_DECIMALS = new Set(['CLP', 'COP', 'CRC', 'HUF', 'ISK', 'IDR', 'JPY', 'KRW', 'PYG', 'TWD', 'VND']);
 
 // Montos por día para elegir con un toque, sin pasar del tope.

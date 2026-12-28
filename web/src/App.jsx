@@ -35,6 +35,7 @@ import { useIsMobile } from '@/hooks/use-mobile';
 // Las métricas llevan los gráficos (recharts): se cargan aparte, al abrir esa pantalla.
 const AccountMetrics = lazy(() => import('./AccountMetrics.jsx'));
 const Downloads = lazy(() => import('./Downloads.jsx'));
+const Releases = lazy(() => import('./Releases.jsx'));
 const Publish = lazy(() => import('./Publish.jsx'));
 const Compare = lazy(() => import('./Compare.jsx'));
 const Reposts = lazy(() => import('./Reposts.jsx'));
@@ -576,7 +577,8 @@ export default function App({ onLogout }) {
   }, []);
 
   // La barra de estado y el Inicio muestran la próxima resubida; se relee al cambiar de pantalla (se edita en Resubir reels).
-  useEffect(() => { api.repostSchedule().then(setSchedule).catch(() => {}); }, [screen]);
+  const inReposts = screen === 'resubir';
+  useEffect(() => { if (!inReposts) api.repostSchedule().then(setSchedule).catch(() => {}); }, [inReposts]);
 
   // Guarda la configuración del reel abierto poco después de cada cambio tuyo.
   useEffect(() => {
@@ -625,26 +627,29 @@ export default function App({ onLogout }) {
     return () => { alive = false; };
   }, [autoMedia, screen]);
 
-  // Estado del envío automático: cada 3 s mientras corre, cada 15 s si no.
+  // El arranque ya trae el estado. Actualizar más seguido solo en las vistas que lo muestran.
   useEffect(() => {
     let alive = true;
     let t;
+    if (booting) return;
+    const interval = ['inicio', 'dms'].includes(screen) ? 3000 : 30000;
     const poll = async () => {
+      if (document.hidden) { t = setTimeout(poll, 15000); return; }
       try {
         const list = asList(await api.automation());
         if (!alive) return;
         setAutos(list);
-        t = setTimeout(poll, list.some((a) => a.status === 'running') ? 3000 : 15000);
+        t = setTimeout(poll, list.some((a) => a.status === 'running') ? interval : Math.max(15000, interval));
       } catch {
         if (alive) t = setTimeout(poll, 15000);
       }
     };
-    poll();
+    t = setTimeout(poll, interval);
     return () => {
       alive = false;
       clearTimeout(t);
     };
-  }, [screen]);
+  }, [screen, booting]);
 
   // Solo el envío puntual necesita descargar y seleccionar los comentarios existentes.
   async function loadComments(id, { fresh = false } = {}) {
@@ -971,7 +976,7 @@ export default function App({ onLogout }) {
       <SidebarInset>
       <div data-slot="page" className={cn(
         'workspace mx-auto w-full px-4 pt-5 pb-36 md:px-8 md:pt-8 md:pb-12 2xl:px-[clamp(2rem,2.5vw,5rem)]',
-        ['publicar', 'resubir', 'ajustes'].includes(screen) ? 'max-w-[90rem]'
+        ['publicar', 'lanzamientos', 'resubir', 'ajustes'].includes(screen) ? 'max-w-[90rem]'
           : screen === 'historias' || (screen === 'dms' && view === 'reel') ? 'max-w-[108rem]'
           : 'max-w-[144rem]',
       )}>
@@ -1011,7 +1016,8 @@ export default function App({ onLogout }) {
       {screen === 'inicio' && <Home booting={booting} workspace={workspace} jump={jump} autos={autos} mediaById={mediaById} schedule={schedule} go={go} busy={busy} onOpen={(id) => { go('dms'); openReel(id); }} />}
       <Suspense fallback={<Spinner />}>
       {screen === 'historias' && <Stories part="replies" />}
-      {screen === 'publicar' && <Publish me={me} part="new" go={go} />}
+      {screen === 'lanzamientos' && <Releases key={target?.key} target={target} go={go} workspace={workspace} />}
+      {screen === 'publicar' && <Publish key={target?.key} target={target} me={me} part="new" go={go} />}
       {screen === 'calendario' && <Calendar key={target?.key} target={target} go={go} />}
       {screen === 'networking' && <Networking key={target?.key} target={target} go={go} />}
       {screen === 'sellos' && <Networking key={target?.key} target={target} go={go} labelsOnly />}

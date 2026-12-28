@@ -95,7 +95,7 @@ function Activity({ workspace, jump, mediaById, booting }) {
   return <section className="home-panel activity" aria-busy={loading} aria-labelledby="recent">
     <div className="home-heading">
       <h2 id="recent">Actividad reciente</h2>
-      <Button size="icon-sm" variant="ghost" aria-label="Actualizar actividad" disabled={loading} onClick={workspace.refresh}><RefreshCw /></Button>
+      <Button size="icon-sm" variant="ghost" aria-label="Actualizar actividad" disabled={loading} onClick={() => workspace.refresh(true)}><RefreshCw /></Button>
     </div>
     {loading ? <ListSkeleton activity /> : <ul className="min-w-0">
       {workspace.activity.map((item, i) => {
@@ -177,7 +177,7 @@ export default function Home(props) {
   return <div className="dashboard min-w-0 pt-4">
     {workspace.error && <div role="status" className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm">
       <span>{workspace.error}</span>
-      <Button size="xs" variant="outline" onClick={workspace.refresh}>Reintentar</Button>
+      <Button size="xs" variant="outline" onClick={() => workspace.refresh(true)}>Reintentar</Button>
     </div>}
     <div className="home-grid">
       <div className="home-main">

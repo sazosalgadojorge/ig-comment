@@ -3,7 +3,7 @@ import { Check, X } from 'lucide-react';
 import { api } from './api.js';
 import { gatesApi } from './gatesApi.js';
 import { adsApi, COUNTRY_NAMES, GOAL_TEXT, AUDIENCE_TEXT, money } from './adsApi.js';
-import { budgetPresets, goodForNew, whyPromote } from './adsData.js';
+import { adsManagerUrl, budgetPresets, goodForNew, whyPromote } from './adsData.js';
 import { selectClass } from './Views';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -62,6 +62,8 @@ export default function Promote({ target, go }) {
   const [f, setF] = useState({ mediaId: target?.mediaId || '', audience: 'new', goal: 'reach', daily: null, days: 7, countries: ['CL'], ageMin: 18, ageMax: 34, interests: [], link: '', activate: false });
   const [q, setQ] = useState('');
   const [found, setFound] = useState([]);
+  const [pick, setPick] = useState('recent');
+  const [pq, setPq] = useState('');
   const set = (patch) => setF((x) => ({ ...x, ...patch }));
 
   useEffect(() => {
@@ -78,8 +80,15 @@ export default function Promote({ target, go }) {
   }, [q]);
 
   const good = useMemo(() => goodForNew(posts || []), [posts]);
-  const sorted = useMemo(() => [...(posts || [])].sort((a, b) => Number(good.has(b.id)) - Number(good.has(a.id)) || (b.metrics?.views ?? 0) - (a.metrics?.views ?? 0)), [posts, good]);
-  const post = posts?.find((p) => p.id === f.mediaId);
+  // Por defecto las más recientes; «Sugeridas» filtra las buenas para gente nueva. El buscador mira el texto.
+  const shown = useMemo(() => {
+    const needle = pq.trim().toLowerCase();
+    return [...(posts || [])]
+      .filter((p) => pick !== 'good' || good.has(p.id))
+      .filter((p) => !needle || (p.caption || '').toLowerCase().includes(needle))
+      .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+  }, [posts, good, pick, pq]);
+  const post = posts?.find((p) => p.id === f.mediaId) || (target?.post?.id === f.mediaId ? target.post : null);
   const currency = status?.currency || 'USD';
   const presets = budgetPresets(currency, status?.maxDaily);
   const daily = f.daily ?? presets[Math.min(1, presets.length - 1)];
@@ -136,11 +145,14 @@ export default function Promote({ target, go }) {
     return (
       <Card className="page-section my-4">
         <CardHeader>
-          <CardTitle>{done.status === 'ACTIVE' ? 'Promoción creada y activa' : 'Promoción creada en pausa'}</CardTitle>
-          <CardDescription>{done.status === 'ACTIVE' ? 'Meta la revisa antes de mostrarla; suele tardar menos de una hora.' : 'Actívala desde «Mis anuncios» cuando quieras.'}</CardDescription>
+          <CardTitle>{done.activationUnknown ? 'Activación por confirmar' : done.needsAd ? 'Falta elegir el anuncio en Meta' : done.status === 'ACTIVE' ? 'Promoción creada y activa' : 'Promoción creada en pausa'}</CardTitle>
+          <CardDescription>{done.activationUnknown ? 'Consulta el estado en Mis anuncios antes de volver a intentarlo.' : done.needsAd ?
+            'Meta bloqueó la creación del anuncio porque la app está en desarrollo. La campaña y el conjunto quedaron en pausa. En Meta, crea un anuncio con «Usar publicación existente», elige el reel y revisa las fechas y el presupuesto antes de activar el conjunto y la campaña.' :
+            done.status === 'ACTIVE' ? 'Meta revisará la promoción antes de mostrarla.' : 'Actívala desde «Mis anuncios» cuando quieras.'}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">
-          <Button onClick={() => go('anuncios')}>Ver mis anuncios</Button>
+          {done.needsAd && <Button className="h-auto whitespace-normal" asChild><a href={adsManagerUrl(done)} target="_blank" rel="noreferrer">Terminar en el Administrador de anuncios</a></Button>}
+          <Button variant={done.needsAd ? 'outline' : 'default'} onClick={() => go('anuncios')}>Ver mis anuncios</Button>
           <Button variant="outline" onClick={() => { setDone(null); setStep(0); set({ mediaId: '' }); }}>Promocionar otra</Button>
         </CardContent>
       </Card>
@@ -177,26 +189,42 @@ export default function Promote({ target, go }) {
               <>
                 <div className="grid gap-1">
                   <h2 className="m-0 text-xl font-semibold">¿Qué quieres promocionar?</h2>
-                  <p className="m-0 text-sm text-muted-foreground">Primero las que le gustaron a gente que no te sigue.</p>
+                  <p className="m-0 text-sm text-muted-foreground">Toca la que quieras. Las marcadas «Sugerida» le gustaron a gente que no te sigue.</p>
                 </div>
                 {!posts && <Loading>Cargando tus publicaciones…</Loading>}
-                <div role="radiogroup" aria-label="Publicación" className="grid max-h-[28rem] gap-2 overflow-y-auto pr-1">
-                  {sorted.map((p) => (
-                    <button
-                      key={p.id} type="button" role="radio" aria-checked={f.mediaId === p.id} onClick={() => set({ mediaId: p.id })}
-                      className={cn('flex items-center gap-3 rounded-lg border p-2 text-left', f.mediaId === p.id ? 'border-primary bg-primary/5' : 'hover:bg-muted/50')}
-                    >
-                      {p.thumbnail ? <img src={p.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" className="size-12 shrink-0 rounded object-cover" /> : <span className="size-12 shrink-0 rounded bg-muted" />}
-                      <span className="grid min-w-0 gap-0.5">
-                        <span className="truncate text-sm">{p.caption || '(sin texto)'}</span>
-                        <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                          {new Date(p.timestamp).toLocaleDateString()} · {(p.metrics?.views ?? 0).toLocaleString()} vistas
-                          {good.has(p.id) && <Badge variant="secondary" className="px-1.5 py-0 text-[10px] text-primary">Buena para gente nueva</Badge>}
+                {posts && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Pill on={pick === 'recent'} onClick={() => setPick('recent')}>Recientes {posts.length}</Pill>
+                    <Pill on={pick === 'good'} onClick={() => setPick('good')} disabled={!good.size}>Sugeridas {good.size}</Pill>
+                    <Input aria-label="Buscar por texto" placeholder="Buscar por texto…" value={pq} onChange={(e) => setPq(e.target.value)} className="h-9 min-w-40 flex-1" />
+                  </div>
+                )}
+                {posts && !shown.length && <p className="m-0 text-sm text-muted-foreground">No hay publicaciones con ese filtro.</p>}
+                <div role="radiogroup" aria-label="Publicación" className="grid max-h-[32rem] grid-cols-3 gap-2 overflow-y-auto pr-1 sm:grid-cols-4">
+                  {shown.map((p) => {
+                    const on = f.mediaId === p.id;
+                    return (
+                      <button
+                        key={p.id} type="button" role="radio" aria-checked={on} onClick={() => set({ mediaId: p.id })}
+                        aria-label={`${p.caption || 'Sin texto'}, ${new Date(p.timestamp).toLocaleDateString()}`}
+                        title={p.caption || '(sin texto)'}
+                        className={cn('group relative aspect-[3/4] overflow-hidden rounded-lg bg-muted text-left outline-none ring-offset-2 ring-offset-background focus-visible:ring-2 focus-visible:ring-primary',
+                          on && 'ring-2 ring-primary')}
+                      >
+                        {p.thumbnail
+                          ? <img src={p.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" className="absolute inset-0 size-full object-cover transition-transform group-hover:scale-105" />
+                          : <span className="absolute inset-0 grid place-items-center p-2 text-center text-xs text-muted-foreground">{(p.caption || '(sin texto)').slice(0, 60)}</span>}
+                        <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-2 pt-6 pb-1.5 text-[11px] leading-tight text-white">
+                          <span className="block font-semibold tabular-nums">{(p.metrics?.views ?? 0).toLocaleString()} vistas</span>
+                          <span className="block opacity-80">{new Date(p.timestamp).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} · {p.type === 'reel' ? 'Reel' : p.type === 'carousel' ? 'Carrusel' : 'Foto'}</span>
                         </span>
-                      </span>
-                    </button>
-                  ))}
+                        {good.has(p.id) && <span className="absolute top-1.5 left-1.5 rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-primary">Sugerida</span>}
+                        {on && <span className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-full bg-primary text-primary-foreground"><Check className="size-4" /></span>}
+                      </button>
+                    );
+                  })}
                 </div>
+                {post && <p className="m-0 truncate text-sm"><span className="text-muted-foreground">Elegida:</span> {post.caption || '(sin texto)'}</p>}
               </>
             )}
 

@@ -62,11 +62,17 @@ export function occurrences(event, first, last) {
   return result;
 }
 
+export function releaseEvents(releases) {
+  return (releases || []).filter((r) => r.date).map((r) => ({
+    id: 'release-' + r.id, releaseId: r.id, title: r.name, category: 'release', start: r.date, end: r.date, allDay: true, location: 'Sala de lanzamiento',
+  }));
+}
+
 export function calendarItems(events, posts, zone, first, last) {
   const manual = events.map((e) => e.allDay ? e : { ...e, start: localTime(e.start, zone), end: localTime(e.end, zone) });
   const scheduled = posts.map((p) => {
     const start = localTime(p.scheduledAt, zone);
-    const type = { reel: 'Reel', image: 'Foto', carousel: 'Carrusel', story: 'Historia', video: 'Video' }[p.kind];
+    const type = { reel: p.graduation ? 'Reel de prueba' : 'Reel', image: 'Foto', carousel: 'Carrusel', story: 'Historia', video: 'Video' }[p.kind];
     const network = p.network === 'tiktok' ? 'TikTok' : 'Instagram';
     return { id: 'post-' + p.id, category: 'post', start, end: start, title: p.caption || type || network, location: network + ' · ' + (type || 'Publicación') };
   });

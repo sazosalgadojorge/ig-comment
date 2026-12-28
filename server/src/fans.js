@@ -68,7 +68,7 @@ function persist() {
 
 // Guarda o completa a un fan que dejó sus datos al descargar. Se une con uno existente
 // si coincide el correo, el Instagram o el SoundCloud. Nunca borra un dato con un campo vacío.
-export async function addSignup({ email, instagram, soundcloud, consentText, gate, now = new Date() }) {
+export async function addSignup({ email, instagram, soundcloud, consentText, sourceMediaId, gate, now = new Date() }) {
   const data = { email: normalizeEmail(email), instagram: normalizeInstagram(instagram), soundcloud: normalizeSoundcloud(soundcloud) };
   if (!data.email && !data.instagram && !data.soundcloud) return null;
   const fans = await load();
@@ -84,9 +84,27 @@ export async function addSignup({ email, instagram, soundcloud, consentText, gat
   fan.consentAt = at;
   fan.consentText = String(consentText || '').slice(0, 300);
   const attempt = { id: randomBytes(12).toString('hex'), gateId: gate.id, title: gate.title, at, status: 'registered' };
+  if (sourceMediaId) attempt.sourceMediaId = sourceMediaId;
   fan.attempts = [...(fan.attempts || []), attempt].slice(-MAX_ATTEMPTS);
   await persist();
   return attempt.id;
+}
+
+// Solo totales por pieza de la página elegida. Un enlace compartido conserva su origen.
+export async function sourceCounts(gateId, mediaIds) {
+  const counts = new Map();
+  if (!gateId || !mediaIds.size) return counts;
+  for (const fan of await load()) {
+    for (const attempt of fan.attempts || []) {
+      const id = attempt.sourceMediaId;
+      if (!id || attempt.gateId !== gateId || !mediaIds.has(id)) continue;
+      const count = counts.get(id) || { registrations: 0, requests: 0 };
+      count.registrations++;
+      if (attempt.status === 'requested') count.requests++;
+      counts.set(id, count);
+    }
+  }
+  return counts;
 }
 
 // Cada formulario obtiene un identificador aleatorio propio. Dos pestañas del mismo

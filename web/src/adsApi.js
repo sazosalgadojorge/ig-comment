@@ -4,6 +4,7 @@ import { call } from './api.js';
 export const adsApi = {
   status: () => call('/ads/status'),
   list: ({ fresh = false } = {}) => call(`/ads${fresh ? '?fresh=1' : ''}`),
+  forRelease: (id) => call('/ads?release=' + encodeURIComponent(id)),
   create: (body) => call('/ads', { method: 'POST', body }),
   setActive: (id, active) => call(`/ads/${encodeURIComponent(id)}/status`, { method: 'POST', body: { active } }),
   interests: (q) => call(`/ads/interests?q=${encodeURIComponent(q)}`),

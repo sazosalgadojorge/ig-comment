@@ -33,7 +33,7 @@ test('los enlaces antiguos conservan parámetros, retornos de TikTok y fichas de
   assert.equal(route('/?tiktok=ok#/crear/publicar').url, '/publicar?tiktok=ok');
   assert.equal(route('/?tiktok=error&motivo=Prueba#/publicar?x=1').url, '/publicar?tiktok=error&motivo=Prueba&x=1');
   assert.equal(route('/calendario#hoy').url, '/calendario#hoy');
-  for (const name of ['networking', 'sellos']) {
+  for (const name of ['networking', 'sellos', 'lanzamientos']) {
     const path = pathFor(name, 'id-123');
     assert.equal(path, '/' + name + '/id-123');
     assert.equal(route(path).target.id, 'id-123');

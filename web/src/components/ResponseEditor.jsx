@@ -96,7 +96,8 @@ function DownloadPicker({ prefs, setPref, disabled }) {
   const pages = data?.gates.filter((g) => g.enabled) || [];
   if (!pages.length) return null;
   const url = (page) => gateLinks(data.base, page).dmUrl;
-  const selected = pages.find((g) => url(g) === prefs.buttonUrl);
+  const selected = pages.find((g) => url(g) === prefs.buttonUrl ||
+    gateLinks(data.base, g).url + '?ig={username}' === prefs.buttonUrl);
   function choose(value) {
     const page = pages.find((g) => g.id === value);
     setPref('buttonUrl')(page ? url(page) : 'https://');
@@ -105,6 +106,7 @@ function DownloadPicker({ prefs, setPref, disabled }) {
   return (
     <div className="grid min-w-0 gap-2 sm:col-span-2">
       <Label htmlFor="download-page">Destino del botón</Label>
+      {selected && prefs.buttonUrl.includes('{mediaId}') && <p className="text-xs text-muted-foreground">El enlace identificará la publicación para medir registros y solicitudes en la Sala de lanzamiento.</p>}
       <Select value={selected?.id || 'manual'} onValueChange={choose} disabled={disabled}>
         <SelectTrigger id="download-page" className="w-full min-w-0"><SelectValue /></SelectTrigger>
         <SelectContent>

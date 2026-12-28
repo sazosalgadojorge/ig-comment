@@ -74,7 +74,7 @@ test('validación: cada tipo con lo suyo', async () => {
   await assert.rejects(v({ kind: 'reel', items: [{ file: img.file }] }), /un solo video/);
   await assert.rejects(v({ kind: 'image', items: [{ file: vid.file }] }), /imagen JPG/);
   await assert.rejects(v({ kind: 'carousel', items: [{ file: img.file }] }), /al menos 2/);
-  await assert.rejects(v({ kind: 'carousel', items: Array(11).fill({ file: img.file }) }), /máximo 10/);
+  await assert.rejects(v({ kind: 'carousel', items: Array(21).fill({ file: img.file }) }), /máximo 20/);
   await assert.rejects(v({ kind: 'story', items: [{ file: img.file }], caption: 'hola' }), /no llevan texto/);
   await assert.rejects(v({ kind: 'image', items: [{ url: 'http://x.com/a.jpg', type: 'image' }] }), /https/);
   await assert.rejects(v({ kind: 'image', items: [{ url: 'https://x.com/a.jpg' }] }), /foto o video/);
@@ -346,4 +346,75 @@ test('duplicar y reprogramar protege archivos compartidos y rechaza versiones de
   await assert.rejects(pub.planPost(copy.id, move, now), { status: 409 });
   await pub.cancelPost(copy.id);
   await assert.rejects(readFile(pub.mediaFilePath(file)), { code: 'ENOENT' });
+});
+
+test('reel de prueba con portada, audiencia y opciones conservadas hasta publicar la copia', async () => {
+  const { file: coverFile } = await upload(JPG);
+  const now = Date.parse('2026-12-22T13:00Z');
+  const input = {
+    kind: 'reel', graduation: 'MANUAL', coverFile, collaborators: ['duo'], audioName: 'Mix 1', locationId: '1234',
+    items: [{ type: 'video', url: 'https://example.org/reel.mp4', tags: [{ username: 'dj' }] }],
+    when: 'later', scheduledLocal: '2026-12-24T08:00',
+  };
+  const { post } = await pub.createPost(input, { dryRun: false, now });
+  const copy = await pub.planPost(post.id, { previous: post.scheduledAt, action: 'duplicate', scheduledLocal: '2026-12-24T09:00' }, now);
+  await pub.cancelPost(post.id);
+  await assert.rejects(pub.deleteUpload(coverFile), { status: 409 });
+  assert.deepEqual(pub.containerParams(copy), [{
+    media_type: 'REELS', video_url: input.items[0].url, caption: '', trial_params: '{"graduation_strategy":"MANUAL"}',
+    cover_url: 'https://flash.example.test/publish-media/' + coverFile, collaborators: '["duo"]',
+    location_id: '1234', audio_name: 'Mix 1', user_tags: '[{"username":"dj"}]',
+  }]);
+  await pub.tick(Date.parse(copy.scheduledAt) + 1000);
+  assert.equal((await statusOf(copy.id)).status, 'published');
+  await assert.rejects(readFile(pub.mediaFilePath(coverFile)), { code: 'ENOENT' });
+});
+
+test('nunca degrada una prueba a normal ni acepta combinaciones contradictorias', async () => {
+  const reel = { kind: 'reel', items: [{ type: 'video', url: 'https://example.org/demo.mp4' }], graduation: 'SS_PERFORMANCE' };
+  const { post } = await pub.createPost(reel);
+  assert.equal(JSON.parse(pub.containerParams(post)[0].trial_params).graduation_strategy, 'SS_PERFORMANCE');
+  for (const change of [
+    { graduation: 'AUTO' }, { automation: {} }, { kind: 'story' }, { thumbOffsetSec: 5, duration: 5 },
+    { coverFile: (await upload(MP4)).file }, { coverFile: (await upload(JPG)).file, thumbOffsetSec: 0 },
+    { collaborators: ['a', 'b', 'c', 'd'] }, { locationId: 'lugar' },
+  ]) await assert.rejects(pub.createPost({ ...reel, ...change }), { status: 400 });
+});
+
+test('carruseles mixtos de 2, 10, 11 y 20 conservan orden, etiquetas y texto por foto', async () => {
+  const image = { type: 'image', url: 'https://example.org/a.jpg', altText: 'Portada', tags: [{ username: 'dj', x: 0, y: 1 }] };
+  const video = { type: 'video', url: 'https://example.org/b.mp4' };
+  for (const change of [{ altText: 'a'.repeat(1001) }, { tags: [{ username: 'dj', x: 1.1, y: 0 }] }]) {
+    await assert.rejects(pub.createPost({ kind: 'image', items: [{ ...image, ...change }] }), /Lámina 1/);
+  }
+  const now = Date.parse('2026-12-22T13:00Z');
+  for (const n of [2, 10, 11, 20]) {
+    const items = Array.from({ length: n }, (_, i) => i % 2 ? video : image);
+    const { post } = await pub.createPost({ kind: 'carousel', items, collaborators: ['dj'], when: 'later', scheduledLocal: '2026-12-24T08:00' }, { dryRun: false, now });
+    const parts = pub.containerParams(post);
+    assert.equal(parts.length, n);
+    assert.deepEqual(parts[0], { image_url: image.url, alt_text: image.altText, user_tags: JSON.stringify(image.tags), is_carousel_item: true });
+    assert.deepEqual(parts[1], { video_url: video.url, media_type: 'VIDEO', is_carousel_item: true });
+    assert.deepEqual(pub.carouselParams(post, ['a', 'b']), { media_type: 'CAROUSEL', children: 'a,b', caption: '', collaborators: '["dj"]' });
+    await pub.tick(Date.parse(post.scheduledAt) + 1000);
+    assert.equal((await statusOf(post.id)).status, 'published');
+  }
+});
+
+test('reintentar un reel de prueba fallido mantiene la portada y la audiencia', async () => {
+  const { file: coverFile } = await upload(JPG);
+  const { post } = await pub.createPost({
+    kind: 'reel', graduation: 'SS_PERFORMANCE', coverFile,
+    items: [{ url: 'https://example.org/mock-error.mp4', type: 'video' }],
+  }, { dryRun: false });
+  await pub.tick(Date.now() + 1000);
+  assert.equal((await statusOf(post.id)).status, 'failed');
+  const retry = await pub.retryPost(post.id);
+  const [params] = pub.containerParams(retry);
+  assert.equal(params.trial_params, '{"graduation_strategy":"SS_PERFORMANCE"}');
+  assert.ok(params.cover_url.endsWith(coverFile));
+  assert.equal(params.share_to_feed, undefined);
+  await pub.tick(Date.now() + 1000);
+  assert.equal((await statusOf(post.id)).status, 'failed');
+  await pub.cancelPost(post.id);
 });

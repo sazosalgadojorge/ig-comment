@@ -4,16 +4,17 @@ import { MessagePreview } from '@/components/MessagePreview';
 import { CommentFilter, DEFAULTS, ResponseEditor, SwitchRow } from '@/components/ResponseEditor';
 import { cn } from '@/lib/utils';
 import { audience } from './reelDelivery.js';
-import { Thumb } from './publishShared.jsx';
+import { MediaPreview } from './MediaEditor';
+import { thumbOf, Thumb } from './publishShared.jsx';
 
 export const newRule = () => ({
   enabled: false, dryRun: true,
   prefs: { ...DEFAULTS, templates: [''], includeMedia: false },
 });
 
-export function PublishSteps({ step, story, go, busy }) {
-  const steps = story ? ['Publicación', 'Revisar'] : ['Publicación', 'Automatización', 'Revisar'];
-  const current = story && step === 2 ? 1 : step;
+export function PublishSteps({ step, skipAutomation, go, busy }) {
+  const steps = skipAutomation ? ['Publicación', 'Revisar'] : ['Publicación', 'Automatización', 'Revisar'];
+  const current = skipAutomation && step === 2 ? 1 : step;
   return (
     <ol aria-label="Pasos de publicación" className="flex items-center gap-1 border-b pb-4 text-xs sm:gap-3 sm:text-sm">
       {steps.map((label, i) => (
@@ -60,7 +61,7 @@ export function PublishAutomation({ account, rule, setRule, messages, busy }) {
             <CommentFilter automatic prefs={prefs} setPref={setPref} busy={busy} />
             <ResponseEditor prefs={prefs} setPref={setPref} setMode={setPref('mode')} replyOnly={prefs.mode === 'reply'} busy={busy} />
             <div className="border-t pt-4">
-              <SwitchRow id="test-responses" label="Modo prueba" checked={dryRun} disabled={busy}
+              <SwitchRow id="test-responses" label="Simular respuestas" checked={dryRun} disabled={busy}
                 hint={dryRun ? 'La publicación saldrá en Instagram. Solo se simularán las respuestas.' : 'Se enviarán respuestas reales desde tu cuenta.'}
                 onChange={(v) => setRule({ ...rule, dryRun: v })} />
             </div>
@@ -72,8 +73,9 @@ export function PublishAutomation({ account, rule, setRule, messages, busy }) {
   );
 }
 
-export function PublishReview({ account, kind, label, items, caption, shareToFeed, thumbSec, timing, rule, messages, go, busy }) {
-  const { enabled, dryRun, prefs } = rule;
+export function PublishReview({ account, kind, label, items, body, caption, shareToFeed, thumbSec, timing, rule, messages, go, busy }) {
+  const { dryRun, prefs } = rule;
+  const enabled = Boolean(body.automation);
   return (
     <div className={enabled ? 'delivery-layout' : ''}>
       <div className="grid min-w-0 gap-5 text-sm [overflow-wrap:anywhere]">
@@ -82,17 +84,30 @@ export function PublishReview({ account, kind, label, items, caption, shareToFee
             <h3 className="font-semibold">{label} · {timing}</h3>
             <Button variant="ghost" size="sm" disabled={busy} onClick={() => go(0)}><Pencil />Editar</Button>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {items.map((it) => <Thumb key={it.key} item={it} />)}
-            {items.length === 1 && <span className="min-w-0 flex-1 text-muted-foreground">{items[0].name}</span>}
+          <p>{account ? '@' + account : 'Tu cuenta'} · Instagram</p>
+          {kind === 'reel' && <p className="text-muted-foreground">
+            {body.graduation ? 'Reel de prueba · ' : shareToFeed ? 'También en el feed · ' : 'Solo en Reels · '}
+            {body.coverFile ? 'Portada personalizada' : thumbSec !== '' ? 'Portada en ' + thumbSec + ' s' : 'Portada automática'}
+          </p>}
+          <div className="flex min-w-0 flex-wrap gap-4">
+            {items.map((it, i) => <div className="grid w-40 content-start gap-1 text-xs" key={it.key}>
+              {it.dimensions ? <img className="max-h-60 w-full rounded-md object-contain bg-muted" src={thumbOf(it)} alt={it.altText || it.name} />
+                : kind === 'reel' && !body.coverFile ? <MediaPreview item={it} frame="9:16" thumbSec={thumbSec} /> : <Thumb item={it} />}
+              <span className="truncate">{kind === 'carousel' && (i + 1) + ' · '}{it.name}</span>
+              {it.dimensions && <span className="text-muted-foreground">{it.dimensions} · {Math.ceil(it.size / 1024)} KB</span>}
+              {it.altText && <span>Alt · {it.altText}</span>}
+              {it.tags?.length > 0 && <span>{it.tags.map((tag) => '@' + tag.username).join(', ')}</span>}
+            </div>)}
           </div>
-          {kind === 'reel' && <p className="text-muted-foreground">{shareToFeed ? 'También en el feed' : 'Solo en Reels'} · {thumbSec ? `Portada en ${thumbSec} s` : 'Portada automática'}</p>}
+          {body.collaborators?.length > 0 && <p>Colaboradores · {body.collaborators.join(', ')}</p>}
+          {body.locationId && <p>Ubicación · {body.locationId}</p>}
+          {body.audioName && <p>Audio original · {body.audioName}</p>}
           {kind !== 'story' && <p className="whitespace-pre-wrap">{caption || 'Sin descripción'}</p>}
         </section>
-        {kind !== 'story' && (
+        {kind !== 'story' && !body.graduation && (
           <section className="grid min-w-0 gap-2 border-t pt-4">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="font-semibold">{enabled ? (dryRun ? 'Respuestas en modo prueba' : 'Envío automático real') : 'Sin envío automático'}</h3>
+              <h3 className="font-semibold">{enabled ? (dryRun ? 'Respuestas simuladas' : 'Envío automático real') : 'Sin envío automático'}</h3>
               <Button variant="ghost" size="sm" disabled={busy} onClick={() => go(1)}><Pencil />{enabled ? 'Editar' : 'Configurar'}</Button>
             </div>
             {enabled && <>

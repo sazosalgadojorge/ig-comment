@@ -6,7 +6,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { ErrorAlert, Loading } from '@/components/notice';
 import { cn } from '@/lib/utils';
 import { api } from './api.js';
-import { categories, calendarItems, localTime, monthDays, onDay, shiftDay, weekDays, shiftMonth } from './calendarData.js';
+import { categories, releaseEvents, calendarItems, localTime, monthDays, onDay, shiftDay, weekDays, shiftMonth } from './calendarData.js';
+import CalendarSync from './CalendarSync';
 import CalendarEditor from './CalendarEditor.jsx';
 
 function format(day, options = { weekday: 'long', day: 'numeric', month: 'long' }) {
@@ -35,7 +36,7 @@ function Entries({ items, open }) {
           <span className="line-clamp-2 font-medium wrap-anywhere">{event.title}</span>
           {event.location && <span className="truncate text-xs text-muted-foreground">{event.location}</span>}
         </span>
-        {event.category === 'post' || event.contactId ? <ArrowUpRight className="size-4" /> : <ChevronRight className="size-4 text-muted-foreground" />}
+        {event.category === 'post' || event.contactId || event.releaseId ? <ArrowUpRight className="size-4" /> : <ChevronRight className="size-4 text-muted-foreground" />}
       </button>
     ))}
   </div>;
@@ -95,7 +96,8 @@ export default function Calendar({ go, target }) {
   const today = localTime(Date.now(), data.timeZone).slice(0, 10);
   const month = selected.slice(0, 7);
   const range = weekly ? weekDays(selected) : monthDays(selected);
-  const items = calendarItems([...data.events, ...(data.followUps || [])], posts, data.timeZone, range[0], range.at(-1));
+  const launches = releaseEvents(data.releases);
+  const items = calendarItems([...data.events, ...launches, ...(data.followUps || [])], posts, data.timeZone, range[0], range.at(-1));
   const visible = filter ? items.filter((e) => e.category === filter) : items;
   const days = range.map((day) => ({ day, events: visible.filter((e) => onDay(e, day)) }));
   const daily = days.find((d) => d.day === selected).events;
@@ -107,6 +109,7 @@ export default function Calendar({ go, target }) {
     setEditing({ start: day, end: day, category: filter && !['post', 'followUp'].includes(filter) ? filter : 'release', allDay: true });
   }
   function open(event) {
+    if (event.releaseId) return go('lanzamientos', { target: { id: event.releaseId } });
     if (event.contactId) {
       go(event.isLabel ? 'sellos' : 'networking', { target: { id: event.contactId } });
       return;
@@ -117,7 +120,7 @@ export default function Calendar({ go, target }) {
   async function drop(ev, day) {
     ev.preventDefault();
     const item = items.find((e) => e.id === ev.dataTransfer.getData('application/x-flash-event'));
-    if (!item || item.category === 'post' || item.contactId || item.series) return;
+    if (!item || item.category === 'post' || item.releaseId || item.contactId || item.series) return;
     const delta = (Date.parse(day) - Date.parse(item.start.slice(0, 10))) / 86400000;
     if (!delta) return;
     setMoveError('');
@@ -153,6 +156,7 @@ export default function Calendar({ go, target }) {
             {i === 2 ? <List /> : <CalendarDays />}{label}
           </Button>)}
         </div>
+        <CalendarSync />
         <Button onClick={() => create(selected)}><Plus />Nuevo evento</Button>
       </div>
     </div>
@@ -195,7 +199,7 @@ export default function Calendar({ go, target }) {
               !day.startsWith(month) && 'bg-muted text-muted-foreground', day === selected && 'bg-sidebar-accent ring-2 ring-primary ring-inset')}>
             <span className={cn('grid size-7 place-items-center rounded-full tabular-nums', day === today && 'bg-primary font-semibold text-primary-foreground')}>{Number(day.slice(-2))}</span>
             <span className="flex gap-0.5 lg:hidden">{events.slice(0, 3).map((e) => <Dot key={e.id + e.start} category={e.category} />)}</span>
-            {events.slice(0, 4).map((e, index) => <span key={e.id + e.start} draggable={!e.series && !e.contactId && e.category !== 'post'}
+            {events.slice(0, 4).map((e, index) => <span key={e.id + e.start} draggable={!e.series && !e.releaseId && !e.contactId && e.category !== 'post'}
               onDragStart={(ev) => ev.dataTransfer.setData('application/x-flash-event', e.id)}
               title={e.title} onClick={(ev) => { ev.stopPropagation(); open(e); }}
               className={cn('hidden w-full items-center gap-1 text-xs 2xl:gap-1.5 2xl:text-sm', index < 2 ? 'lg:flex' : 'calendar-extra')}>

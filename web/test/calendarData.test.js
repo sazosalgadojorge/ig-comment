@@ -23,3 +23,8 @@ test('ubica publicaciones y eventos en Santiago sin desplazar días completos', 
   assert.ok(!onDay(set, '2027-01-01'));
   assert.ok(onDay({ ...set, end: '2027-01-01T00:01' }, '2027-01-01'));
 });
+
+test('la agenda identifica la audiencia de los reels de prueba', () => {
+  const [post] = calendarItems([], [{ id: '2', scheduledAt: '2027-01-01T01:00:00Z', kind: 'reel', graduation: 'MANUAL' }], 'America/Santiago');
+  assert.equal(post.location, 'Instagram · Reel de prueba');
+});

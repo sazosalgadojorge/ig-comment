@@ -11,7 +11,7 @@ import { usePreference } from './preferences';
 import { cn } from '@/lib/utils';
 
 const icons = {
-  calendario: CalendarDays, networking: Users, programadas: Clapperboard, dms: Zap,
+  lanzamientos: Disc3, calendario: CalendarDays, networking: Users, programadas: Clapperboard, dms: Zap,
   historias: MessageCircle, descargas: Download, ajustes: Settings2, sellos: Disc3,
 };
 

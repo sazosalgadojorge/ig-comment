@@ -48,6 +48,10 @@ export default function Settings({ me, status, onExport, onBackup, onImport, onL
         <CardContent className="grid gap-3 text-sm sm:grid-cols-2">
           <p>TikTok · {tiktok}</p><p>SoundCloud · {storage ? storage.soundcloud ? 'Configurado' : 'Sin configurar' : '—'}</p>
           <p>Datos y archivos locales · {storage ? mb(storage.disk) : '—'}</p>
+          {storage?.available != null && <p className={storage.available < 600 * 1048576 ? 'text-destructive' : ''}>
+            Espacio libre del volumen · {mb(storage.available)} de {mb(storage.capacity)}
+            {storage.available < 600 * 1048576 && ' · Revisa el espacio antes de subir videos.'}
+          </p>}
           <p>Descargas vinculadas en R2 · {storage ? mb(storage.remote) : '—'}</p>
         </CardContent>
       </Card>

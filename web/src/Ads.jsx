@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { adsManagerUrl } from './adsData.js';
 import { adsApi, AUDIENCE_TEXT, GOAL_TEXT, money } from './adsApi.js';
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -116,12 +117,15 @@ export default function Ads({ go }) {
                 <TableBody>
                   {list.map((p) => {
                     const [label, dot] = STATUS[p.status] || [p.status, 'bg-muted-foreground'];
-                    const canToggle = ['ACTIVE', 'PAUSED', 'CAMPAIGN_PAUSED'].includes(p.status);
+                    const canToggle = p.status === 'ACTIVE' || (!p.needsAd && ['PAUSED', 'CAMPAIGN_PAUSED'].includes(p.status));
                     return (
                       <TableRow key={p.id}>
                         <TableCell className="max-w-[18rem] whitespace-normal">
                           {p.permalink ? <a href={p.permalink} target="_blank" rel="noreferrer" className="font-medium hover:underline">{p.caption || '(sin texto)'}</a> : <span className="font-medium">{p.caption || '(sin texto)'}</span>}
                           <div className="text-xs text-muted-foreground">{AUDIENCE_TEXT[p.audience]} · {GOAL_TEXT[p.goal]} · {money(p.daily, p.currency)}/día · {p.days} días</div>
+                          {p.needsAd && <a className="text-xs font-semibold text-primary hover:underline" href={adsManagerUrl(p)} target="_blank" rel="noreferrer">
+                            {p.status === 'ACTIVE' ? 'Gestionar en Meta' : 'Revisar y terminar en Meta'} · Conjunto {p.adsetId}
+                          </a>}
                           {p.error && <div className="text-xs text-destructive">{p.error}</div>}
                         </TableCell>
                         <TableCell>

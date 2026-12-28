@@ -26,7 +26,7 @@ async function summary() {
     return {
       timeZone: calendar.value?.timeZone || posts.value?.timeZone || 'America/Santiago',
       scheduled: posts.value?.scheduled || [], history: posts.value?.history || [],
-      events: calendar.value?.events || [], people: contacts.value?.contacts || [], gates: pages.value?.gates || [],
+      releases: calendar.value?.releases || [], events: calendar.value?.events || [], people: contacts.value?.contacts || [], gates: pages.value?.gates || [],
       stories: (stories.value?.replies?.events || []).map(({ mid, status, sentAt, at }) => ({ id: mid, status, sentAt, at })),
       sends: Object.values(log.value || {}).filter((r) => typeof r?.at === 'string' && ['sent', 'replied', 'manual'].includes(r.status))
         .sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8).map(({ at, username, mediaId }) => ({ at, username, mediaId })),
@@ -39,7 +39,10 @@ export function useWorkspace(screen, autos, offline) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const seq = useRef(0);
-  function refresh() {
+  const lastRead = useRef(0);
+  function refresh(force = false) {
+    if (force !== true && Date.now() - lastRead.current < 10000) return;
+    lastRead.current = Date.now();
     const n = ++seq.current;
     summary().then((d) => {
       if (seq.current !== n) return;
@@ -47,23 +50,29 @@ export function useWorkspace(screen, autos, offline) {
       setError(d.unavailable.length ? 'Sin actualizar · ' + d.unavailable.join(', ') : '');
     }).catch((e) => { if (seq.current === n) setError('No se pudo actualizar el resumen. ' + e.message); });
   }
+  useEffect(() => { refresh(); }, [screen]);
   useEffect(() => {
-    refresh();
     const timer = setInterval(() => { if (!document.hidden) refresh(); }, 60000);
     window.addEventListener('focus', refresh);
-    window.addEventListener('workspace-refresh', refresh);
+    let pending;
+    const changed = () => {
+      clearTimeout(pending);
+      pending = setTimeout(() => refresh(true), 150);
+    };
+    window.addEventListener('workspace-refresh', changed);
     return () => {
       clearInterval(timer);
       window.removeEventListener('focus', refresh);
-      window.removeEventListener('workspace-refresh', refresh);
+      clearTimeout(pending);
+      window.removeEventListener('workspace-refresh', changed);
     };
-  }, [screen]);
+  }, []);
   const view = useMemo(() => workspaceData(data, autos, offline), [data, autos, offline]);
   return { ...view, data, refresh, error };
 }
 
 const shortcuts = [
-  ['publicar', 'Nueva publicación'], ['calendario', 'Nuevo evento'], ['networking', 'Nuevo contacto'],
+  ['publicar', 'Nueva publicación'], ['lanzamientos', 'Nuevo lanzamiento'], ['calendario', 'Nuevo evento'], ['networking', 'Nuevo contacto'],
   ['sellos', 'Nuevo sello'], ['descargas', 'Nueva página de descarga'], ['dms', 'Configurar reel'],
 ];
 

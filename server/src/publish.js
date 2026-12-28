@@ -1,3 +1,4 @@
+import { snapshotWorker } from './releaseMetrics.js';
 // Publicar y programar desde la app: reels, fotos, carruseles e historias (pestaña «Publicar»),
 // y videos en TikTok (network: 'tiktok', ver tiktok.js).
 // Instagram no tiene agenda por API: el servidor guarda cada publicación con su hora y la publica él mismo.
@@ -11,7 +12,7 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { dataDir } from './store.js';
-import { isMock, getMe, getMedia, createContainer, getContainerStatus, publishContainer, getPublishingLimit, clearMediaCache } from './meta.js';
+import { GRADUATIONS, trialParams, isMock, getMe, getMedia, createContainer, getContainerStatus, publishContainer, getPublishingLimit, clearMediaCache } from './meta.js';
 import { timeZone } from './repostSchedule.js';
 import { draftMessages } from './messages.js';
 import { parseKeywords } from './keywords.js';
@@ -28,7 +29,7 @@ export const NETWORKS = ['instagram', 'tiktok'];
 export const MAX_CAPTION = 2200;
 export const MAX_HASHTAGS = 30;
 export const MAX_MENTIONS = 20;
-export const MAX_CAROUSEL = 10;
+export const MAX_CAROUSEL = 20;
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 export const MAX_VIDEO_BYTES = 300 * 1024 * 1024;
 export const MAX_STORY_VIDEO_BYTES = 100 * 1024 * 1024;
@@ -113,11 +114,14 @@ export function mediaFilePath(name) {
   return FILE_NAME.test(String(name)) ? path.join(mediaDir, name) : null;
 }
 
+// La portada se conserva mientras cualquier publicación todavía pueda necesitarla.
+const attachments = (p) => p.coverFile ? [...p.items, { file: p.coverFile }] : p.items;
+
 export async function deleteUpload(name) {
   const file = mediaFilePath(name);
   if (!file) throw err('Archivo no válido');
   const posts = await load();
-  if (posts.some((p) => KEEP_FILES.has(p.status) && p.items.some((i) => i.file === name))) throw err('Ese archivo es parte de una publicación: cancélala primero.', 409);
+  if (posts.some((p) => KEEP_FILES.has(p.status) && attachments(p).some((i) => i.file === name))) throw err('Ese archivo es parte de una publicación: cancélala primero.', 409);
   await fs.rm(file, { force: true });
   return { ok: true };
 }
@@ -153,11 +157,58 @@ function prepareAutomation(input) {
   return { prefs, dryRun: input.dryRun !== false, status: 'pending' };
 }
 
+function username(name) {
+  if (typeof name !== 'string' || !/^[a-zA-Z0-9_.]{1,30}$/.test(name)) throw err('Revisa los nombres de usuario de Instagram.');
+  return name;
+}
+
+function instagramOptions(v, kind) {
+  const options = {};
+  if (v.collaborators != null) {
+    if (!Array.isArray(v.collaborators) || v.collaborators.length > 3) throw err('Puedes invitar hasta 3 colaboradores.');
+    if (v.collaborators.length) options.collaborators = v.collaborators.map(username);
+  }
+  if (v.locationId) {
+    if (typeof v.locationId !== 'string' || !/^[1-9]\d{0,24}$/.test(v.locationId)) throw err('Usa el ID numérico del lugar de Facebook.');
+    options.locationId = v.locationId;
+  }
+  if (v.audioName) {
+    if (kind !== 'reel' || typeof v.audioName !== 'string') throw err('El nombre del audio solo se admite en reels.');
+    options.audioName = v.audioName.trim();
+  }
+  if (kind === 'story' && Object.keys(options).length) throw err('Estas opciones no están disponibles para historias.');
+  return options;
+}
+
+function itemOptions(raw, item, kind, index) {
+  const label = 'Lámina ' + (index + 1);
+  if (raw.altText) {
+    if (item.type !== 'image' || kind === 'story' || typeof raw.altText !== 'string' || raw.altText.length > 1000) {
+      throw err(label + ' · El texto alternativo admite hasta 1000 caracteres en fotos del feed.');
+    }
+    item.altText = raw.altText;
+  }
+  if (raw.tags != null) {
+    if (!Array.isArray(raw.tags) || kind === 'story') throw err(label + ' · Revisa las etiquetas.');
+    if (raw.tags.length) item.tags = raw.tags.map((tag) => {
+      const name = username(tag?.username);
+      if (item.type === 'video') return { username: name };
+      const { x, y } = tag;
+      if (![x, y].every((v) => Number.isFinite(v) && v >= 0 && v <= 1)) throw err(label + ' · La etiqueta está fuera de la imagen.');
+      return { username: name, x, y };
+    });
+  }
+}
+
 // Limpia y revisa lo que manda la pantalla. Devuelve { post } listo para guardar o lanza un error con el motivo.
-export async function validatePost(input, { now = Date.now(), tz = timeZone(), fileInfo = statUpload } = {}) {
+export async function validatePost(input, { now = Date.now(), tz = timeZone(), fileInfo = statUpload, libraryVideo } = {}) {
   const v = input && typeof input === 'object' ? input : {};
   if (v.automation != null && (v.network === 'tiktok' || v.kind === 'story')) {
     throw err('El envío automático solo está disponible para reels, fotos y carruseles de Instagram.');
+  }
+  if (v.graduation != null) {
+    if (v.network === 'tiktok' || v.kind !== 'reel' || !GRADUATIONS.includes(v.graduation)) throw err('Opción de reel de prueba no válida.');
+    if (v.automation != null) throw err('Los reels de prueba no admiten respuestas automáticas.');
   }
   if (v.network === 'tiktok') return validateTikTok(v, { now, tz, fileInfo });
   const kind = KINDS.includes(v.kind) ? v.kind : null;
@@ -169,7 +220,9 @@ export async function validatePost(input, { now = Date.now(), tz = timeZone(), f
   const items = [];
   for (const [i, it] of raw.entries()) {
     const n = raw.length > 1 ? ` ${i + 1}` : '';
-    if (it?.file) {
+    if (libraryVideo && it?.assetId === libraryVideo.id && kind === 'reel') {
+      items.push({ type: 'video', assetId: libraryVideo.id, size: libraryVideo.size });
+    } else if (it?.file) {
       if (!mediaFilePath(it.file)) throw err(`El archivo${n} no es válido.`);
       const info = await fileInfo(it.file);
       if (!info) throw err(`El archivo${n} ya no está en el servidor: vuelve a subirlo.`);
@@ -187,6 +240,7 @@ export async function validatePost(input, { now = Date.now(), tz = timeZone(), f
     } else {
       throw err(`Falta el archivo o el enlace${n}.`);
     }
+    itemOptions(it, items[i], kind, i);
   }
 
   const videos = items.filter((x) => x.type === 'video').length;
@@ -197,7 +251,12 @@ export async function validatePost(input, { now = Date.now(), tz = timeZone(), f
   for (const it of items) {
     if (it.type === 'video' && kind === 'story' && it.size > MAX_STORY_VIDEO_BYTES) throw err('Los videos de historia pueden pesar hasta 100 MB.');
   }
-  if (items.some((x) => x.file) && !publicBase()) {
+  if (v.coverFile != null) {
+    if (kind !== 'reel' || typeof v.coverFile !== 'string' || !mediaFilePath(v.coverFile)) throw err('Portada de reel no válida.');
+    const cover = await fileInfo(v.coverFile);
+    if (cover?.type !== 'image' || cover.size > MAX_IMAGE_BYTES) throw err('Vuelve a subir una portada JPG de hasta 8 MB.');
+  }
+  if ((libraryVideo || v.coverFile || items.some((x) => x.file)) && !publicBase()) {
     throw err('Para publicar archivos subidos falta PUBLIC_URL (la dirección pública de este servidor): Meta los descarga desde ahí. Otra opción: usa un enlace https.');
   }
 
@@ -207,16 +266,19 @@ export async function validatePost(input, { now = Date.now(), tz = timeZone(), f
 
   const scheduledAt = whenOf(v, now, tz);
 
-  const shareToFeed = kind === 'reel' ? v.shareToFeed !== false : undefined;
+  const shareToFeed = kind === 'reel' && !v.graduation ? v.shareToFeed !== false : undefined;
   let thumbOffsetMs;
   if (kind === 'reel' && v.thumbOffsetSec !== '' && v.thumbOffsetSec != null) {
+    if (v.coverFile) throw err('Elige una portada o un fotograma.');
     thumbOffsetMs = Math.round(Number(v.thumbOffsetSec) * 1000);
-    if (!(thumbOffsetMs >= 0 && thumbOffsetMs <= 15 * 60 * 1000)) throw err('El segundo de la portada no es válido.');
+    if (!(thumbOffsetMs >= 0 && thumbOffsetMs < 15 * 60 * 1000 && (v.duration == null || thumbOffsetMs < v.duration * 1000))) throw err('El segundo de la portada no es válido.');
   }
 
   return {
     post: {
-      kind, items, caption,
+      kind, items, caption, ...instagramOptions(v, kind),
+      ...(v.graduation && { graduation: v.graduation }),
+      ...(v.coverFile && { coverFile: v.coverFile }),
       ...(v.automation != null && { automation: prepareAutomation(v.automation) }),
       ...(shareToFeed !== undefined && { shareToFeed }),
       ...(thumbOffsetMs !== undefined && { thumbOffsetMs }),
@@ -251,8 +313,9 @@ async function validateTikTok(v, { now, tz, fileInfo }) {
   const options = tiktok.validateOptions(v.tiktok);
   let thumbOffsetMs;
   if (v.thumbOffsetSec !== '' && v.thumbOffsetSec != null) {
+    if (v.coverFile) throw err('Elige una portada o un fotograma.');
     thumbOffsetMs = Math.round(Number(v.thumbOffsetSec) * 1000);
-    if (!(thumbOffsetMs >= 0 && thumbOffsetMs <= 15 * 60 * 1000)) throw err('El segundo de la portada no es válido.');
+    if (!(thumbOffsetMs >= 0 && thumbOffsetMs < 15 * 60 * 1000 && (v.duration == null || thumbOffsetMs < v.duration * 1000))) throw err('El segundo de la portada no es válido.');
   }
   const scheduledAt = whenOf(v, now, tz);
   return {
@@ -283,9 +346,15 @@ async function statUpload(name) {
 const KEEP_FILES = new Set(['scheduled', 'publishing', 'failed', 'missed']);
 const fileName = () => path.join(dataDir, isMock() ? 'publish.mock.json' : 'publish.json');
 let cache = null;
+let loading;
 
-async function load() {
-  if (cache) return cache;
+function load() {
+  if (loading) return loading;
+  if (cache) return Promise.resolve(cache);
+  return loading = readPosts().finally(() => { loading = null; });
+}
+
+async function readPosts() {
   try {
     cache = JSON.parse(await fs.readFile(fileName(), 'utf8'));
     if (!Array.isArray(cache)) cache = [];
@@ -330,19 +399,32 @@ export function _reload() {
 const netName = (p) => (p.network === 'tiktok' ? 'TikTok' : 'Instagram');
 const view = (p) => ({ network: 'instagram', ...p });
 
+// La sala necesita el historial del tema incluso si ya salió de las 50 entradas recientes.
+export async function releasePosts(campaignId) {
+  return (await load()).filter((p) => p.campaign?.id === campaignId)
+    .map(({ id, kind, network = 'instagram', graduation, caption, status, scheduledAt, doneAt, mediaId, permalink, snapshots }) =>
+      ({ id, kind, network, graduation, caption, status, scheduledAt, doneAt, mediaId, permalink, snapshots }))
+    .sort((a, b) => Date.parse(b.doneAt || b.scheduledAt) - Date.parse(a.doneAt || a.scheduledAt));
+}
+
 export async function listPosts() {
   const posts = await load();
   const scheduled = posts.filter((p) => p.status === 'scheduled' || p.status === 'publishing')
     .sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt));
-  const history = posts.filter((p) => !scheduled.includes(p))
+  const history = posts.filter((p) => p.status !== 'scheduled' && p.status !== 'publishing')
     .sort((a, b) => Date.parse(b.doneAt || b.scheduledAt) - Date.parse(a.doneAt || a.scheduledAt))
     .slice(0, 50);
   return { scheduled: scheduled.map(view), history: history.map(view), timeZone: timeZone(), publicUrl: Boolean(publicBase()), mock: isMock() };
 }
 
+export async function findBatchPost(id) {
+  return id && (await load()).find((p) => p.batchDraftId === id);
+}
+
 // Revisa (dryRun) o guarda una publicación. «Ahora» queda con la hora actual y el programador la toma de inmediato.
-export async function createPost(input, { dryRun = true, now = Date.now() } = {}) {
+export async function createPost(input, { dryRun = true, now = Date.now(), campaign, batchDraftId } = {}) {
   const { post } = await validatePost(input, { now });
+  if (campaign) post.campaign = campaign;
   let limit = null;
   if (post.network === 'tiktok') {
     // Se revisa contra lo que TikTok permite hoy a la cuenta (también se revisa de nuevo al publicar).
@@ -355,6 +437,11 @@ export async function createPost(input, { dryRun = true, now = Date.now() } = {}
     return { dryRun: true, ok: true, post, limit, ...(warning && { automationWarning: warning }) };
   }
   const posts = await load();
+  if (batchDraftId) {
+    if (posts.some((p) => p.batchDraftId === batchDraftId)) throw err('Este borrador ya se programó.', 409);
+    if (posts.some((p) => ['scheduled', 'publishing'].includes(p.status) && p.scheduledAt === post.scheduledAt)) throw err('Ya hay una publicación a esta hora. Elige otra.', 409);
+    post.batchDraftId = batchDraftId;
+  }
   const entry = { id: randomUUID(), ...post, status: 'scheduled', createdAt: new Date(now).toISOString(), attempts: 0 };
   delete entry.now;
   posts.push(entry);
@@ -374,8 +461,8 @@ export async function planPost(id, input, now = Date.now()) {
   let result = p;
   if (input.action === 'duplicate') {
     if (p.network === 'tiktok') throw err('Para TikTok, prepara un nuevo envío y confirma la privacidad.');
-    const { kind, caption, items, shareToFeed, thumbOffsetMs } = p;
-    result = { id: randomUUID(), kind, caption, items: structuredClone(items), shareToFeed, thumbOffsetMs,
+    const { kind, caption, items, shareToFeed, thumbOffsetMs, coverFile, graduation, collaborators, locationId, audioName } = p;
+    result = { id: randomUUID(), kind, caption, ...(p.campaign && { campaign: { ...p.campaign } }), items: structuredClone(items), shareToFeed, thumbOffsetMs, coverFile, graduation, collaborators, locationId, audioName,
       scheduledAt, status: 'scheduled', createdAt: new Date(now).toISOString(), attempts: 0 };
     posts.push(result);
   } else {
@@ -387,8 +474,8 @@ export async function planPost(id, input, now = Date.now()) {
 
 async function dropFiles(p) {
   const posts = await load();
-  for (const it of p.items) {
-    if (it.file && !posts.some((other) => other !== p && KEEP_FILES.has(other.status) && other.items.some((i) => i.file === it.file))) await fs.rm(path.join(mediaDir, it.file), { force: true }).catch(() => {});
+  for (const it of attachments(p)) {
+    if (it.file && !posts.some((other) => other !== p && KEEP_FILES.has(other.status) && attachments(other).some((i) => i.file === it.file))) await fs.rm(path.join(mediaDir, it.file), { force: true }).catch(() => {});
   }
 }
 
@@ -411,7 +498,13 @@ export async function retryPost(id) {
   const p = posts.find((x) => x.id === id);
   if (!p) throw err('No existe', 404);
   if (!['failed', 'missed'].includes(p.status)) throw err('Solo se puede reintentar una que falló o quedó atrasada.', 409);
-  for (const it of p.items) {
+  if (p.containerId && p.network !== 'tiktok') {
+    const status = await getContainerStatus(p.containerId).catch(() => null);
+    if (status?.status_code === 'PUBLISHED') throw err('Instagram ya publicó este contenido. No se repetirá.', 409);
+    if (!['ERROR', 'EXPIRED', 'FINISHED'].includes(status?.status_code)) throw err('Instagram todavía no confirma el resultado. Revisa la cuenta antes de reintentar.', 409);
+    delete p.containerId;
+  }
+  for (const it of attachments(p)) {
     if (it.file && !(await statUpload(it.file))) throw err('El archivo ya no está en el servidor: crea la publicación de nuevo.', 409);
   }
   Object.assign(p, { status: 'scheduled', scheduledAt: new Date().toISOString(), attempts: 0, error: '', notBefore: 0, doneAt: undefined });
@@ -427,15 +520,34 @@ const pollMs = () => (isMock() ? 100 : 10 * 1000);
 const urlOf = (it) => (it.file ? `${publicBase()}/publish-media/${it.file}` : it.url);
 const source = (it) => (it.type === 'video' ? { video_url: urlOf(it) } : { image_url: urlOf(it) });
 
-// Parámetros de cada contenedor según el tipo (ver «IG User Media» en la documentación de Meta).
+const postParams = (p) => ({
+  caption: p.caption,
+  ...(p.collaborators && { collaborators: JSON.stringify(p.collaborators) }),
+  ...(p.locationId && { location_id: p.locationId }),
+});
+
+const mediaParams = (item) => ({
+  ...source(item),
+  ...(item.altText && { alt_text: item.altText }),
+  ...(item.tags && { user_tags: JSON.stringify(item.tags) }),
+});
+
+export function carouselParams(p, children) {
+  return { media_type: 'CAROUSEL', children: children.join(','), ...postParams(p) };
+}
+
 export function containerParams(p) {
   if (p.kind === 'reel') {
-    return [{ media_type: 'REELS', ...source(p.items[0]), caption: p.caption, share_to_feed: p.shareToFeed !== false, thumb_offset: p.thumbOffsetMs }];
+    return [{
+      media_type: 'REELS', ...mediaParams(p.items[0]), ...postParams(p),
+      ...(p.graduation ? { trial_params: trialParams(p.graduation) } : { share_to_feed: p.shareToFeed !== false }),
+      ...(p.coverFile ? { cover_url: urlOf({ file: p.coverFile }) } : { thumb_offset: p.thumbOffsetMs }),
+      ...(p.audioName && { audio_name: p.audioName }),
+    }];
   }
-  if (p.kind === 'image') return [{ ...source(p.items[0]), caption: p.caption }];
+  if (p.kind === 'image') return [{ ...mediaParams(p.items[0]), ...postParams(p) }];
   if (p.kind === 'story') return [{ media_type: 'STORIES', ...source(p.items[0]) }];
-  // Carrusel: un contenedor por foto o video (is_carousel_item) y uno final con `children`.
-  return p.items.map((it) => ({ ...(it.type === 'video' && { media_type: 'VIDEO' }), ...source(it), is_carousel_item: true }));
+  return p.items.map((it) => ({ ...(it.type === 'video' && { media_type: 'VIDEO' }), ...mediaParams(it), is_carousel_item: true }));
 }
 
 async function waitReady(containerId, p, label) {
@@ -556,13 +668,13 @@ async function publishOne(p) {
         await waitReady(id, p, `el elemento ${i + 1}`);
         children.push(id);
       }
-      ({ id: containerId } = await createContainer(igUserId, { media_type: 'CAROUSEL', children: children.join(','), caption: p.caption }));
+      ({ id: containerId } = await createContainer(igUserId, carouselParams(p, children)));
       await waitReady(containerId, p, 'el carrusel');
     } else {
       ({ id: containerId } = await createContainer(igUserId, params[0]));
       await waitReady(containerId, p, p.items[0].type === 'video' ? 'el video' : 'la foto');
     }
-    Object.assign(p, { phase: 'publish', step: 'Publicando' });
+    Object.assign(p, { phase: 'publish', containerId, step: 'Publicando' });
     await persist();
     const { id } = await publishContainer(igUserId, containerId);
     if (!id) throw err('Instagram no confirmó el identificador de la publicación.');
@@ -597,7 +709,7 @@ async function cleanOrphans(posts, now) {
   } catch {
     return;
   }
-  const used = new Set(posts.filter((p) => KEEP_FILES.has(p.status)).flatMap((p) => p.items.map((i) => i.file)).filter(Boolean));
+  const used = new Set(posts.filter((p) => KEEP_FILES.has(p.status)).flatMap((p) => attachments(p).map((i) => i.file)).filter(Boolean));
   for (const name of names) {
     if (used.has(name)) continue;
     const file = path.join(mediaDir, name);
@@ -636,6 +748,13 @@ async function pass(now) {
     await publishOne(p);
   }
   await cleanOrphans(posts, now);
+}
+
+export function startSnapshotScheduler(read) {
+  const capture = snapshotWorker({ posts: load, read, save: persist });
+  const run = () => capture().catch((e) => console.error('Capturas de lanzamientos', e.message));
+  run();
+  return setInterval(run, 60000);
 }
 
 export function startPublishScheduler() {

@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { api, apiServer } from './api.js';
-import App from './App.jsx';
+
 import { HomeSkeleton } from './HomeSkeletons';
 import { routeFromLocation } from './nav.js';
 import Brand from './Brand.jsx';
@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { ErrorAlert } from '@/components/notice';
+
+const App = lazy(() => import('./App.jsx'));
 
 // Pide la contraseña cuando la app está publicada (APP_PASSWORD en el servidor).
 export default function Gate() {
@@ -53,7 +55,7 @@ export default function Gate() {
       </main>
     );
   }
-  if (session.authenticated) return <App onLogout={session.authRequired ? logout : null} />;
+  if (session.authenticated) return <Suspense fallback={<HomeSkeleton />}><App onLogout={session.authRequired ? logout : null} /></Suspense>;
 
   return (
     <main data-slot="page" className="grid min-h-svh place-items-center bg-muted p-6">
@@ -71,6 +73,10 @@ export default function Gate() {
             <ErrorAlert>{error}</ErrorAlert>
             <Button type="submit" className="w-full" disabled={busy || !password}>Entrar</Button>
           </form>
+          <div className="mt-5 flex justify-center gap-4 text-xs text-muted-foreground">
+            <a className="hover:underline" href={(apiServer || '') + '/privacidad'}>Privacidad</a>
+            <a className="hover:underline" href={(apiServer || '') + '/eliminar-datos'}>Eliminar mis datos</a>
+          </div>
         </CardContent>
       </Card>
     </main>
