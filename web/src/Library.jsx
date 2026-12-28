@@ -221,6 +221,7 @@ export function Library({ network, draft, items, busy, restore, pick, feedPrevie
     {dialog}
     {batch && <ReelBatch {...batch} photos={assets.filter((asset) => !isVideo(asset))} close={() => { setBatch(null); setPicked([]); }} refresh={refresh} onCreated={onCreated} />}
     <fieldset disabled={busy} className="grid min-w-0 gap-3">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="outline" disabled={!draft.caption && !items.length} onClick={() => save(false)}>{current ? 'Actualizar borrador' : 'Guardar borrador'}</Button>
         {current && <Button size="sm" variant="ghost" onClick={() => save(true)}>Guardar copia</Button>}
@@ -229,7 +230,7 @@ export function Library({ network, draft, items, busy, restore, pick, feedPrevie
         </Button>)}
         {canPreview && <Button type="button" size="sm" variant="ghost" onClick={() => setFeed(!feed)}>{feed ? 'Ocultar feed' : 'Vista previa del feed'}</Button>}
       </div>
-      {!reviewing && <div className="flex min-w-0 flex-wrap items-center gap-2">
+      {!reviewing && <div className="flex min-w-0 flex-wrap items-center gap-2 lg:ml-auto">
         {campaigns.length > 0 && <>
           <select className={selectClass + ' max-w-full sm:max-w-64'} value={campaignId || ''} aria-label="Campaña"
             onChange={(e) => { bind({ current, campaignId: e.target.value }); setNotice(''); }}>
@@ -245,6 +246,7 @@ export function Library({ network, draft, items, busy, restore, pick, feedPrevie
         </>}
         <Button size="sm" variant="ghost" onClick={() => setForm({})}><Plus />Nueva campaña</Button>
       </div>}
+      </div>
       {panel && <div className="grid min-w-0 gap-3 rounded-xl border bg-muted/25 p-3">
         <div className="flex flex-wrap items-center gap-2">
           <Input className="min-w-24 flex-1 bg-background" type="search" placeholder={panel === 'draft' ? 'Buscar borradores' : 'Buscar archivos'} value={query} onChange={(e) => setQuery(e.target.value)} />

@@ -199,41 +199,39 @@ export function MediaAdjustments({ items, index, kind, frame, cover, setCover, p
 export function ReelAudience({ graduation, shareToFeed, change, disabled }) {
   const trial = Boolean(graduation);
   return <fieldset disabled={disabled} className="grid min-w-0 gap-3 text-sm">
-    <legend className="mb-2 font-medium">¿Cómo quieres publicar este reel?</legend>
+    <legend className="mb-3 text-sm font-medium leading-none">Tipo de reel</legend>
     <div className="grid min-w-0 gap-2 sm:grid-cols-2">
       {[
-        [false, Clapperboard, 'Reel normal', 'Disponible para tus seguidores desde el inicio.'],
-        [true, FlaskConical, 'Reel de prueba', 'Primero para quienes no te siguen, sin ir directo al feed.'],
+        [false, Clapperboard, 'Reel normal', 'Para tus seguidores desde el inicio.'],
+        [true, FlaskConical, 'Reel de prueba', 'Primero para quienes no te siguen.'],
       ].map(([isTrial, Icon, title, detail]) => (
-        <label key={title} className="flex min-w-0 cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors hover:bg-muted/50 has-checked:border-primary has-checked:bg-primary/5 has-focus-visible:ring-2 has-focus-visible:ring-ring">
-          <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-primary" />
-          <span className="grid flex-1 gap-1">
-            <span className="font-semibold">{title}</span>
-            <span className="text-xs leading-relaxed text-muted-foreground">{detail}</span>
-          </span>
-          <input type="radio" className="mt-0.5 size-4 shrink-0 accent-primary" name="reel-audience" aria-label={title}
+        <label key={title} className="flex min-w-0 cursor-pointer items-start gap-2.5 rounded-lg border p-3 transition-colors hover:bg-muted/50 has-checked:border-primary has-checked:bg-primary/5 has-focus-visible:ring-2 has-focus-visible:ring-ring">
+          <input type="radio" className="mt-0.5 size-4 shrink-0 accent-primary" name="reel-audience"
             checked={trial === isTrial} onChange={() => change(isTrial ? 'MANUAL' : '', shareToFeed)} />
+          <span className="grid min-w-0 flex-1 gap-0.5">
+            <span className="flex items-center gap-1.5 font-medium"><Icon aria-hidden className="size-4 shrink-0 text-primary" />{title}</span>
+            <span className="text-xs leading-snug text-muted-foreground">{detail}</span>
+          </span>
         </label>
       ))}
     </div>
-    {trial ? <div className="grid min-w-0 items-center gap-2 sm:grid-cols-2 sm:gap-4">
-      <label className="grid min-w-0 gap-1.5 font-medium">¿Quién decide si pasa a tus seguidores?
-        <select className={selectClass + ' w-full font-normal'} value={graduation} onChange={(e) => change(e.target.value, shareToFeed)}>
-          <option value="MANUAL">Yo decido en Instagram</option>
-          <option value="SS_PERFORMANCE">Instagram según el rendimiento</option>
-        </select>
-      </label>
+    {trial ? <div className="grid min-w-0 gap-1.5">
+      <Label htmlFor="pub-graduation" className="font-normal text-muted-foreground">¿Quién decide si pasa a tus seguidores?</Label>
+      <select id="pub-graduation" className={selectClass + ' w-full'} value={graduation} onChange={(e) => change(e.target.value, shareToFeed)}>
+        <option value="MANUAL">Yo decido en Instagram</option>
+        <option value="SS_PERFORMANCE">Instagram según el rendimiento</option>
+      </select>
       <p className="text-xs leading-relaxed text-muted-foreground">Es una publicación real, sin respuestas automáticas. {graduation === 'MANUAL'
         ? 'El paso a tus seguidores queda en tus manos.'
-        : 'Instagram podrá compartirlo automáticamente si tiene buen rendimiento.'}</p>
+        : 'Instagram podrá compartirlo si tiene buen rendimiento.'}</p>
     </div> : <div className="flex items-center gap-3">
       <Switch id="pub-feed" disabled={disabled} checked={shareToFeed} onCheckedChange={(checked) => change('', checked)} />
-      <Label htmlFor="pub-feed">Mostrar también en el feed</Label>
+      <Label htmlFor="pub-feed" className="font-normal">Mostrar también en el feed</Label>
     </div>}
   </fieldset>;
 }
 
-export function ReelSettings({ thumbSec, setThumbSec, duration, cover, readCover }) {
+export function ReelSettings({ thumbSec, setThumbSec, duration, cover, readCover, hasVideo }) {
   return <div className="grid gap-3 text-sm">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <Label>Portada del reel</Label>
@@ -246,8 +244,8 @@ export function ReelSettings({ thumbSec, setThumbSec, duration, cover, readCover
     {cover ? <div className="flex min-w-0 items-center gap-2">
       <span className="min-w-0 flex-1 truncate">{cover.name}</span>
       <Button size="sm" variant="ghost" onClick={() => readCover(null)}>Usar fotograma</Button>
-    </div> : <div className="flex flex-wrap items-center gap-2">
-      <Label htmlFor="pub-thumb">Fotograma (s)</Label>
+    </div> : !hasVideo ? <p className="text-xs text-muted-foreground">Elige el video para escoger un fotograma, o sube una imagen.</p> : <div className="flex flex-wrap items-center gap-2">
+      <Label htmlFor="pub-thumb" className="font-normal">Fotograma (s)</Label>
       {Number.isFinite(duration) && <input className="min-w-24 flex-1 accent-primary" type="range" aria-label="Recorrer video" min="0" max={Math.max(0, duration - 0.01)} step="0.01" value={thumbSec || 0} onChange={(e) => setThumbSec(e.target.value)} />}
       <Input id="pub-thumb" type="number" min="0" step="0.01" className="w-24" value={thumbSec} placeholder="Auto" onChange={(e) => setThumbSec(e.target.value)} />
       {!duration && <p className="text-xs text-muted-foreground">Si la duración no está disponible, verifica el segundo en el video original.</p>}

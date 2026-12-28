@@ -500,7 +500,7 @@ function Composer({ target, me, info, onCreated, onAction, actionBusy, navigate 
         <PublishSteps step={step} skipAutomation={skipAutomation} go={go} busy={Boolean(busy)} />
         {step === 0 && (
           <fieldset className="grid min-w-0 gap-6" disabled={Boolean(busy)}>
-            <div className="grid gap-2">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <Tabs value={kind} onValueChange={changeKind}>
                 <TabsList aria-label="Qué vas a publicar">
                   {Object.entries(KINDS).map(([key, v]) => <TabsTrigger key={key} value={key}>{v.label}</TabsTrigger>)}
@@ -508,7 +508,6 @@ function Composer({ target, me, info, onCreated, onAction, actionBusy, navigate 
               </Tabs>
               <p className="m-0 text-sm text-muted-foreground">{k.hint}</p>
             </div>
-            {reelAudience}
             {kind === 'story' && (
               <Notice title="Historias sin texto">Por la API de Instagram las historias salen sin texto, stickers, música ni enlaces. Si quieres texto, ponlo en la imagen o el video antes de subirlo.</Notice>
             )}
@@ -538,15 +537,18 @@ function Composer({ target, me, info, onCreated, onAction, actionBusy, navigate 
                       <EmptyTitle>Elige {kind === 'carousel' ? 'las fotos o videos' : kind === 'reel' ? 'el video' : kind === 'image' ? 'la foto' : 'la foto o el video'}</EmptyTitle>
                       <EmptyDescription>O arrástralo aquí.</EmptyDescription>
                     </EmptyHeader>
-                    <EmptyContent>{fileButton}</EmptyContent>
+                    <EmptyContent className="flex-row flex-wrap justify-center gap-2">
+                      {fileButton}
+                      {!linkOpen && <Button variant="ghost" onClick={() => setLinkOpen(true)}>Usar un enlace</Button>}
+                    </EmptyContent>
                   </Empty>
                 )}
-                <div className="flex flex-wrap items-center gap-2">
+                {(items.length > 0 || linkOpen) && <div className="flex flex-wrap items-center gap-2">
                   {items.length > 0 && fileButton}
                   {kind === 'reel' && items[0]?.original && Number.isFinite(duration) && duration >= 3 &&
                     <VideoEditor key={items[0].key} item={items[0]} apply={(file) => { setThumbSec(''); addFiles([file]); }} />}
                   <Button variant="ghost" onClick={() => setLinkOpen((o) => !o)}>{linkOpen ? 'Cerrar enlace' : 'Usar un enlace'}</Button>
-                </div>
+                </div>}
                 {linkOpen && (
                   <div className="flex flex-wrap gap-2">
                     <Input type="text" inputMode="url" className="min-w-0 flex-1" placeholder="https://…/foto.jpg" value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addLink()} aria-label="Enlace al archivo" />
@@ -564,12 +566,7 @@ function Composer({ target, me, info, onCreated, onAction, actionBusy, navigate 
                 )}
               </div>
 
-              <div className="grid min-w-0 gap-5">
-                {kind === 'reel' && <ReelSettings {...{ thumbSec, setThumbSec, duration, cover, readCover }} />}
-                {items.length > 0 && kind !== 'story' && (
-                  <MediaAdjustments items={items} index={index} kind={kind} patch={patch} cover={cover} setCover={setCover} frame={frame}
-                    applyAll={(crop) => setItems((list) => list.map((it) => it.original && it.type === 'image' ? { ...it, crop } : it))} />
-                )}
+              <div className="grid min-w-0 gap-6">
                 {kind !== 'story' && (
                   <div className="grid gap-2">
                     <div className="flex items-center justify-between gap-2">
@@ -582,6 +579,12 @@ function Composer({ target, me, info, onCreated, onAction, actionBusy, navigate 
                   </div>
                 )}
 
+                {reelAudience && <div className="border-t pt-5">{reelAudience}</div>}
+                {kind === 'reel' && <div className="border-t pt-5"><ReelSettings {...{ thumbSec, setThumbSec, duration, cover, readCover }} hasVideo={items.length > 0} /></div>}
+                {items.length > 0 && kind !== 'story' && (
+                  <MediaAdjustments items={items} index={index} kind={kind} patch={patch} cover={cover} setCover={setCover} frame={frame}
+                    applyAll={(crop) => setItems((list) => list.map((it) => it.original && it.type === 'image' ? { ...it, crop } : it))} />
+                )}
                 {kind !== 'story' && <ExtraOptions kind={kind} options={options} setOptions={setOptions} />}
                 <div className="grid gap-3 border-t pt-5">
                   <Label>Cuándo publicar</Label>
@@ -615,7 +618,7 @@ function Composer({ target, me, info, onCreated, onAction, actionBusy, navigate 
         {step === 2 && (
           <>
             {result.campaign && <p className="text-sm font-medium">Campaña · {result.campaign.name}</p>}
-            {reelAudience}
+            {reelAudience && <div className="rounded-xl border p-4">{reelAudience}</div>}
             <PublishReview account={me?.username} kind={kind} label={k.label} items={result.previews} body={result.body} caption={caption}
               shareToFeed={shareToFeed} thumbSec={thumbSec} rule={rule} messages={messages} go={go} busy={Boolean(busy)}
               timing={result.now ? 'Ahora' : `${fmtWhen(result.at, tz)} · ${tz === 'America/Santiago' ? 'Chile' : tz}`} />
