@@ -1,4 +1,4 @@
-// Secciones de la app, agrupadas por objetivo: qué responder, qué crear y qué medir.
+// Secciones de FlashReply. Las rutas siguen perteneciendo a las pantallas.
 // Sin React, para poder probarlo con node --test.
 
 export const SCREENS = {
@@ -23,12 +23,32 @@ export const SCREENS = {
   ajustes: 'Ajustes',
 };
 
+// El primer destino de cada sección se abre desde la barra principal.
 export const GROUPS = [
-  { id: 'responder', label: 'Responder', screens: ['dms', 'historias'] },
-  { id: 'crear', label: 'Crear', screens: ['publicar', 'lanzamientos', 'calendario', 'cobros', 'networking', 'sellos', 'programadas', 'resubir', 'descargas'] },
-  { id: 'promover', label: 'Anuncios', screens: ['promocionar', 'anuncios'] },
-  { id: 'medir', label: 'Medir', screens: ['cuenta', 'publicaciones', 'comparar', 'fans'] },
+  { id: 'contenido', label: 'Contenido', screens: ['publicar', 'programadas'] },
+  { id: 'lanzamientos', label: 'Lanzamientos', screens: ['lanzamientos', 'descargas'] },
+  { id: 'agenda', label: 'Agenda', screens: ['calendario', 'cobros'] },
+  { id: 'contactos', label: 'Contactos', screens: ['networking', 'sellos', 'fans'] },
+  { id: 'automatizaciones', label: 'Automatizaciones', screens: ['dms', 'historias', 'resubir'] },
+  { id: 'anuncios', label: 'Anuncios', screens: ['anuncios', 'promocionar'] },
+  { id: 'estadisticas', label: 'Estadísticas', screens: ['cuenta', 'publicaciones', 'comparar'] },
 ];
+
+export const PRIMARY = [{ id: 'inicio', label: SCREENS.inicio, screens: ['inicio'] }, ...GROUPS];
+export const MOBILE = ['inicio', 'agenda', 'nueva', 'contenido', 'mas'];
+export const MORE = GROUPS.filter((group) => !MOBILE.includes(group.id));
+
+const shortNames = {
+  publicar: 'Publicar y borradores', programadas: 'Programadas e historial',
+  lanzamientos: 'Sala de lanzamiento', descargas: 'Descargas', sellos: 'Sellos',
+  dms: 'Comentarios y DMs', resubir: 'Resubir reels', comparar: 'Comparar',
+};
+export const tabLabel = (screen) => shortNames[screen] || SCREENS[screen];
+
+const previousGroups = {
+  crear: ['publicar', 'lanzamientos', 'calendario', 'cobros', 'networking', 'sellos', 'programadas', 'resubir', 'descargas'],
+  responder: ['dms', 'historias'], promover: ['promocionar', 'anuncios'], medir: ['cuenta', 'publicaciones', 'comparar', 'fans'],
+};
 
 export const DEFAULT_SCREEN = 'inicio';
 
@@ -47,7 +67,7 @@ export function routeFromLocation({ pathname = '/', search = '', hash = '' }) {
   const [fragment, ...queryParts] = hash.slice(1).split('?');
   const query = queryParts.join('?');
   const legacy = fragment.replace(/^\//, '').split('/');
-  if (GROUPS.some((g) => g.id === legacy[0] && g.screens.includes(legacy[1]))) legacy.shift();
+  if (Object.hasOwn(previousGroups, legacy[0]) && previousGroups[legacy[0]].includes(legacy[1])) legacy.shift();
   const fromHash = hash.startsWith('#/') || Object.hasOwn(SCREENS, legacy[0]);
   const [name, id] = fromHash ? legacy : pathname.slice(1).split('/');
   const screen = Object.hasOwn(SCREENS, name) ? name : DEFAULT_SCREEN;
@@ -77,17 +97,3 @@ export function linkTo(screen, go) {
     },
   };
 }
-
-// Grupos del menú lateral que cerraste. Se guardan en el navegador; el de la pantalla actual siempre se ve abierto.
-export function parseClosedGroups(raw) {
-  try {
-    const list = JSON.parse(raw || '[]');
-    return Array.isArray(list) ? list.filter((id) => GROUPS.some((g) => g.id === id)) : [];
-  } catch {
-    return [];
-  }
-}
-
-export const toggleGroup = (closed, id) => (closed.includes(id) ? closed.filter((x) => x !== id) : [...closed, id]);
-
-export const isGroupOpen = (closed, id, screen) => groupOf(screen)?.id === id || !closed.includes(id);

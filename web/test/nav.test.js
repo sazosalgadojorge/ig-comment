@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SCREENS, GROUPS, groupOf, routeFromLocation, pathFor, linkTo } from '../src/nav.js';
+import { SCREENS, GROUPS, PRIMARY, MOBILE, MORE, groupOf, routeFromLocation, pathFor, linkTo } from '../src/nav.js';
 
 test('cada pantalla está en un solo grupo, salvo Inicio y Ajustes', () => {
   const grouped = GROUPS.flatMap((g) => g.screens);
   assert.equal(new Set(grouped).size, grouped.length);
   for (const id of grouped) assert.ok(SCREENS[id], id);
   assert.deepEqual(Object.keys(SCREENS).filter((id) => !grouped.includes(id)), ['inicio', 'ajustes']);
-  assert.equal(groupOf('fans').id, 'medir');
+  assert.equal(groupOf('fans').id, 'contactos');
   assert.equal(groupOf('inicio'), null);
 });
 
@@ -56,14 +56,20 @@ test('un enlace interno permite abrir otra pestaña y evita recargar al navegar 
   assert.deepEqual(calls, ['handled', 'fans']);
 });
 
-test('grupos plegables: se guardan, se ignora lo inválido y el de la pantalla actual queda abierto', async () => {
-  const { parseClosedGroups, toggleGroup, isGroupOpen } = await import('../src/nav.js');
-  assert.deepEqual(parseClosedGroups('["crear","otro"]'), ['crear']);
-  assert.deepEqual(parseClosedGroups('no es json'), []);
-  assert.deepEqual(parseClosedGroups(null), []);
-  assert.deepEqual(toggleGroup(['crear'], 'crear'), []);
-  assert.deepEqual(toggleGroup([], 'medir'), ['medir']);
-  assert.equal(isGroupOpen(['crear'], 'crear', 'inicio'), false);
-  assert.equal(isGroupOpen(['crear'], 'crear', 'publicar'), true);
-  assert.equal(isGroupOpen([], 'medir', 'inicio'), true);
+test('ocho accesos principales y cinco botones móviles dan acceso a las mismas pantallas', () => {
+  assert.deepEqual(PRIMARY.map((g) => g.label), ['Inicio', 'Contenido', 'Lanzamientos', 'Agenda', 'Contactos', 'Automatizaciones', 'Anuncios', 'Estadísticas']);
+  assert.deepEqual(MOBILE, ['inicio', 'agenda', 'nueva', 'contenido', 'mas']);
+  const direct = PRIMARY.filter((g) => MOBILE.includes(g.id));
+  assert.deepEqual([...direct, ...MORE].flatMap((g) => g.screens).sort(), Object.keys(SCREENS).filter((id) => id !== 'ajustes').sort());
+  assert.ok(GROUPS.every((g) => g.screens.length <= 3));
+  assert.deepEqual(groupOf('cobros').screens, ['calendario', 'cobros']);
+  assert.deepEqual(groupOf('programadas').screens, ['publicar', 'programadas']);
+});
+
+test('los enlaces guardados de los cuatro grupos anteriores abren las vistas nuevas', () => {
+  for (const previous of ['crear/cobros', 'medir/fans', 'responder/historias', 'promover/anuncios', 'crear/lanzamientos/id-1']) {
+    assert.deepEqual(route('/#/' + previous), route(previous.slice(previous.indexOf('/'))));
+  }
+  assert.equal(route('/#/lanzamientos/descargas').target.id, 'descargas');
+  assert.equal(route('/#/constructor/fans').screen, 'inicio');
 });

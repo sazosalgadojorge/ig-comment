@@ -1,72 +1,83 @@
-import { useEffect, useRef, useState } from 'react';
 import {
-  House, AudioLines, MessageCircle, MessagesSquare, Aperture, SquarePlus, Send, CalendarClock, CalendarDays, Repeat, Download,
-  ChartColumn, TrendingUp, LayoutList, Users, Heart, Settings, ChevronRight, ContactRound, Disc3, Megaphone, Rocket, ChartNoAxesCombined, Wallet,
+  House, AudioLines, MessagesSquare, Aperture, Send, CalendarClock, CalendarDays, Repeat, Download,
+  ChartColumn, TrendingUp, LayoutList, Users, Heart, Settings, ContactRound, Disc3, Megaphone, Rocket,
+  ChartNoAxesCombined, Wallet, Clapperboard, Zap, Plus, Ellipsis, CircleUserRound,
 } from 'lucide-react';
-import { SCREENS, GROUPS, groupOf, linkTo, parseClosedGroups, toggleGroup, isGroupOpen } from './nav.js';
+import { SCREENS, PRIMARY, MOBILE, MORE, groupOf, linkTo, tabLabel } from './nav.js';
 import { AUTHOR } from './Brand.jsx';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import { Sheet, SheetTrigger, SheetContent, SheetTitle, SheetHeader, SheetDescription } from '@/components/ui/sheet';
 import {
-  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader,
-  SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarRail, useSidebar,
+  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarHeader,
+  SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarRail, useSidebar,
 } from '@/components/ui/sidebar';
 
 export const ICONS = {
-  lanzamientos: AudioLines, calendario: CalendarDays, cobros: Wallet,
-  networking: ContactRound,
-  sellos: Disc3,
-  inicio: House, responder: MessageCircle, crear: SquarePlus, medir: ChartColumn, ajustes: Settings,
-  dms: MessagesSquare, historias: Aperture, publicar: Send, programadas: CalendarClock, resubir: Repeat, descargas: Download,
+  inicio: House, lanzamientos: AudioLines, calendario: CalendarDays, cobros: Wallet,
+  networking: ContactRound, sellos: Disc3, ajustes: Settings, dms: MessagesSquare, historias: Aperture,
+  publicar: Send, programadas: CalendarClock, resubir: Repeat, descargas: Download,
   cuenta: TrendingUp, publicaciones: LayoutList, comparar: Users, fans: Heart,
-  promover: Megaphone, promocionar: Rocket, anuncios: ChartNoAxesCombined,
+  promocionar: Rocket, anuncios: ChartNoAxesCombined,
 };
 
-const CLOSED_KEY = 'nav-closed-groups';
-function loadClosed() {
-  try { return parseClosedGroups(localStorage.getItem(CLOSED_KEY)); } catch { return []; }
+const sectionIcons = {
+  inicio: House, contenido: Clapperboard, lanzamientos: Disc3, agenda: CalendarDays, contactos: Users,
+  automatizaciones: Zap, anuncios: Megaphone, estadisticas: ChartColumn,
+};
+
+const shortcuts = [
+  ['publicar', 'Nueva publicación'], ['lanzamientos', 'Nuevo lanzamiento'], ['calendario', 'Nuevo evento'],
+  ['cobros', 'Nuevo cobro'], ['networking', 'Nuevo contacto'], ['sellos', 'Nuevo sello'],
+  ['descargas', 'Nueva página de descarga'], ['dms', 'Configurar respuestas'],
+];
+
+export function QuickActions({ jump, busy, mobile = false }) {
+  return <DropdownMenu>
+    <DropdownMenuTrigger asChild>
+      <Button variant={mobile ? 'default' : 'outline'} size={mobile ? 'icon' : 'icon-sm'}
+        aria-label="Acciones rápidas" title="Acciones rápidas"
+        className={mobile ? 'size-11 justify-self-center rounded-full shadow-sm [&_svg]:size-6' : 'hidden md:inline-flex'}>
+        <Plus />
+      </Button>
+    </DropdownMenuTrigger>
+    <DropdownMenuContent side={mobile ? 'top' : 'bottom'} align={mobile ? 'center' : 'end'} sideOffset={10}
+      collisionPadding={10} className="w-64 rounded-xl p-1.5">
+      {shortcuts.map(([screen, title]) => {
+        const Icon = ICONS[screen];
+        return <DropdownMenuItem key={screen} className="min-h-11 gap-3 rounded-md" disabled={screen === 'dms' && busy}
+          onSelect={() => jump(screen === 'cobros' ? { screen: 'calendario', target: { create: true, fee: true } } : { screen, target: { create: true } })}>
+          <Icon />{title}
+        </DropdownMenuItem>;
+      })}
+    </DropdownMenuContent>
+  </DropdownMenu>;
 }
 
-function Item({ id, screen, go, badge }) {
-  const Icon = ICONS[id];
-  return (
-    <SidebarMenuItem>
-      <SidebarMenuButton asChild isActive={screen === id} tooltip={SCREENS[id]} aria-current={screen === id ? 'page' : undefined}>
-        <a {...linkTo(id, go)}>
-          <Icon />
-          <span>{SCREENS[id]}</span>
-        </a>
-      </SidebarMenuButton>
-      {badge ? <SidebarMenuBadge>{badge}</SidebarMenuBadge> : null}
-    </SidebarMenuItem>
-  );
+function Profile({ username }) {
+  return <>
+    <CircleUserRound aria-hidden className="size-5 shrink-0" />
+    <span className="grid min-w-0 flex-1 text-left">
+      <span className="truncate text-sm font-medium">{username ? '@' + username : 'Mi perfil'}</span>
+      <span className="text-xs text-muted-foreground">Perfil y ajustes</span>
+    </span>
+    <Settings aria-hidden className="size-4 text-muted-foreground" />
+  </>;
 }
 
-// Barra lateral (computador, con el componente Sidebar de shadcn/ui). Se achica a íconos con el botón de arriba,
-// con el borde o con Ctrl/⌘+B. Cada grupo se pliega; el de la pantalla actual siempre queda abierto.
-export function AppSidebar({ screen, go, badges = {} }) {
-  const { state } = useSidebar();
-  const icons = state === 'collapsed';
-  const [closed, setClosed] = useState(loadClosed);
-  const current = groupOf(screen);
-
-  function onOpenChange(g) {
-    if (current?.id === g.id) return; // el grupo de la pantalla actual queda abierto
-    setClosed((c) => {
-      const next = toggleGroup(c, g.id);
-      try { localStorage.setItem(CLOSED_KEY, JSON.stringify(next)); } catch {}
-      return next;
-    });
-  }
-
+// Una fila por área. Las vistas de la sección actual se muestran sobre el contenido.
+export function AppSidebar({ screen, go, username }) {
+  const { state, isMobile } = useSidebar();
+  if (isMobile) return null;
+  const compact = state === 'collapsed';
   return (
-    <Sidebar collapsible="icon" aria-label="Secciones">
+    <Sidebar collapsible="icon" aria-label="Menú principal">
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild tooltip="FlashReply">
-              <a {...linkTo('inicio', go)}>
+              <a {...linkTo('inicio', go)} aria-label="FlashReply · Inicio">
                 <img src="/icon.svg" alt="" className="size-8 shrink-0" />
                 <span className="grid leading-tight">
                   <strong className="font-semibold">FlashReply</strong>
@@ -77,108 +88,108 @@ export function AppSidebar({ screen, go, badges = {} }) {
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
-
       <SidebarContent>
         <SidebarGroup>
-          <SidebarMenu><Item id="inicio" screen={screen} go={go} /></SidebarMenu>
+          <SidebarMenu className="gap-1.5">
+            {PRIMARY.map(({ id, label, screens }) => {
+              const Icon = sectionIcons[id];
+              const active = screens.includes(screen);
+              return <SidebarMenuItem key={id}>
+                <SidebarMenuButton asChild isActive={active} tooltip={label} className="h-10 gap-3 px-3 font-medium">
+                  <a {...linkTo(screens[0], go)} aria-label={label} aria-current={active ? 'location' : undefined}>
+                    <Icon /><span>{label}</span>
+                  </a>
+                </SidebarMenuButton>
+              </SidebarMenuItem>;
+            })}
+          </SidebarMenu>
         </SidebarGroup>
-        {GROUPS.map((g) => {
-          const GroupIcon = ICONS[g.id];
-          const open = icons || isGroupOpen(closed, g.id, screen);
-          return (
-            <Collapsible key={g.id} open={open} onOpenChange={() => onOpenChange(g)} className="group/collapsible">
-              <SidebarGroup>
-                <SidebarGroupLabel asChild>
-                  <CollapsibleTrigger
-                    className={cn('w-full text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground', current?.id === g.id && 'text-sidebar-accent-foreground')}
-                    title={current?.id === g.id ? `${g.label}: estás en esta sección` : undefined}
-                  >
-                    <GroupIcon className="mr-2" />
-                    {g.label}
-                    <ChevronRight className="ml-auto transition-transform motion-reduce:transition-none group-data-[state=open]/collapsible:rotate-90" />
-                  </CollapsibleTrigger>
-                </SidebarGroupLabel>
-                <CollapsibleContent>
-                  <SidebarGroupContent>
-                    <SidebarMenu>
-                      {g.screens.map((id) => <Item key={id} id={id} screen={screen} go={go} badge={badges[id]} />)}
-                    </SidebarMenu>
-                  </SidebarGroupContent>
-                </CollapsibleContent>
-              </SidebarGroup>
-            </Collapsible>
-          );
-        })}
       </SidebarContent>
-
-      <SidebarFooter>
-        <SidebarMenu><Item id="ajustes" screen={screen} go={go} /></SidebarMenu>
+      <SidebarFooter className="border-t">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild size="lg" isActive={screen === 'ajustes'} tooltip="Perfil y ajustes">
+              <a {...linkTo('ajustes', go)} className="justify-center" aria-label="Perfil y ajustes" aria-current={screen === 'ajustes' ? 'page' : undefined}>
+                {compact ? <CircleUserRound /> : <Profile username={username} />}
+              </a>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>
   );
 }
 
-// Celular: barra fija abajo con las cuatro secciones y Ajustes (la barra lateral no se muestra).
-export function BottomNav({ screen, go }) {
-  const group = groupOf(screen);
-  const items = [
-    { id: 'inicio', label: 'Inicio', on: screen === 'inicio', to: 'inicio' },
-    ...GROUPS.map((g) => ({ id: g.id, label: g.label, on: group?.id === g.id, to: g.screens[0] })),
-    { id: 'ajustes', label: 'Ajustes', on: screen === 'ajustes', to: 'ajustes' },
-  ];
+function MoreMenu({ screen, go, username, open, setOpen, children }) {
+  function navigate(id) {
+    setOpen(false);
+    go(id);
+  }
+  return <Sheet open={open} onOpenChange={setOpen}>
+    <SheetTrigger asChild>{children}</SheetTrigger>
+    <SheetContent side="bottom" className="mx-auto max-h-[92dvh]! max-w-xl gap-4 overflow-y-auto rounded-t-2xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+      <SheetHeader className="p-0">
+        <SheetTitle>Más secciones</SheetTitle>
+        <SheetDescription className="sr-only">Abre una sección de FlashReply o los ajustes de tu perfil.</SheetDescription>
+      </SheetHeader>
+      <nav aria-label="Más secciones" className="grid gap-4">
+        {MORE.map(({ id, label, screens }) => (
+          <section className="grid gap-1.5" key={id}>
+            <h3 className="text-xs font-medium text-muted-foreground">{label}</h3>
+            <div className={cn('grid gap-1.5', screens.length === 3 ? 'grid-cols-3' : 'grid-cols-2')}>
+              {screens.map((key) => {
+                const Icon = ICONS[key];
+                return <a key={key} {...linkTo(key, navigate)} aria-current={key === screen ? 'page' : undefined}
+                  className="flex min-h-16 min-w-0 flex-col items-center justify-center gap-1.5 rounded-lg bg-muted/60 px-1 py-2 text-center text-xs font-medium text-balance wrap-anywhere hover:bg-muted aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-accent-foreground">
+                  <Icon className="size-[1.125rem] shrink-0" /><span>{tabLabel(key)}</span>
+                </a>;
+              })}
+            </div>
+          </section>
+        ))}
+      </nav>
+      <a {...linkTo('ajustes', navigate)} className="flex items-center gap-3 border-t pt-3" aria-current={screen === 'ajustes' ? 'page' : undefined}>
+        <Profile username={username} />
+      </a>
+    </SheetContent>
+  </Sheet>;
+}
+
+export function BottomNav({ screen, go, jump, busy, username }) {
+  const { isMobile, openMobile, setOpenMobile } = useSidebar();
+  if (!isMobile) return null;
+  const active = PRIMARY.find((g) => g.screens.includes(screen))?.id;
+  const itemClass = 'flex h-13 min-w-0 flex-col items-center justify-center gap-1 rounded-lg text-xs font-medium text-muted-foreground aria-[current=location]:text-primary';
   return (
-    <nav
-      aria-label="Secciones"
-      className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t bg-card px-1 pt-1 pb-[calc(0.25rem+env(safe-area-inset-bottom))] md:hidden"
-    >
-      {items.map((i) => {
-        const Icon = ICONS[i.id];
-        return (
-          <Button
-            key={i.id}
-            variant="ghost"
-            onClick={() => go(i.to)}
-            aria-current={i.on ? 'page' : undefined}
-            className={cn('h-13 flex-col gap-0.5 px-0 text-xs font-medium text-muted-foreground', i.on && 'bg-accent text-accent-foreground')}
-          >
-            <Icon className="size-5" />
-            {i.label}
-          </Button>
-        );
+    <nav aria-label="Secciones" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 items-center border-t bg-card px-1 pt-1 pb-[calc(0.25rem+env(safe-area-inset-bottom))] md:hidden">
+      {MOBILE.map((id) => {
+        if (id === 'nueva') return <QuickActions key={id} jump={jump} busy={busy} mobile />;
+        if (id === 'mas') return <MoreMenu key={id} screen={screen} go={go} username={username} open={openMobile} setOpen={setOpenMobile}>
+          <button type="button" aria-current={!MOBILE.includes(active) ? 'location' : undefined} className={itemClass}>
+            <Ellipsis className="size-5" />Más
+          </button>
+        </MoreMenu>;
+        const { label, screens } = PRIMARY.find((g) => g.id === id);
+        const Icon = sectionIcons[id];
+        return <a key={id} {...linkTo(screens[0], go)} aria-current={active === id ? 'location' : undefined} className={itemClass}>
+          <Icon className="size-5" />{label}
+        </a>;
       })}
     </nav>
   );
 }
 
-// Celular: las partes de la sección actual como botones arriba (en el computador están en la barra lateral).
 export function SubNav({ screen, go }) {
-  const nav = useRef(null);
-  useEffect(() => {
-    const el = nav.current;
-    const active = el?.querySelector('[aria-current="page"]');
-    if (!active || !el.clientWidth) return;
-    const x = active.getBoundingClientRect().left - el.getBoundingClientRect().left;
-    if (x < 0 || x + active.offsetWidth > el.clientWidth) {
-      el.scrollLeft += x - (el.clientWidth - active.offsetWidth) / 2;
-    }
-  }, [screen]);
   const group = groupOf(screen);
   if (!group) return null;
-  return (
-    <nav ref={nav} aria-label={group.label} className="workspace-subnav -mx-4 mt-1 mb-2 flex gap-1.5 overflow-x-auto px-4 pb-2 md:hidden">
-      {group.screens.map((id) => (
-        <Button
-          key={id}
-          size="sm"
-          variant={screen === id ? 'secondary' : 'ghost'}
-          onClick={() => go(id)}
-          aria-current={screen === id ? 'page' : undefined}
-          className="shrink-0"
-        >
-          {SCREENS[id]}
-        </Button>
-      ))}
-    </nav>
-  );
+  return <nav aria-label={group.label} className="workspace-subnav mb-4 flex rounded-xl bg-muted/60 p-1 md:w-fit md:max-w-full md:gap-1">
+    {group.screens.map((id) => (
+      <a key={id} {...linkTo(id, go)} aria-current={screen === id ? 'page' : undefined}
+        className={cn('flex min-h-10 min-w-0 flex-1 items-center justify-center rounded-lg px-1 text-center text-xs font-medium text-balance hover:text-foreground sm:px-4 sm:text-sm md:flex-auto',
+          screen === id ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground')}>
+        {tabLabel(id)}
+      </a>
+    ))}
+  </nav>;
 }

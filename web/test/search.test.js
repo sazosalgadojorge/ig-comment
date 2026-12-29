@@ -29,3 +29,13 @@ test('un reel repetido conserva el destino y la información más reciente', () 
   assert.equal(found[0].title, 'Estreno');
   assert.equal(found[0].target.media, post);
 });
+
+test('buscar por el nombre del menú encuentra las pantallas que contiene', () => {
+  const sections = ['publicar', 'programadas', 'calendario', 'cobros', 'fans'].map((screen) => ({ screen, title: screen }));
+  const index = searchIndex(sections, {}, [], []);
+  const find = (query) => searchMatches(index, query).map((item) => item.screen);
+  assert.deepEqual(find('agenda'), ['calendario', 'cobros']);
+  assert.deepEqual(find('contactos'), ['fans']);
+  assert.deepEqual(find('contenido historial'), ['programadas']);
+  assert.deepEqual(find('borradores'), ['publicar']);
+});

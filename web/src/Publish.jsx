@@ -393,17 +393,22 @@ function Composer({ target, me, info, onCreated, onAction, actionBusy, navigate 
     go(0);
   }
 
+  async function verify(body) {
+    setBusy('Revisando…');
+    const r = await api.publishCheck(body);
+    if (body.kind === 'reel' && !matchesReelAudience(body, r.post)) throw new Error('El servidor no confirmó la audiencia elegida. Revisa el reel antes de publicar.');
+    if (body.coverFile && r.post.coverFile !== body.coverFile) throw new Error('El servidor no confirmó la portada.');
+    if (body.automation && !r.post.automation) throw new Error('El servidor todavía no admite el envío al publicar. Actualízalo o desactiva la automatización.');
+    return r;
+  }
+
   async function check(prepared) {
     setBusy('Revisando…');
     setError('');
     if (!prepared) setResult(null);
     try {
       const { body, previews } = prepared || await prepare();
-      setBusy('Revisando…');
-      const r = await api.publishCheck(body);
-      if (body.kind === 'reel' && !matchesReelAudience(body, r.post)) throw new Error('El servidor no confirmó la audiencia elegida. Revisa el reel antes de publicar.');
-      if (body.coverFile && r.post.coverFile !== body.coverFile) throw new Error('El servidor no confirmó la portada.');
-      if (body.automation && !r.post.automation) throw new Error('El servidor todavía no admite el envío al publicar. Actualízalo o desactiva la automatización.');
+      const r = await verify(body);
       if (!prepared) go(2);
       setResult({ kind: 'check', body, campaign: r.post.campaign, previews, warning: r.automationWarning, limit: r.limit, at: r.post.scheduledAt, now: r.post.now });
     } catch (e) {
@@ -418,23 +423,33 @@ function Composer({ target, me, info, onCreated, onAction, actionBusy, navigate 
   const trialAction = when === 'now' ? 'Publicar reel de prueba' : 'Programar reel de prueba';
 
   async function submit() {
-    if (busy || submitting.current || result.checkingAudience) return;
+    const direct = step === 0 && trial;
+    if (busy || submitting.current || (!direct && (result?.kind !== 'check' || result.checkingAudience))) return;
     const target = me?.username ? `@${me.username}` : 'tu cuenta';
-    const live = result.body.automation && !rule.dryRun;
+    const automation = !direct && result.body.automation;
+    const live = automation && !rule.dryRun;
+    const timing = when === 'now' ? 'ahora' : direct ? at.replace('T', ' a las ') + ' (' + tz + ')' : fmtWhen(result.at, tz);
     if ((when === 'now' || live || trial) && !(await confirm({
       title: trial ? '¿Confirmar reel de prueba?' : when === 'now' ? '¿Publicar ahora?' : '¿Programar con envío real?',
-      description: `Se publicará en ${target} ${when === 'now' ? 'ahora' : fmtWhen(result.at, tz)}. ${trial
+      description: `Se publicará en ${target} ${timing}. ${trial
         ? 'Es una publicación real que no va directamente al feed. ' + (graduation === 'MANUAL'
           ? 'Tú decides en Instagram si la compartes con tus seguidores.'
           : 'Instagram podrá compartirla con tus seguidores según su rendimiento.')
-        : kind === 'reel' ? (shareToFeed ? 'Se compartirá también en el feed.' : 'Se publicará solo en Reels.') : ''}${live ? ' Se responderá automáticamente a los comentarios que coincidan.' : result.body.automation ? ' Las respuestas solo se simularán.' : ''}`,
+        : kind === 'reel' ? (shareToFeed ? 'Se compartirá también en el feed.' : 'Se publicará solo en Reels.') : ''}${live ? ' Se responderá automáticamente a los comentarios que coincidan.' : automation ? ' Las respuestas solo se simularán.' : ''}`,
       confirmLabel: trial ? trialAction : when === 'now' ? 'Publicar' : 'Programar',
     }))) return;
     setBusy('submit');
     setError('');
     try {
+      // La vía directa conserva las mismas validaciones sin cambiar de pantalla.
+      const body = direct ? (await prepare()).body : result.body;
+      if (direct) {
+        await verify(body);
+        if (!mounted.current) return;
+        setBusy('submit');
+      }
       submitting.current = true;
-      const r = await api.publishCreate(result.body);
+      const r = await api.publishCreate(body);
       generated.current = [];
       // Los archivos ya pertenecen a la publicación: no se borran al limpiar el formulario.
       reset();
@@ -443,6 +458,7 @@ function Composer({ target, me, info, onCreated, onAction, actionBusy, navigate 
     } catch (e) {
       setError(e.message);
     } finally {
+      if (direct) discard(generated.current);
       submitting.current = false;
       setBusy('');
     }
@@ -634,7 +650,12 @@ function Composer({ target, me, info, onCreated, onAction, actionBusy, navigate 
       <CardFooter className="flex-wrap justify-end gap-2 border-t pt-4">
         {step > 0 && <Button variant="ghost" className="mr-auto" disabled={Boolean(busy)} onClick={() => go(skipAutomation ? 0 : step - 1)}><ArrowLeft />Atrás</Button>}
         {uploading && <span className="text-sm text-muted-foreground">Espera a que terminen de subir los archivos.</span>}
-        {step === 0 && !skipAutomation ? (
+        {step === 0 && trial ? <>
+          <Button variant="outline" onClick={() => check()} disabled={!ready || Boolean(busy) || (when === 'later' && !at)}>Revisar sin publicar</Button>
+          <Button onClick={submit} disabled={!ready || Boolean(busy) || (when === 'later' && !at)}>
+            {busy === 'submit' ? 'Guardando…' : busy || trialAction}
+          </Button>
+        </> : step === 0 && !skipAutomation ? (
           <Button onClick={() => go(1)} disabled={!ready || Boolean(busy) || (when === 'later' && !at)}>Continuar <ArrowRight /></Button>
         ) : step < 2 ? (
           <Button onClick={() => check()} disabled={!ready || Boolean(busy) || (when === 'later' && !at) || (!skipAutomation && rule.enabled && Boolean(messages.error))}>

@@ -1,4 +1,4 @@
-import { SCREENS } from './nav.js';
+import { SCREENS, groupOf, tabLabel } from './nav.js';
 
 const normalize = (text) => text.trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/^@/, '').replace(/\s+/g, ' ');
 
@@ -21,7 +21,8 @@ export function searchIndex(search, reels, media, posts) {
   return [...search, ...publications].map((item) => ({
     item,
     title: normalize(item.title || ''),
-    text: normalize([SCREENS[item.screen], item.title, item.detail].join(' ')),
+    text: normalize([SCREENS[item.screen], item.title, item.detail,
+      !item.target ? groupOf(item.screen)?.label : '', !item.target ? tabLabel(item.screen) : ''].join(' ')),
   }));
 }
 

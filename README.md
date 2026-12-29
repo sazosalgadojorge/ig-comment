@@ -9,7 +9,7 @@ App local para enviar **una respuesta privada (DM) con un enlace** a quienes com
 
 ## Trabajo diario
 
-- El botón **+** abre las acciones rápidas desde cualquier vista. Puedes crear una publicación, un evento, un contacto, un sello o una página de descarga, o configurar un reel.
+- El botón **+** abre las acciones rápidas desde cualquier vista. Puedes crear una publicación, un lanzamiento, un evento, un cobro, un contacto, un sello o una página de descarga, o configurar respuestas.
 - Usa **⌘ K** o **Ctrl K** para encontrar secciones, contactos, sellos, eventos, publicaciones y descargas. El buscador guarda las seis últimas búsquedas en este navegador. Elige **Borrar historial** para quitarlas. Al final de los resultados puedes consultar más publicaciones de Instagram.
 - **Mi día** usa la zona del calendario. La campana se actualiza dentro de la aplicación cada minuto y al volver a la ventana. Al abrirla se marcan como leídos los avisos presentes. Muestra hasta 20 avisos y prioriza los pendientes vigentes, incluidos seguimientos vencidos. Los avisos históricos dejan de aparecer tras 30 días. No se envían correos ni notificaciones externas.
 - Arrastra una cita individual a otro día en la cuadrícula. Las series se editan completas. Una serie mensual omite los meses sin ese día. Las publicaciones se mueven desde **Programadas**. Duplicar una de Instagram crea una copia sin activar respuestas. Para TikTok hay que confirmar la privacidad en un nuevo envío.
@@ -18,13 +18,22 @@ App local para enviar **una respuesta privada (DM) con un enlace** a quienes com
 
 ## Cómo está ordenada la app
 
-Una barra lateral (abajo en el celular) agrupa todo por objetivo. La pantalla va en la dirección (`/publicar`), así puedes recargar, volver atrás o compartir un enlace directo. Los marcadores anteriores como `/#/publicar` se convierten a `/publicar` al abrirlos.
+En el computador, el menú lateral tiene ocho entradas. Al elegir una, las pestañas de arriba muestran las vistas relacionadas. Con **⌘ B** o **Ctrl B** puedes reducir la barra a íconos. El perfil está al pie del menú y da acceso a Ajustes.
 
-- **Inicio**: arriba, seguidores nuevos, alcance y visitas al perfil de los últimos 7 días (de `GET /api/account-insights?days=7`; cada número lleva a Medir › Tu cuenta). Debajo, qué responder (automáticos activos y avisos de historias), qué se publica (programadas y resubida diaria) y un dato de métricas.
-- **Responder**: Comentarios y DMs (los reels y su envío), Historias (respuestas automáticas).
-- **Crear** incluye Publicar, Sala de lanzamiento, Calendario, Networking, Sellos discográficos, Programadas (con el historial), Resubir reels y Páginas de descarga.
-- **Medir**: Tu cuenta, Publicaciones (lo que sumaron las resubidas y las métricas de historias), Comparar cuentas, Fans.
-- **Ajustes**: conexión con Meta (avisos de mensajes), registro de envíos (exportar, respaldo, importar) y salir.
+En el celular, la barra inferior contiene **Inicio**, **Agenda**, **+**, **Contenido** y **Más**. Pulsa **+** para abrir las acciones rápidas o **Más** para ir a las demás secciones y a **Perfil y ajustes**.
+
+| Sección | Qué encuentras |
+| --- | --- |
+| Inicio | Mi día, próximas publicaciones, actividad, automatizaciones y resumen de Instagram. |
+| Contenido | Publicar, borradores, publicaciones programadas e historial. |
+| Lanzamientos | Sala de lanzamiento y páginas de descarga. |
+| Agenda | Calendario y cobros. |
+| Contactos | Networking, sellos discográficos y fans. |
+| Automatizaciones | Comentarios y DMs, respuestas a historias y resubidas de reels. |
+| Anuncios | Mis anuncios y Promocionar. |
+| Estadísticas | Tu cuenta, publicaciones, métricas de historias y comparación de cuentas. |
+
+Cada pantalla conserva su dirección, por ejemplo `/publicar`. Los marcadores anteriores, como `/#/crear/publicar`, siguen funcionando.
 
 ### Interfaz: Tailwind y shadcn/ui
 
@@ -61,7 +70,7 @@ Según la documentación de Meta (Private Replies):
 
 ## Resubir como reel de prueba
 
-Crear › Resubir reels. Vuelve a subir un reel tuyo como **reel de prueba** (`trial_params` de la API de publicación): Instagram lo muestra primero solo a quienes **no te siguen**, así tus seguidores no ven contenido repetido.
+Automatizaciones › Resubir reels. Vuelve a subir un reel tuyo como **reel de prueba** (`trial_params` de la API de publicación): Instagram lo muestra primero solo a quienes **no te siguen**, así tus seguidores no ven contenido repetido.
 
 - **¿Cuándo lo ven tus seguidores?** `MANUAL` (por defecto): lo decides tú en la app de Instagram. `SS_PERFORMANCE`: Instagram lo comparte solo si rinde bien. Meta no ofrece por API pasar un reel de prueba a seguidores.
 - **Reglas para no perjudicar la cuenta** (las aplica el servidor; se cambian con variables `REPOST_*`, ver `.env.example`):
@@ -87,7 +96,7 @@ En la misma pantalla. Armas una **cola** de reels y una lista de **ganchos** (pr
 
 ## Descargas y fans
 
-Crear › Páginas de descarga (y Medir › Fans). Reemplaza a Hypeddit con páginas propias para regalar remixes.
+Lanzamientos › Descargas (y Contactos › Fans). Reemplaza a Hypeddit con páginas propias para regalar remixes.
 
 - **Página de descarga** (`/<código>`, pública, sin contraseña). La carátula, el título y el reproductor de SoundCloud se mantienen visibles durante el recorrido. Cada página muestra solo los pasos que el artista activó. El fan puede dejar sus datos, abrir SoundCloud y luego descargar el archivo. Sin JavaScript se muestra todo en una sola vista.
 - **Apoyo en SoundCloud**. Comentar, dar like, repostear y seguir son opcionales. «Abierto» indica que el fan tocó el enlace. FlashReply no comprueba qué hizo después en SoundCloud.
@@ -113,7 +122,7 @@ Crear › Páginas de descarga (y Medir › Fans). Reemplaza a Hypeddit con pág
 - Queda en `data/gates.json` y `data/fans.json` (en Railway, dentro del volumen de `DATA_DIR`). Los enlaces usan un código estable de 12 caracteres que se conserva al editar el título. Las direcciones anteriores con `/d/<nombre>` siguen funcionando y comparten estadísticas. Para elegir el dominio de descarga, configura `GATE_PUBLIC_URL` con el origen HTTPS. Si está vacío, se usa `PUBLIC_URL` o el origen de la petición.
 ## Métricas de la cuenta
 
-Medir › **Tu cuenta** (solo lee, nada se publica). Para los últimos 7, 14 o 28 días muestra:
+Estadísticas › **Tu cuenta** (solo lee, nada se publica). Para los últimos 7, 14 o 28 días muestra:
 
 - **Alcance y vistas de quienes no te siguen**: qué parte de tu alcance (`reach`, desglose `follow_type`) y de tus vistas (`views`, desglose `follow_type`) viene de cuentas que no te siguen.
 - **Seguidores en el período**: cuántos te siguieron y cuántos dejaron de seguirte (`follows_and_unfollows`).
@@ -127,7 +136,7 @@ Requiere el permiso de métricas: `instagram_business_manage_insights` (token `I
 
 ## Comparar cuentas
 
-Medir › **Comparar cuentas**: tus números públicos al lado de otras cuentas que agregues por usuario (otros DJs o productores).
+Estadísticas › **Comparar cuentas**: tus números públicos al lado de otras cuentas que agregues por usuario (otros DJs o productores).
 
 - **Qué muestra:** seguidores, publicaciones en los últimos 30 días, y vistas (reels), me gusta y comentarios promedio de sus últimas 25 publicaciones, más la interacción ((me gusta + comentarios) ÷ seguidores). Se puede ordenar por cualquier columna.
 - **Historial:** cada vez que se abre la pestaña se guarda una foto del día de cada cuenta en `data/compare.json` (una por día, hasta un año). De ahí salen las columnas «7 días» y «30 días» (cambio de seguidores) y la tendencia, así que se llenan con el uso.
@@ -151,7 +160,7 @@ Mientras la app de Meta esté en modo desarrollo, esto funciona para las persona
 
 ## Historias
 
-Responder › Historias (respuestas) y Medir › Publicaciones (métricas). Dos partes, las dos apagadas hasta que las enciendas:
+Automatizaciones › Historias (respuestas) y Estadísticas › Publicaciones (métricas). Dos partes, las dos apagadas hasta que las enciendas:
 
 ### Respuesta automática por DM
 
@@ -212,7 +221,7 @@ El token **nunca** se envía al navegador ni se sube a git (`.env` está en `.gi
 
 ## Networking
 
-En **Crear › Networking** (`/networking`), usa **Nuevo contacto** para registrar a un productor, DJ, artista o sello. Solo necesitas un nombre o alias. La ficha permite indicar rol, géneros, empresa, país, ciudad, Instagram, correo, teléfono, enlace musical, estado, fechas y notas. Pulsa el nombre o el lápiz para editarla. El usuario de Instagram no se puede repetir.
+En **Contactos › Networking** (`/networking`), usa **Nuevo contacto** para registrar a un productor, DJ, artista o sello. Solo necesitas un nombre o alias. La ficha permite indicar rol, géneros, empresa, país, ciudad, Instagram, correo, teléfono, enlace musical, estado, fechas y notas. Pulsa el nombre o el lápiz para editarla. El usuario de Instagram no se puede repetir.
 
 El directorio se ordena por próximo seguimiento y luego por nombre. Busca por texto, filtra por rol o estado y usa **Pendientes** para ver a quién escribir. **Exportar CSV** descarga los contactos filtrados. Los seguimientos aparecen en el calendario como eventos de día completo que abren la ficha. Al cambiar o quitar la fecha, el calendario se actualiza al volver a abrirlo. No se envían mensajes.
 
@@ -224,17 +233,17 @@ Las localidades provienen de [GeoNames](https://www.geonames.org/) vía [cities.
 
 ## Sellos discográficos
 
-En **Crear › Sellos discográficos** (`/sellos`) puedes registrar un sello por nombre, añadir su contacto de A&R, indicar si acepta demos y anotar los requisitos y el portal de envío. El botón del portal abre la página del sello. FlashReply no envía música automáticamente.
+En **Contactos › Sellos** (`/sellos`) puedes registrar un sello por nombre, añadir su contacto de A&R, indicar si acepta demos y anotar los requisitos y el portal de envío. El botón del portal abre la página del sello. FlashReply no envía música automáticamente.
 
 El directorio comparte las fichas con Networking. Los contactos con rol **Sello** aparecen en ambas vistas. Si cambias el rol en Networking, la ficha sale del directorio. Si la eliminas, también se elimina de Networking y del calendario. Puedes filtrar por recepción de demos, favoritos y pendientes, buscar por género o ubicación y exportar los resultados en CSV.
 
 ## Calendario del artista
 
-En **Crear › Calendario** (`/calendario`), elige un día y pulsa **Nuevo evento**. Puedes organizar lanzamientos, shows, sesiones de estudio, entregas, promociones y reuniones. La vista Mes muestra el detalle del día seleccionado. Agenda lista los eventos del mes y permite filtrarlos por tipo. Abre un evento para editarlo o eliminarlo. Las publicaciones pendientes de Instagram y TikTok aparecen automáticamente y se gestionan en Programadas.
+En **Agenda › Calendario** (`/calendario`), elige un día y pulsa **Nuevo evento**. Puedes organizar lanzamientos, shows, sesiones de estudio, entregas, promociones y reuniones. La vista Mes muestra el detalle del día seleccionado. Agenda lista los eventos del mes y permite filtrarlos por tipo. Abre un evento para editarlo o eliminarlo. Las publicaciones pendientes de Instagram y TikTok aparecen automáticamente y se gestionan en Programadas.
 
 **Cobro**. En el editor de un evento activa **Cobro** para anotar el monto, la moneda (CLP, USD o EUR) y quién paga. **Quién paga** sugiere tus contactos de Networking: al elegir uno, el cobro queda vinculado y aparece en su ficha. También puedes escribir un nombre libre. En **Abonos** registra anticipos y pagos parciales con su fecha y una nota, o usa **Pagado completo hoy**. En **Gastos** anota transporte, equipo o comisiones para ver la ganancia del show. Al día siguiente de terminar el evento, si falta dinero, la campana pregunta si ya te pagaron. **Sí, pagado** registra el saldo con la fecha de hoy. **Aún no** vuelve a preguntar en 3 días. El calendario también muestra el total pendiente. Los eventos que se repiten no llevan cobro: crea una fecha por cada cobro. Los montos no se incluyen en el enlace de **Sincronizar**.
 
-**Cobros** (`/cobros`, en Crear) reúne los eventos con cobro. Arriba muestra lo que falta cobrar de cualquier año, lo cobrado en el año elegido y lo que viene en las próximas fechas. El resumen por mes cuenta cada cobro en el mes del evento: el gráfico separa lo cobrado, lo pendiente y lo próximo en la moneda más usada del año, y la tabla incluye todas las monedas. Lo abonado cuenta como cobrado y el saldo como pendiente. La tabla suma también los gastos y la ganancia de cada mes. **Por quién paga** muestra lo cobrado y lo que debe cada productora, local o persona; al elegir una fila se filtra la lista. La lista se filtra por estado y se busca por evento o por quién paga. **Marcar pagado** o **Pagar saldo** registra lo que falta con la fecha de hoy. **Nuevo cobro** abre el editor del calendario con el cobro activado.
+**Cobros** (`/cobros`, en Agenda) reúne los eventos con cobro. Arriba muestra lo que falta cobrar de cualquier año, lo cobrado en el año elegido y lo que viene en las próximas fechas. El resumen por mes cuenta cada cobro en el mes del evento: el gráfico separa lo cobrado, lo pendiente y lo próximo en la moneda más usada del año, y la tabla incluye todas las monedas. Lo abonado cuenta como cobrado y el saldo como pendiente. La tabla suma también los gastos y la ganancia de cada mes. **Por quién paga** muestra lo cobrado y lo que debe cada productora, local o persona; al elegir una fila se filtra la lista. La lista se filtra por estado y se busca por evento o por quién paga. **Marcar pagado** o **Pagar saldo** registra lo que falta con la fecha de hoy. **Nuevo cobro** abre el editor del calendario con el cobro activado.
 
 La agenda usa la misma zona horaria que las publicaciones (`REPOST_TZ`, por defecto `America/Santiago`). Los eventos con hora se guardan en UTC y conservan la zona de creación o edición. En los eventos de día completo, la fecha final se incluye. Los datos se guardan en `DATA_DIR/calendar.json` o `calendar.mock.json` en simulación. Cada evento tiene un identificador estable, versión y fechas de creación y actualización. La sincronización con proveedores externos queda pendiente.
 
@@ -244,7 +253,7 @@ El enlace está desactivado inicialmente. Quien lo tenga puede leer esa agenda. 
 
 ## Sala de lanzamiento
 
-En **Crear › Sala de lanzamiento** (`/lanzamientos`) cada campaña de Publicar tiene una sala. También puedes usar **+ › Nuevo lanzamiento**. Abre la sala desde la lista, el buscador o el calendario. La fecha se modifica en **Editar lanzamiento** y no mueve las publicaciones programadas.
+En **Lanzamientos › Sala de lanzamiento** (`/lanzamientos`) cada campaña de Publicar tiene una sala. También puedes usar **+ › Nuevo lanzamiento**. Abre la sala desde la lista, el buscador o el calendario. La fecha se modifica en **Editar lanzamiento** y no mueve las publicaciones programadas.
 
 - **Plan**. Añade, edita, marca o quita tareas. El avance corresponde a las tareas marcadas. Guarda las notas y el presupuesto previsto en CLP, USD o EUR con **Guardar cambios**. Es un dato de planificación y no genera gasto.
 - **Contenido**. Vincula una página de descarga, revisa los borradores y las publicaciones o prepara una publicación con la campaña seleccionada. Puedes subir archivos o elegirlos de la biblioteca. La primera imagen vinculada sirve de portada. Los audios WAV, MP3, FLAC, AIFF y OGG quedan privados. Para borrarlos desvincúlalos primero y abre **Publicar › Audios**. Desvincular conserva el original.
@@ -264,7 +273,7 @@ Si Meta responde con el subcódigo `1885183` al crear el anuncio, la campaña y 
 
 ## Publicar y programar
 
-En **Crear › Publicar › Instagram** puedes preparar la publicación y sus respuestas en el mismo flujo.
+En **Contenido › Publicar › Instagram** puedes preparar la publicación y sus respuestas en el mismo flujo.
 
 1. **Publicación**. Sube un reel, una foto, una historia o un carrusel de 2 a 20 archivos. Añade la descripción y elige publicar ahora o programar en la zona horaria configurada con `REPOST_TZ`.
 2. **Automatización**. Puedes omitir este paso. Si lo activas, elige las palabras clave, la frecuencia y la respuesta. El botón del DM puede llevar a una página de descarga activa. «Simular respuestas» mantiene la publicación real en Instagram. Las historias y los reels de prueba pasan directo a la revisión.
@@ -272,7 +281,7 @@ En **Crear › Publicar › Instagram** puedes preparar la publicación y sus re
 
 **Editar reel** aparece al elegir un archivo de video local de al menos tres segundos. Permite recortar entre 3 y 90 segundos, añadir hasta tres líneas de texto y conservar, silenciar o reemplazar el audio por una pista propia. Prepara una copia vertical MP4 de 720 × 1280, centrada, y revisa el resultado antes de usarla. La conversión se carga bajo demanda y usa WebCodecs del navegador. La disponibilidad de H.264 y AAC depende del dispositivo. Los cambios se incorporan al video al preparar la copia.
 
-**Reels**. Elige un fotograma en segundos o sube una portada que se exportará a 1080 × 1920. Al preparar el video y en la revisión final puedes elegir **Reel normal** o **Reel de prueba**. Si cambias la audiencia en la revisión, FlashReply la comprueba de nuevo sin volver a subir el video. El reel normal permite activar o desactivar el feed. Un **reel de prueba es una publicación real** dirigida inicialmente a personas que no te siguen. Por defecto tú decides en Instagram si compartirlo con seguidores. También puedes dejar esa decisión a Instagram según el rendimiento. Si Meta rechaza la prueba, la app conserva la audiencia al reintentar.
+**Reels**. Elige un fotograma en segundos o sube una portada que se exportará a 1080 × 1920. Al preparar el video y en la revisión final puedes elegir **Reel normal** o **Reel de prueba**. Al seleccionar la prueba puedes pulsar **Publicar reel de prueba** o **Programar reel de prueba** desde el formulario. Después de confirmar se valida la audiencia antes de enviar el reel. **Revisar sin publicar** sigue disponible como paso opcional. Si cambias la audiencia en la revisión, FlashReply la comprueba de nuevo sin volver a subir el video. El reel normal permite activar o desactivar el feed. Un **reel de prueba es una publicación real** dirigida inicialmente a personas que no te siguen. Por defecto tú decides en Instagram si compartirlo con seguidores. También puedes dejar esa decisión a Instagram según el rendimiento. Si Meta rechaza la prueba, la app conserva la audiencia al reintentar.
 
 **Fotos y carruseles**. Las fotos locales se exportan a JPG con un marco común de 4:5, 1:1 o 1,91:1. Puedes ajustar sin cortar con fondo de color o rellenar con zoom y desplazamiento. Cambia el orden arrastrando las miniaturas o con las flechas. La primera lámina define la portada. Los videos y enlaces se envían sin adaptar y el recorte de Instagram puede variar.
 
@@ -280,7 +289,7 @@ En **Crear › Publicar › Instagram** puedes preparar la publicación y sus re
 
 ### Biblioteca, borradores y campañas
 
-En **Crear › Publicar › Biblioteca**, usa **Subir archivos** para guardar originales en la cuenta. Desde Instagram también puedes guardar una publicación en preparación con **Guardar borrador**. En otro dispositivo inicia sesión en el mismo servidor y abre **Borradores** en la red correspondiente. Las respuestas vuelven a simulación y TikTok vuelve a pedir la privacidad. Puedes actualizar el borrador o guardar una copia. Si otro equipo lo modificó antes, guarda una copia para conservar tu versión.
+En **Contenido › Publicar › Biblioteca**, usa **Subir archivos** para guardar originales en la cuenta. Desde Instagram también puedes guardar una publicación en preparación con **Guardar borrador**. En otro dispositivo inicia sesión en el mismo servidor y abre **Borradores** en la red correspondiente. Las respuestas vuelven a simulación y TikTok vuelve a pedir la privacidad. Puedes actualizar el borrador o guardar una copia. Si otro equipo lo modificó antes, guarda una copia para conservar tu versión.
 
 Usa **En este navegador › Importar** en el navegador donde preparaste el material anterior. La copia de IndexedDB se conserva. Los originales privados están bajo `DATA_DIR/library/` y el catálogo en `DATA_DIR/library.json`. En simulación se usan `library.mock/` y `library.mock.json`. Conserva ambas rutas en el volumen persistente y en las copias de seguridad. La biblioteca utiliza la sesión compartida de esta instalación. R2 sigue reservado para las páginas de descarga.
 
@@ -295,7 +304,7 @@ Con **Nueva campaña** guarda el nombre, la fecha de lanzamiento, hasta diez enl
 3. **Guardar borradores** conserva los seleccionados para más tarde. **Guardar y revisar** comprueba cada pieza y muestra los errores por separado. Solo se pueden confirmar los reels revisados sin errores. Para respuestas reales elige esa opción en la fila y confirma el envío.
 4. La revisión caduca en 30 minutos o si se reinicia el servidor. Vuelve a revisar para continuar. Cada borrador de lote conserva una referencia en la cola para evitar repetir una programación si falla la conexión. En **Programadas** puedes comprobar el resultado.
 
-Al recibir el identificador de Instagram, el servidor activa la regla y la guarda en **Comentarios y DMs**. Si falla la activación, en **Crear › Programadas › Historial** puedes usar **Reintentar envío**. Esto revisa los comentarios desde la publicación original sin volver a publicarla. Las programadas se pueden cancelar y las publicaciones fallidas se pueden reintentar o descartar.
+Al recibir el identificador de Instagram, el servidor activa la regla y la guarda en **Comentarios y DMs**. Si falla la activación, en **Contenido › Programadas › Historial** puedes usar **Reintentar envío**. Esto revisa los comentarios desde la publicación original sin volver a publicarla. Las programadas se pueden cancelar y las publicaciones fallidas se pueden reintentar o descartar.
 
 - **Instagram no tiene agenda por API**: el servidor guarda la publicación en `data/publish.json` (en el volumen) y la publica él mismo a la hora. Sigue programada después de reiniciar o desplegar. Si el servidor estuvo apagado más de 12 h después de la hora, no la publica solo: queda como «No salió a su hora» para que decidas.
 - **Reinicios a mitad**: si se reinicia antes de pedirle a Meta que publique, se reintenta sola; si fue justo después, queda como fallida con el aviso de revisar en Instagram, para no publicarla dos veces.
@@ -307,7 +316,7 @@ Al recibir el identificador de Instagram, el servidor activa la regla y la guard
 
 ## Publicar en TikTok
 
-Crear › **Publicar › TikTok**. Conectas tu cuenta de TikTok una vez («Conectar TikTok», Login Kit) y desde ahí subes un video, escribes la descripción y eliges **Publicar ahora** o **Programar**, igual que en Instagram. Aparece en Programadas e historial con «TikTok · Video». Usa la [Content Posting API](https://developers.tiktok.com/docs/en/content-posting-api-overview) en modo Direct Post (`server/src/tiktok.js`).
+Contenido › **Publicar › TikTok**. Conectas tu cuenta de TikTok una vez («Conectar TikTok», Login Kit) y desde ahí subes un video, escribes la descripción y eliges **Publicar ahora** o **Programar**, igual que en Instagram. Aparece en Programadas e historial con «TikTok · Video». Usa la [Content Posting API](https://developers.tiktok.com/docs/en/content-posting-api-overview) en modo Direct Post (`server/src/tiktok.js`).
 
 - **Antes de que TikTok audite tu app**: todo se publica en «Solo yo», la cuenta tiene que estar **en privado** al publicar (si no, TikTok responde `unaudited_client_can_only_post_to_private_accounts`) y solo 5 cuentas pueden publicar cada 24 h. Cuando TikTok apruebe la app, agrega `TIKTOK_AUDITED=1` y se habilitan Todos, Amigos y Seguidores. Lo que ya se publicó en privado no cambia solo: eso se hace en la app de TikTok.
 - **Lo que pide TikTok en la pantalla** ([guías](https://developers.tiktok.com/docs/en/content-sharing-guidelines)): se muestra la cuenta, se leen sus opciones cada vez, la privacidad se elige a mano (ninguna marcada), comentarios, dúos y stitch parten apagados (y quedan grises si la persona los apagó en TikTok), la divulgación de contenido comercial es opcional (Tu marca / Contenido de marca, que no puede ser «Solo yo») y el aviso de la Confirmación de uso de música va antes del botón.

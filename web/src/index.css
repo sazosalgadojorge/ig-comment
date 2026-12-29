@@ -208,9 +208,6 @@
   .workspace-header h1 { font-size: 1.25rem; }
   .workspace-tools { margin-left: auto; justify-content: flex-end; }
   .workspace-tools > div > :is(button,label) { width: 2.25rem; height: 2.25rem; padding: 0; }
-  .workspace-subnav { scrollbar-width: thin; scrollbar-color: var(--color-input) transparent; scroll-padding-inline: 1rem; }
-  .workspace-subnav [aria-current] { color: var(--color-sidebar-accent-foreground); background: var(--color-sidebar-accent); }
-  .workspace-subnav button { min-height: 2.25rem; }
   .workspace .page-section { gap: 1rem; }
   .workspace .page-section + .page-section { padding-top: 1.25rem; }
   .workspace [data-slot="tabs-list"] { max-width: 100%; overflow-x: auto; justify-content: flex-start; scrollbar-width: thin; }

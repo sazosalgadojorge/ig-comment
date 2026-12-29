@@ -45,13 +45,13 @@ function Outcome({ post, tz }) {
     );
   }
   if (post.status === 'failed' || post.status === 'missed') {
-    return <ErrorAlert title="No se pudo publicar en TikTok">{post.error} En Crear › Programadas puedes reintentar.</ErrorAlert>;
+    return <ErrorAlert title="No se pudo publicar en TikTok">{post.error} En Contenido › Programadas puedes reintentar.</ErrorAlert>;
   }
   if (post.status === 'canceled') return null;
   if (post.status === 'publishing' || Date.parse(post.scheduledAt) <= Date.now() + 60 * 1000) {
     return <Loading>Publicando en TikTok…{post.step ? ` ${post.step}.` : ''}</Loading>;
   }
-  return <Notice title={`Programado para el ${fmtWhen(post.scheduledAt, tz)}`}>Lo ves en Crear › Programadas y puedes cancelarlo hasta esa hora.</Notice>;
+  return <Notice title={`Programado para el ${fmtWhen(post.scheduledAt, tz)}`}>Lo ves en Contenido › Programadas y puedes cancelarlo hasta esa hora.</Notice>;
 }
 
 // Resultado al volver de TikTok (?tiktok=ok|error&motivo=…): se muestra una vez y se limpia la dirección.

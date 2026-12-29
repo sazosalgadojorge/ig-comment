@@ -973,7 +973,7 @@ export default function App({ onLogout }) {
 
   return (
     <SidebarProvider open={!mini} onOpenChange={setSidebarOpen}>
-      <AppSidebar screen={screen} go={go} />
+      <AppSidebar screen={screen} go={go} username={me?.username} />
       <SidebarInset>
       <div data-slot="page" className={cn(
         'workspace mx-auto w-full px-4 pt-5 pb-36 md:px-8 md:pt-8 md:pb-12 2xl:px-[clamp(2rem,2.5vw,5rem)]',
@@ -995,7 +995,6 @@ export default function App({ onLogout }) {
               {{ saving: 'Guardando…', saved: 'Guardado', error: 'No se pudo guardar' }[saveState]}
             </span>
           )}
-          {screen === 'inicio' && me && <span className="hidden text-sm text-muted-foreground sm:inline">@{me.username}</span>}
         </div>
       </header>
       <SubNav screen={screen} go={go} />
@@ -1249,7 +1248,7 @@ export default function App({ onLogout }) {
       </div>
       {me && <StatusBar schedule={schedule} live={screen === 'inicio' || screen === 'dms' ? 0 : liveAutos.length} onManage={() => go('dms')} />}
       </SidebarInset>
-      <BottomNav screen={screen} go={go} />
+      <BottomNav screen={screen} go={go} jump={jump} busy={busy} username={me?.username} />
       {confirmDialog}
     </SidebarProvider>
   );

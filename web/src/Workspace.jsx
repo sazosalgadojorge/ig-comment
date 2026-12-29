@@ -1,7 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { Monitor, Moon, Plus, Search, Sun } from 'lucide-react';
-import { ICONS } from './Nav.jsx';
-import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import { Monitor, Moon, Search, Sun } from 'lucide-react';
+import { QuickActions } from './Nav.jsx';
 import Notifications from './Notifications';
 import { Button } from '@/components/ui/button';
 import { Dialog } from 'radix-ui';
@@ -71,11 +70,6 @@ export function useWorkspace(screen, autos, offline) {
   return { ...view, data, refresh, error };
 }
 
-const shortcuts = [
-  ['publicar', 'Nueva publicación'], ['lanzamientos', 'Nuevo lanzamiento'], ['calendario', 'Nuevo evento'], ['networking', 'Nuevo contacto'],
-  ['sellos', 'Nuevo sello'], ['descargas', 'Nueva página de descarga'], ['dms', 'Configurar reel'],
-];
-
 export function WorkspaceTools({ workspace, jump, reels, media, busy }) {
   const [panel, setPanel] = useState('');
   const [history, setHistory] = usePreference('search.history', []);
@@ -126,20 +120,7 @@ export function WorkspaceTools({ workspace, jump, reels, media, busy }) {
   }
   const ThemeIcon = theme === 'dark' ? Moon : theme === 'light' ? Sun : Monitor;
   return <div className="flex items-center gap-1">
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="icon-sm" aria-label="Acciones rápidas" title="Acciones rápidas"><Plus /></Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" sideOffset={8} collisionPadding={10} className="w-60 rounded-xl p-1.5">
-        {shortcuts.map(([screen, title]) => {
-          const Icon = ICONS[screen];
-          return <DropdownMenuItem key={screen} className="min-h-10 gap-3 rounded-md"
-            disabled={screen === 'dms' && busy} onSelect={() => open({ screen, target: { create: true } })}>
-            <Icon />{title}
-          </DropdownMenuItem>;
-        })}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <QuickActions jump={open} busy={busy} />
     <Dialog.Root open={panel === 'search'} onOpenChange={(v) => setPanel(v ? 'search' : '')}>
       <Dialog.Trigger asChild>
         <Button variant="outline" size="sm" aria-label="Buscar en FlashReply" aria-keyshortcuts="Meta+k Control+k"
