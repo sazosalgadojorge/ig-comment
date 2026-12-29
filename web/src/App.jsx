@@ -45,6 +45,7 @@ const Promote = lazy(() => import('./Promote.jsx'));
 const Ads = lazy(() => import('./Ads.jsx'));
 const Settings = lazy(() => import('./Settings.jsx'));
 const Calendar = lazy(() => import('./Calendar.jsx'));
+const Fees = lazy(() => import('./Fees.jsx'));
 const Networking = lazy(() => import('./Networking.jsx'));
 
 // Reels guardados antes de separar las listas: en «Solo responder» usaban publicReplies.
@@ -1019,6 +1020,7 @@ export default function App({ onLogout }) {
       {screen === 'lanzamientos' && <Releases key={target?.key} target={target} go={go} workspace={workspace} />}
       {screen === 'publicar' && <Publish key={target?.key} target={target} me={me} part="new" go={go} />}
       {screen === 'calendario' && <Calendar key={target?.key} target={target} go={go} />}
+      {screen === 'cobros' && <Fees key={target?.contactId} target={target} go={go} />}
       {screen === 'networking' && <Networking key={target?.key} target={target} go={go} />}
       {screen === 'sellos' && <Networking key={target?.key} target={target} go={go} labelsOnly />}
       {screen === 'programadas' && <Publish target={target} me={me} part="scheduled" go={go} />}

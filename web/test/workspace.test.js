@@ -53,3 +53,23 @@ test('la campana prioriza pendientes, limita a 20 y descarta actividad de más d
   assert.equal(alerts[1].key, 'story24failed');
   assert.equal(alerts.at(-1).key, 'story6failed');
 });
+
+test('pregunta por el pago al día siguiente y vuelve a preguntar al posponer', () => {
+  const fee = { amount: 250000, currency: 'CLP', client: 'Club Matta', paidAt: '', payments: [{ amount: 100000, date: '2026-12-01' }] };
+  const show = { id: 's', category: 'show', allDay: false, start: '2026-12-20T02:00:00Z', end: '2026-12-20T05:00:00Z', title: 'Show', fee };
+  const base = { timeZone: 'America/Santiago', people: [], scheduled: [], history: [], gates: [], stories: [], sends: [] };
+  const at = (events, iso) => workspaceData({ ...base, events }, [], false, Date.parse(iso)).alerts.filter((a) => a.fee);
+  // Termina el 20 a las 02:00 de Santiago: el mismo día todavía no pregunta.
+  assert.equal(at([show], '2026-12-20T20:00:00Z').length, 0);
+  const [ask] = at([show], '2026-12-21T12:00:00Z');
+  assert.equal(ask.title, '¿Te pagaron «Show»?');
+  assert.equal(ask.screen, 'cobros');
+  assert.equal(ask.pending, true);
+  assert.match(ask.detail, /^Falta .*150\.000 · Club Matta$/);
+  assert.equal(ask.fee.today, '2026-12-21');
+  const snoozed = { ...show, fee: { ...fee, remindAt: '2026-12-24' } };
+  assert.equal(at([snoozed], '2026-12-23T12:00:00Z').length, 0);
+  const [again] = at([snoozed], '2026-12-24T12:00:00Z');
+  assert.notEqual(again.key, ask.key);
+  assert.equal(at([{ ...show, fee: { ...fee, paidAt: '2026-12-22' } }], '2026-12-27T12:00:00Z').length, 0);
+});

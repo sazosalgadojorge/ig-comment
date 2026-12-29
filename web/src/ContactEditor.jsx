@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowUpRight, Trash2, Wallet } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -10,6 +10,32 @@ import { ErrorAlert } from '@/components/notice';
 import { limits, roles, stages, demoPolicies } from '../../server/src/contactFields.js';
 import { api } from './api.js';
 import LocationFields from './LocationFields';
+import { localTime } from './calendarData.js';
+import { feeRows, moneyText, sumByCurrency } from './feesData.js';
+
+// Resumen de los cobros vinculados a este contacto desde el calendario.
+function ContactFees({ id, go }) {
+  const [rows, setRows] = useState(null);
+  useEffect(() => {
+    let active = true;
+    api.calendar().then((data) => {
+      if (active) setRows(feeRows(data.events, data.timeZone, localTime(Date.now(), data.timeZone)).filter((r) => r.contactId === id));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [id]);
+  if (!rows?.length) return null;
+  const due = rows.filter((r) => r.status === 'due');
+  return <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border p-3 text-sm">
+    <Wallet aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+    <span className="grid min-w-0 flex-1 gap-0.5">
+      <span>Cobros · {rows.length === 1 ? '1 evento' : rows.length + ' eventos'}</span>
+      <span className="text-xs font-normal text-muted-foreground">
+        Cobrado {moneyText(sumByCurrency(rows, 'paid'))}{due.length > 0 && ' · por cobrar ' + moneyText(sumByCurrency(due, 'balance'))}
+      </span>
+    </span>
+    {go && <Button type="button" size="sm" variant="outline" onClick={() => go('cobros', { target: { contactId: id } })}>Ver cobros <ArrowUpRight /></Button>}
+  </div>;
+}
 
 export function Options({ label, options, value, onChange, all }) {
   return (
@@ -23,7 +49,7 @@ export function Options({ label, options, value, onChange, all }) {
   );
 }
 
-export default function ContactEditor({ today, contact, onClose, onChange, labelsOnly }) {
+export default function ContactEditor({ today, contact, onClose, onChange, labelsOnly, go }) {
   const [draft, setDraft] = useState({ role: roles[0], stage: stages[0], ...contact });
   const label = draft.role === 'Sello';
   const entries = draft.conversations || [];
@@ -97,6 +123,7 @@ export default function ContactEditor({ today, contact, onClose, onChange, label
               {input('link', 'Enlace musical o web', 'https://…', 'url')}
               {input('photo', label ? 'Logo (URL pública)' : 'Foto (URL pública)', 'https://…', 'url')}
               {input('tags', 'Etiquetas', 'Remix, gira, demo enviada')}
+              {contact.id && <ContactFees id={contact.id} go={go} />}
               <div className="grid gap-4 border-t pt-5">
                 <div className="grid gap-2">Estado<Options label="Estado" options={stages} value={draft.stage} onChange={(v) => set('stage', v)} /></div>
                 <div className="grid gap-4 sm:grid-cols-2">
