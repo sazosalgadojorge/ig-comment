@@ -59,12 +59,12 @@ export function cancelJob(id) {
 }
 
 // Motivo para no enviar justo antes de hacerlo; el registro puede haber cambiado desde que se armó el lote.
-async function skipReason(item, mode) {
+async function skipReason(item, mode, mediaId) {
   const log = await getLog();
   if (mode === 'reply') return isReplied(log[item.id]) ? 'Ya respondido' : '';
   if (isExpired(item.timestamp)) return 'Pasaron más de 7 días';
   if (isDone(log[item.id])) return 'Ya enviado';
-  if (item.username && sentUsernames(log).has(item.username.toLowerCase())) return 'Usuario ya recibió';
+  if (item.username && sentUsernames(log, mediaId).has(item.username.toLowerCase())) return 'Usuario ya recibió';
   return '';
 }
 
@@ -93,7 +93,7 @@ async function run(job, { igUserId, mediaId, items, mode, templates, publicRepli
       k.forEach((x) => inFlight.add(x)); // se reserva antes de cualquier await
       let fatal;
       try {
-        const reason = await skipReason(item, mode);
+        const reason = await skipReason(item, mode, mediaId);
         if (reason) skip(job, base, reason);
         else if (reply) fatal = await deliverReply(job, { mediaId, item, reply: text });
         else fatal = await deliver(job, { igUserId, mediaId, item, message, reply: text, button });

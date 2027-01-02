@@ -64,6 +64,20 @@ test('usuario que ya recibió mensaje por otro comentario no es elegible', () =>
   assert.equal(c.n.eligible, false);
 });
 
+test('ya recibió por otra publicación: con mediaId sí es elegible, sin mediaId en el registro sigue bloqueado', () => {
+  const log = { viejo: { username: 'paco', mediaId: 'post1', status: 'sent' }, antiguo: { username: 'rosa', status: 'sent' } };
+  const comments = [
+    { id: 'p', username: 'Paco', text: 'mix', timestamp: ago(H) },
+    { id: 'r', username: 'rosa', text: 'mix', timestamp: ago(H) },
+  ];
+  const otro = byId(annotateComments(comments, log, NOW, 'post2'));
+  assert.equal(otro.p.userAlreadySent, false);
+  assert.equal(otro.p.eligible, true);
+  assert.equal(otro.r.userAlreadySent, true);
+  const mismo = byId(annotateComments(comments, log, NOW, 'post1'));
+  assert.equal(mismo.p.userAlreadySent, true);
+});
+
 test('sin campo text se marca como GIF/sticker y sigue siendo elegible', () => {
   const c = byId(annotateComments([
     { id: 'gif', username: 'ana', timestamp: ago(H) },

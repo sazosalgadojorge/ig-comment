@@ -275,7 +275,7 @@ async function refreshSnapshots(list) {
 // Comentarios marcados con el registro. Sale de la caché corta de meta.js salvo con ?fresh=1 («Recargar»).
 async function annotated(mediaId, fresh = false) {
   const [comments, log] = await Promise.all([listComments(mediaId, { fresh }), getLog()]);
-  return annotateComments(comments, log);
+  return annotateComments(comments, log, Date.now(), mediaId);
 }
 
 app.get('/api/media/:id/comments', wrap(async (req, res) => {

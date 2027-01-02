@@ -13,9 +13,10 @@ export const isReplied = (entry) => entry?.publicReply === 'sent';
 export const eligibleFor = (c, mode) => (mode === 'reply' ? !c.replied : c.eligible);
 
 // Ordena por fecha y marca cada comentario. Del mismo usuario solo se toma el primero.
+// Con mediaId, "ya recibió" cuenta solo los envíos de esa publicación.
 // La API omite el campo `text` cuando el comentario es solo un GIF o sticker; no hay campo que lo indique.
-export function annotateComments(comments, log, now = Date.now()) {
-  const sentUsers = sentUsernames(log);
+export function annotateComments(comments, log, now = Date.now(), mediaId) {
+  const sentUsers = sentUsernames(log, mediaId);
   const seen = new Set();
   return [...comments]
     .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp))

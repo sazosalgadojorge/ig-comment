@@ -79,10 +79,12 @@ export async function remove(commentId) {
   await persist();
 }
 
-export function sentUsernames(log) {
+// Con mediaId solo cuenta a quien recibió por esa publicación: cada post tiene su propio enlace.
+// Los registros sin mediaId (muy antiguos) siguen contando para todas, por si acaso.
+export function sentUsernames(log, mediaId) {
   return new Set(
     Object.values(log)
-      .filter((e) => isDone(e) && e.username)
+      .filter((e) => isDone(e) && e.username && (!mediaId || !e.mediaId || e.mediaId === mediaId))
       .map((e) => e.username.toLowerCase()),
   );
 }

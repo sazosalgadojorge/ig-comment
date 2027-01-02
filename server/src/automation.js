@@ -19,9 +19,9 @@ const automations = new Map(); // mediaId → automático
 
 // Solo comentarios creados desde que se activó, que no se hayan visto y que pasen el filtro.
 // Los duplicados se calculan solo entre los nuevos: el registro ya cubre a quien recibió antes.
-export function pickNew(comments, log, { since, seen, keywords, includeMedia, mode }, now = Date.now()) {
+export function pickNew(comments, log, { mediaId, since, seen, keywords, includeMedia, mode }, now = Date.now()) {
   const fresh = comments.filter((c) => new Date(c.timestamp).getTime() >= since && !seen.has(c.id));
-  return annotateComments(fresh, log, now).filter((c) => eligibleFor(c, mode) && matchesKeywords(c, keywords, includeMedia));
+  return annotateComments(fresh, log, now, mediaId).filter((c) => eligibleFor(c, mode) && matchesKeywords(c, keywords, includeMedia));
 }
 
 // Intervalo según la última actividad (comentario más nuevo o activación): las publicaciones con
